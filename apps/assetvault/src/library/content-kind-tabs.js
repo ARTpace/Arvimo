@@ -174,7 +174,7 @@ export function createContentKindTabs({
   };
   const build = () => {
     const buttons = MODE_TABS.map(entry =>
-      `<button type="button" class="ck-tab" draggable="true" data-category-order="${esc(MODE_PRESETS.find(preset=>preset.id===entry.id).groupId)}" data-mode="${esc(entry.id)}" aria-pressed="false" aria-label="${esc(entry.label)}" title="${esc(entry.label)}">${icon(entry.icon)}<span class="ck-label">${esc(entry.label)}</span></button>`
+      `<button type="button" class="ck-tab" draggable="true" data-category-order="${esc(MODE_PRESETS.find(preset=>preset.id===entry.id).groupId)}" data-mode="${esc(entry.id)}" aria-pressed="false" aria-label="${esc(entry.label)}">${icon(entry.icon)}<span class="ck-label">${esc(entry.label)}</span></button>`
     ).join('');
     // 不再补 .ck-spacer：轨道改成按内容宽度居中后，右侧留白会把整组图标顶偏，
     // 「居中」就名不副实了。要右对齐的东西另开一个容器，别靠这个假的占位。

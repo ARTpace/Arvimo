@@ -12,7 +12,7 @@
 //     不能拿它当后台任务的生命周期，否则翻到一半被杀，清单永远长不大）；
 //   · 之后的每一屏都是对同一个数组切片，毫秒级返回，并且能给出真实总量（「共 1923 张」）。
 //
-// 清单 30 分钟过期，超过 MAX_ITEMS 张就不再往后记 —— 再大的画板也不至于把进程内存吃光。
+// 普通清单30分钟过期；完整专辑保留到显式刷新或LRU淘汰，仍限制清单数和条目数。
 
 const TTL_MS = 30 * 60 * 1000;
 const MAX_ITEMS = 6000;
@@ -27,7 +27,8 @@ const WAIT_MS = 20000;
 const FILL_TIMEOUT_MS = 5 * 60 * 1000;
 
 const entries = new Map();
-const personalList=(platform,url)=>platform==='xiaohongshu'&&/\/(?:user\/(?:likes|following)|explore)(?:[/?#]|$)/.test(url)&&! /\/explore\/[a-f0-9]{24}/i.test(url);
+const albumPage=(platform,url)=>/\/(?:boards?|albums?|collections?|sets?)\/[^/?#]+/i.test(url)||(platform==='pinterest'&&/^https?:\/\/(?:www\.)?pinterest\.[^/]+\/[^/?#]+\/[^/?#]+\/?(?:[?#]|$)/i.test(url)&&! /\/(?:search|pin|ideas)\//i.test(url));
+const personalList=(platform,url)=>platform==='xiaohongshu'&&!/\/(?:explore|discovery\/item)\/[a-f0-9]{24}/i.test(url)&&! /xhslink\.com/i.test(url);
 const sizeOf=entry=>entry.mode==='boards'?entry.boards.length:entry.items.length;
 
 const keyOf = (platform, url) => `${platform}|${url}`;
@@ -54,7 +55,7 @@ function touch(key, entry) {
 function evict() {
   const now = Date.now();
   for (const [key, entry] of entries) {
-    if (now - entry.usedAt > TTL_MS) {
+    if (now - entry.usedAt > TTL_MS&&!(entry.complete&&albumPage(entry.platform,entry.url))) {
       entry.controller?.abort();
       entries.delete(key);
     }
@@ -169,13 +170,13 @@ function viewOf(entry, limit) {
 export async function pictureWindow(platform, url, limit, { collect, open, progressive = false, signal } = {}) {
   const key = keyOf(platform, url);
   let entry = entries.get(key);
-  if (entry && Date.now() - entry.usedAt > TTL_MS) {
+  if (entry && Date.now() - entry.usedAt > TTL_MS&&!(entry.complete&&albumPage(platform,url))) {
     entry.controller?.abort();
     entries.delete(key);
     entry = null;
   }
   if (!entry) {
-    entry = { items: [], seen: new Set(), boards: [], mode: 'images', meta: {}, skipped: 0, complete: false, error: null, promise: null, usedAt: Date.now(), waiters: 0, served: false };
+    entry = { platform,url,items: [], seen: new Set(), boards: [], mode: 'images', meta: {}, skipped: 0, complete: false, error: null, promise: null, usedAt: Date.now(), waiters: 0, served: false };
     entries.set(key, entry);
     evict();
   }
@@ -204,6 +205,7 @@ export async function pictureWindow(platform, url, limit, { collect, open, progr
 
 /** 测试与「刷新」用：丢掉某块画板的清单。 */
 export function forgetPictureIndex(platform, url) {
+  if(url===undefined){for(const [key,entry]of entries)if(entry.platform===platform){entry.controller?.abort();entries.delete(key);}return;}
   entries.get(keyOf(platform, url))?.controller?.abort();
   entries.delete(keyOf(platform, url));
 }
@@ -211,4 +213,8 @@ export function forgetPictureIndex(platform, url) {
 /** 测试用：当前缓存了几块画板。 */
 export function pictureIndexStats() {
   return { entries: entries.size, items: [...entries.values()].map(entry => entry.items.length) };
+}
+export function cachedPictureWindow(platform,url,limit=6000){
+ const entry=entries.get(keyOf(platform,url));
+ return entry?viewOf(entry,limit):null;
 }

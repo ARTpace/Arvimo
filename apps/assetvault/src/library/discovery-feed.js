@@ -1,4 +1,5 @@
 import {PICTURE_FIRST_PAGE} from './picture-page.js';
+import {isPersonalCollection,readPersonalPage} from './personal-content.js';
 // Starting a discovery request: one feed page, one keyword across every feed, one pasted link.
 //
 // The three entry points differ only in where the request comes from — a "load more" click, the
@@ -22,8 +23,13 @@ let pictureToken=0;
 // 切页面 / 切平台 / 刷新浏览器都不该重跑一遍 —— 和模型检索那套 resultCache 同一个思路，
 // 区别只在于图站结果要跨刷新存活，所以额外落一份 localStorage（刷新后先铺缓存，再谈要不要重抓）。
 const PICTURE_CACHE_MS=10*60*1000;
+const recommendationPage=(platform,url)=>{
+ try{const target=new URL(url),home=new URL(pictureSiteHome(platform));return target.origin===home.origin&&target.pathname.replace(/\/$/,'')===home.pathname.replace(/\/$/,'')&&target.search===home.search;}catch{return false;}
+};
+const sameLocalDay=time=>{const date=new Date(time);return date.toDateString()===new Date().toDateString();};
 const PICTURE_CACHE_MAX=16;
 const PICTURE_STORE='assetvault-picture-cache-v1';
+const albumPage=(platform,url)=>/\/(?:boards?|albums?|collections?|sets?)\/[^/?#]+/i.test(url)||(platform==='pinterest'&&/^https?:\/\/(?:www\.)?pinterest\.[^/]+\/[^/?#]+\/[^/?#]+\/?(?:[?#]|$)/i.test(url)&&! /\/(?:search|pin|ideas)\//i.test(url));
 /** key → {platform,url,data,usedAt}；Map 的插入顺序即最近使用顺序。 */
 const pictureCache=new Map();
 try{
@@ -47,17 +53,73 @@ function savePictureCache(platform,url,data){
 }
 function flushPictureCache(){
  clearTimeout(pictureStoreTimer);pictureStoreTimer=0;
-  try{localStorage.setItem(PICTURE_STORE,JSON.stringify([...pictureCache.entries()].slice(-4).map(([key,entry])=>{
+  try{const entries=[...pictureCache.entries()].map(([key,entry])=>{
     const items=(entry.data.items||[]).slice(0,240),clipped=items.length<(entry.data.items||[]).length;
     return {key,...entry,data:{...entry.data,items,limit:Math.min(Number(entry.data.limit)||items.length,240),truncated:entry.data.truncated||clipped,scrollTop:clipped?0:entry.data.scrollTop}};
-   })));}
+   });
+   let encoded=JSON.stringify(entries);
+   while(encoded.length>1500000&&entries.length>1){entries.shift();encoded=JSON.stringify(entries);}
+   for(;;){
+    try{localStorage.setItem(PICTURE_STORE,encoded);break;}
+    catch(error){if(entries.length<=1)throw error;entries.shift();encoded=JSON.stringify(entries);}
+   }}
   catch{/* 超配额就当没有持久化，内存缓存仍然生效 */}
 }
 /** Keep continuation and scroll in the existing bounded cache, never serialize live controllers. */
 export function rememberPictureSnapshot(ps){
+ if(ps?.localIndex)return;
  if(!ps||(!(ps.items||[]).length&&!(ps.boards||[]).length))return;
  const {controller,moreController,busy,loadingMore,error,status,lastError,retryAt,...data}=ps;
- savePictureCache(ps.platform,ps.url,{...data,busy:false,error:false,status:''});
+ savePictureCache(ps.platform,ps.url,{...data,...(data.boards?{boards:data.boards.filter(board=>!board.pending&&!board.unresolved)}:{}),busy:false,error:false,status:''});
+}
+
+/** 平台收藏变化使专辑缓存失效，但保留旧清单作为更新失败时的回退。 */
+export function invalidateXhsCollectionSnapshots(noteId,collected,note){
+ for(const entry of [...pictureCache.values(),...boardTrail.map(data=>({platform:data.platform,data}))]){
+  if(entry.platform!=='xiaohongshu')continue;
+  const data=entry.data;
+  const url=entry.url||data.url||data.source||'';
+  const all=/\/user\/collect/.test(url)&&data.mode!=='boards';
+  const album=/\/board\//.test(url)&&data.mode!=='boards';
+  if(collected&&data.localCollectionChanges?.[noteId])delete data.localCollectionChanges[noteId];
+  if(album&&!collected){
+   const before=(data.items||[]).length;
+   data.items=(data.items||[]).filter(item=>item.pid!==noteId&&item.key!==noteId);
+   if(data.items.length<before&&data.total>0)data.total--;
+   data.localCollectionChanges={...data.localCollectionChanges,[noteId]:{collected:false,note,at:Date.now()}};
+  }
+  if(all&&note?.url){
+   const exists=(data.items||[]).some(item=>item.pid===noteId||item.key===noteId);
+   data.items=(data.items||[]).filter(item=>item.pid!==noteId&&item.key!==noteId);
+   if(collected)data.items.unshift({...note,pid:noteId,key:noteId,collected:true});
+   if(data.total>0&&exists!==collected)data.total=Math.max(0,data.total+(collected?1:-1));
+   data.localCollectionChanges={...data.localCollectionChanges,[noteId]:{collected,note,at:Date.now()}};
+   data.scrollTop=0;
+  }
+  data.items=(data.items||[]).map(item=>item.pid===noteId||item.key===noteId?{...item,collected,...(!collected?{albumId:'',albumName:''}:{})}:item);
+  if(data.mode==='boards'||/\/(?:board\/|user\/collect)/.test(entry.url||data.url||data.source||'')){
+   data.collectionInvalidated=true;data.recheckAt=0;
+  }
+ }
+ clearTimeout(pictureStoreTimer);pictureStoreTimer=setTimeout(flushPictureCache,500);
+}
+export function invalidateXhsAlbumSnapshots(notes,boardId,current){
+ const byId=new Map(notes.map(note=>[note.pid||note.key,note]));
+ const ids=new Set(byId.keys());
+ const targets=new Set([current,...[...pictureCache.values()].filter(entry=>entry.platform==='xiaohongshu').map(entry=>entry.data)]);
+ for(const data of targets){
+  if(!data||data.platform&&data.platform!=='xiaohongshu')continue;
+  data.collectionInvalidated=true;data.recheckAt=0;
+  data.items=(data.items||[]).map(item=>{const moved=byId.get(item.pid||item.key);return moved?{...item,albumId:boardId,albumName:moved.albumName||''}:item;});
+  if(!data.boardId)continue;
+  const destination=data.boardId===boardId;
+  const previous=data.items||[],found=previous.filter(item=>ids.has(item.pid||item.key)).length;
+  data.items=previous.filter(item=>!ids.has(item.pid||item.key));
+  if(destination)data.items=[...notes,...data.items];
+  if(data.total>0||data.total===0&&data.truncated===false)data.total=Math.max(0,data.total-found+(destination?notes.length:0));
+  for(const note of notes)data.localCollectionChanges={...data.localCollectionChanges,[note.pid||note.key]:{collected:destination,note,at:Date.now()}};
+ }
+ clearTimeout(pictureStoreTimer);pictureStoreTimer=setTimeout(flushPictureCache,500);
 }
 export function cancelPictureRequests(state){
  pictureToken++;
@@ -326,34 +388,52 @@ async function showPictureSite(raw,platform,opts={}){
  //（「最近检索」重放链接时不会触发输入事件，这里兜住）。
  adoptPlatform?.(platform);
  state.source='link';
+ const previousPage=state.pictureSite;
+ const samePage=previousPage?.platform===platform&&previousPage.url===targetUrl;
  cancelPictureRequests(state);
  const token=++pictureToken;
- const base={platform,url:targetUrl,source:targetUrl,fromBoards:!!opts.fromBoards};
+ const base={platform,url:targetUrl,source:targetUrl,fromBoards:!!opts.fromBoards,loadSize:Number(state.pageSize)||48};
+ if(isPersonalCollection(platform,targetUrl)){
+  const fallback=samePage&&previousPage.localIndex&&previousPage.accountId?previousPage:{};
+  const ps={...base,items:fallback.items||[],boards:fallback.boards||[],albums:fallback.albums||[],accountId:fallback.accountId||'',mode:/\/board\//.test(targetUrl)||/[?&]tab=note/.test(targetUrl)?'images':'boards',localIndex:true,loadingMore:true,albumSearch:samePage?previousPage.albumSearch||'':'',onlyUnfiled:samePage?!!previousPage.onlyUnfiled:false,busy:false};
+  state.pictureSite=ps;renderGrid();
+  await readPersonalPage(ps,{render:renderGrid,isCurrent:()=>state.pictureSite===ps&&state.route==='discover'});return;
+ }
  // 缓存优先：切页面 / 切平台 / 刷新浏览器回来时先把上次那屏直接铺上，一帧都不等。
- // 只有「用户主动重搜粘链接」（opts.refresh）或缓存过期（10 分钟）才回源；过期也是先铺再静默更新。
- const cached=pictureCache.get(pictureKey(platform,targetUrl));
+// 普通页面10分钟后回源；已识别专辑复用到手动刷新或专辑元数据变化。
+ const entry=pictureCache.get(pictureKey(platform,targetUrl));
+ const staleCollect=platform==='xiaohongshu'&&/\/user\/collect(?:[/?#]|$)/.test(targetUrl)&&entry?.data.mode!=='boards'&&(entry?.data.order!=='collected-desc'||entry?.data.personalPaging!==2);
+ const staleBoard=platform==='xiaohongshu'&&entry?.data.boardId&&entry.data.personalPaging!==2;
+ const staleLimited=platform==='xiaohongshu'&&entry?.data.mode!=='boards'&&entry?.data.items?.length===200&&entry.data.personalPaging!==2;
+ const cached=staleCollect||staleBoard||staleLimited?null:entry;
  if(cached){
   const age=pictureCacheAge(cached);
   cached.usedAt=Date.now();
   pictureCache.delete(pictureKey(platform,targetUrl));pictureCache.set(pictureKey(platform,targetUrl),cached);
-  state.pictureSite={...base,...cached.data,busy:false,error:false,status:''};
+  const restored={...base,...cached.data,albumSearch:samePage?previousPage.albumSearch||'':'',busy:false,error:false,status:''};
+  state.pictureSite=samePage?Object.assign(previousPage,restored):restored;
   renderGrid();
   restorePictureScroll(state.pictureSite,state);
   const personal=platform==='xiaohongshu'&&/\/user\/(?:likes|following)(?:[/?#]|$)/.test(targetUrl);
-  if(!opts.refresh&&age<PICTURE_CACHE_MS&&(!personal||cached.data.personalPaging===1))return;
+  const fresh=recommendationPage(platform,targetUrl)?sameLocalDay(cached.data.homeCheckedAt||cached.data.fetchedAt||cached.usedAt):age<PICTURE_CACHE_MS;
+  const backingOff=Date.now()<(cached.data.recheckAt||0);
+  const manualXhs=platform==='xiaohongshu'&&!recommendationPage(platform,targetUrl);
+  if(!opts.refresh&&(backingOff||!cached.data.collectionInvalidated&&(manualXhs||albumPage(platform,targetUrl)||fresh)&&(!personal||Number(cached.data.personalPaging)>=1)))return;
  }else{
   state.pictureSite={...base,items:[],boards:[],mode:'images',title:'',author:'',cover:null,busy:true,error:false,status:opts.home?`正在加载 ${platformById(platform).label} 的推荐图…`:(isUrl?'正在解析图站链接…':`正在搜索 ${platformById(platform).label}…`)};
   renderGrid();
  }
  const controller=new AbortController();
  state.pictureSite.controller=controller;
- const resolveLimit=Math.min(5000,Math.max(PICTURE_FIRST_PAGE,Number(cached?.data.limit)||0,cached?.data.items?.length||0,cached?.data.boards?.length||0));
+ const resolveLimit=Math.min(6000,Math.max(Number(state.pageSize)||48,Number(cached?.data.limit)||0,cached?.data.items?.length||0,cached?.data.boards?.length||0));
  try{
   // limit：只取前若干张做预览（图站整站动辄上千张，全量解析会让一次点击等很久）；下载仍是整站全量。
   // 刷新已有结果时覆盖已浏览窗口，避免把续页内容缩回首批 24 张。
   // 画板列表这一层不受 limit 影响（画板数量本来就少），服务端按 mode:'boards' 返回。
   const personal=platform==='xiaohongshu'&&/\/user\/(?:likes|following)(?:[/?#]|$)/.test(targetUrl);
-  const resolveUrl=`/api/picture-site/resolve?platform=${encodeURIComponent(platform)}&limit=${resolveLimit}&url=${encodeURIComponent(targetUrl)}${personal?'&refresh=1':''}`;
+  const dailyHome=recommendationPage(platform,targetUrl);
+  if(cached&&dailyHome){cached.data.homeCheckedAt=Date.now();state.pictureSite.homeCheckedAt=cached.data.homeCheckedAt;}
+  const resolveUrl=`/api/picture-site/resolve?platform=${encodeURIComponent(platform)}&limit=${resolveLimit}&url=${encodeURIComponent(targetUrl)}${personal||opts.refresh||dailyHome?'&refresh=1':''}`;
   const resolveOpts={headers:{'x-sfx-local':'1'},signal:controller.signal};
   let res;
   try{res=await fetch(resolveUrl,resolveOpts);}
@@ -368,7 +448,26 @@ async function showPictureSite(raw,platform,opts={}){
   }
   const data=await res.json();
   if(!res.ok)throw new Error(data.error||'解析失败');
-  const payload={mode:data.mode==='boards'?'boards':'images',items:data.items||[],boards:data.boards||[],albums:data.albums||[],user:data.user||null,title:data.title||'',author:data.author||'',cover:data.cover||null,truncated:!!data.truncated,total:Number(data.total)||0,warning:data.warning||'',personalPaging:data.personalPaging||0,order:data.order||'',collectionCollectDetect:data.collectionCollectDetect||'',collectionHomeUrl:data.collectionHomeUrl||'',collectionCollectUrl:data.collectionCollectUrl||'',collectionLabel:data.collectionLabel||'',limit:resolveLimit,scrollTop:cached?.data.scrollTop||0,fetchedAt:Date.now()};
+  const payload={mode:data.mode==='boards'?'boards':'images',items:data.items||[],boards:data.boards||[],albums:data.albums||[],user:data.user||null,title:data.title||'',author:data.author||'',cover:data.cover||null,truncated:!!data.truncated,total:Number(data.total)||0,warning:data.warning||'',personalPaging:data.personalPaging||0,order:data.order||'',collectionCollectDetect:data.collectionCollectDetect||'',collectionHomeUrl:data.collectionHomeUrl||'',collectionCollectUrl:data.collectionCollectUrl||'',collectionLabel:data.collectionLabel||'',boardCount:opts.boardCount??cached?.data.boardCount,limit:resolveLimit,scrollTop:cached?.data.scrollTop||0,fetchedAt:Date.now()};
+  // 站方列表可能晚于写入回执更新；短期保留已确认的本地变更，避免刷新后新收藏消失。
+  if(/\/(?:user\/collect|board\/)/.test(targetUrl)&&payload.mode!=='boards'&&cached?.data.localCollectionChanges){
+   payload.localCollectionChanges={};
+   for(const [id,change]of Object.entries(cached.data.localCollectionChanges)){
+    if(change.collected&&Date.now()-change.at>120000)continue;
+    const present=payload.items.some(item=>item.pid===id||item.key===id);
+    if(present===change.collected&&change.collected)continue;
+    payload.localCollectionChanges[id]=change;
+    payload.items=payload.items.filter(item=>item.pid!==id&&item.key!==id);
+    if(change.collected)payload.items.unshift({...change.note,pid:id,key:id,collected:true});
+    if(payload.total>0&&present!==change.collected)payload.total=Math.max(0,payload.total+(change.collected?1:-1));
+   }
+   const added=Object.entries(payload.localCollectionChanges).filter(([,change])=>change.collected).sort((a,b)=>b[1].at-a[1].at);
+   const ids=new Set(added.map(([id])=>id));
+   payload.items=[...added.map(([id,change])=>({...change.note,pid:id,key:id,collected:true})),...payload.items.filter(item=>!ids.has(item.pid||item.key))];
+  }
+  payload.collectionInvalidated=false;
+  for(const key of ['collectionPlatform','collectionOps','boardId'])if(data[key]!==undefined)payload[key]=data[key];
+  if(dailyHome)payload.homeCheckedAt=Date.now();
   // fromBoards 一起存：刷新后从这块画板恢复时，「← 返回画板」不能丢。
   if(controller.signal.aborted)return;
   savePictureCache(platform,targetUrl,{...payload,fromBoards:!!opts.fromBoards});
@@ -376,7 +475,8 @@ async function showPictureSite(raw,platform,opts={}){
   if(token!==pictureToken||state.route!=='discover'||state.pictureSite?.controller!==controller)return;
   // 后台重抓回来的还是同一批图：画面别动，整屏重绘会让图片闪一下。
   if(cached&&pictureSignature(cached.data)===pictureSignature(payload)){Object.assign(state.pictureSite,payload);ctx.refreshPictureStatus?.();return;}
-  state.pictureSite={...base,...payload,busy:false,error:false,status:''};
+  const updated={...base,...payload,controller,busy:false,error:false,status:''};
+  state.pictureSite=samePage?Object.assign(state.pictureSite,updated):updated;
   // 作者主页不是「一次检索」，别把作者页塞进最近检索；纯关键词搜索也不记 ——
   // 最近检索的条目重放时当链接走 routeLink，塞个关键词进去只会被判成「无效网址」。
   if(data.mode!=='boards'&&isUrl&&!opts.home)rememberLink(targetUrl,data.title||data.author);
@@ -385,7 +485,12 @@ async function showPictureSite(raw,platform,opts={}){
  }catch(e){
   if(token!==pictureToken||controller.signal.aborted||state.route!=='discover'||state.pictureSite?.controller!==controller)return;
   // 手上已有缓存就别让一次失败把画面清空（站方临时拦截 / 网络抽风），继续显示上次结果。
-  if(cached&&(cached.data.items?.length||cached.data.boards?.length)){toast?.(`重新抓取失败，继续显示上次结果：${e.message}`);return;}
+  if(cached&&(cached.data.items?.length||cached.data.boards?.length)){
+   cached.data.recheckAt=Date.now()+(/权限|登录|验证|频繁/.test(e.message)?300000:60000);
+   state.pictureSite.recheckAt=cached.data.recheckAt;
+   savePictureCache(platform,targetUrl,cached.data);
+   toast?.(`更新失败，继续显示上次结果：${e.message}`);return;
+  }
   state.pictureSite={...base,items:[],boards:[],mode:'images',title:'',author:'',cover:null,busy:false,error:true,status:e.message};
   renderGrid();
  }finally{
@@ -401,7 +506,7 @@ async function showPictureQueries(terms,platform){
  for(const term of terms.slice(1)){
   if(stamp!==pictureToken)return;
   try{
-   const res=await fetch(`/api/picture-site/resolve?platform=${encodeURIComponent(platform)}&limit=${PICTURE_FIRST_PAGE}&url=${encodeURIComponent(term)}`,{headers:{'x-sfx-local':'1'}});
+   const res=await fetch(`/api/picture-site/resolve?platform=${encodeURIComponent(platform)}&limit=${Number(state.pageSize)||48}&url=${encodeURIComponent(term)}`,{headers:{'x-sfx-local':'1'}});
    const data=await res.json();
    if(!res.ok||stamp!==pictureToken||data.mode==='boards')continue;
    for(const item of data.items||[]){
@@ -424,7 +529,7 @@ async function openPictureHome(platform){
  // 启动时已经把这一屏从缓存铺好了（restorePictureSnapshot），而且它还新鲜：
  // 再走一遍解析流程只会让 renderGrid 重画一次 —— 数据没变，用户看到的却是「图又加载了一遍」。
  const current=state.pictureSite;
- if(current&&current.platform===platform&&!current.error&&(current.items||[]).length&&last&&pictureCacheAge(last)<PICTURE_CACHE_MS)return true;
+ if(current&&current.platform===platform&&!current.error&&(current.items||[]).length&&last&&(recommendationPage(platform,last.url)?sameLocalDay(last.data.homeCheckedAt||last.data.fetchedAt||last.usedAt):pictureCacheAge(last)<PICTURE_CACHE_MS))return true;
  // 上次看过的那一屏优先：刷新页面 / 切回这个站时直接回到原处，而不是从首页推荐重新抓一遍。
  const home=last?.url||pictureSiteHome(platform);
  if(!home)return false;
@@ -442,7 +547,12 @@ async function openPictureBoard(board){
  const current=state.pictureSite;
  if(current&&current.mode==='boards')boardTrail.push({...current});
  const url=board&&board.url?board.url:`https://huaban.com/boards/${board&&board.id?board.id:''}`;
- return showPictureSite(url,(current&&current.platform)||'huaban',{fromBoards:true,keepQuery:true});
+ const platform=current?.platform||'huaban';
+ const previous=pictureCache.get(pictureKey(platform,url))?.data;
+ // 对比两次专辑元数据，而不是已解析条数（列表可能只解析了一部分）。
+ if(previous&&!Number.isInteger(previous.boardCount)&&Number.isInteger(board?.count))previous.boardCount=board.count;
+ const changed=Number.isInteger(board?.count)&&Number.isInteger(previous?.boardCount)&&board.count!==previous.boardCount;
+ return showPictureSite(url,platform,{fromBoards:true,keepQuery:true,refresh:changed,boardCount:board?.count});
 }
 /** 点作者名/头像：把作者主页交给同一套解析 —— 花瓣出画板墙、Pixiv 出该画师作品流、
  *  Civitai 出该用户图库。服务端给的 authorUrl 本身就是能被 resolve 的页面地址，
@@ -450,18 +560,29 @@ async function openPictureBoard(board){
 async function openPictureAuthor(url,platform){
  if(!url)return false;
  const target=platform||state.pictureSite?.platform||state.platform;
+ const current=state.pictureSite;
+ if(current&&current.url!==url){rememberPictureSnapshot(current);boardTrail.push({...current});}
  const input=$('#asset-query');
  if(input)input.value=url;
  adoptPlatform?.(target);
- return showPictureSite(url,target,{keepQuery:true});
+ return showPictureSite(url,target,{keepQuery:true,fromBoards:boardTrail.length>0});
 }
 /** 返回画板墙：不发请求，直接把上一层放回去。 */
 function backToPictureBoards(){
  const prev=boardTrail.pop();
  if(!prev)return false;
+ const current=state.pictureSite;
+ if(current?.platform==='xiaohongshu'&&current.order==='collected-desc'){
+  const total=current.total>0?current.total:!current.truncated?(current.items||[]).length:null;
+  if(total!==null)prev.boards=(prev.boards||[]).map(board=>board.id==='all'?{...board,count:total,countLabel:''}:board);
+ }
  cancelPictureRequests(state);
- state.pictureSite={...prev,fromBoards:false};
+ state.pictureSite={...prev};
+ const input=$('#asset-query');if(input)input.value=prev.albumSearch||prev.url||'';
+ if(prev.localIndex){const ps=state.pictureSite;void readPersonalPage(ps,{render:renderGrid,isCurrent:()=>state.pictureSite===ps&&state.route==='discover'});return true;}
+ rememberPictureSnapshot(state.pictureSite);
  renderGrid();
+ if(prev.collectionInvalidated)void showPictureSite(prev.url,prev.platform,{refresh:true,keepQuery:true});
  return true;
 }
 /** 登录窗口关掉之后，原地重跑刚才那一次图站解析 —— 关键词、作品页、画板页都能接着看。
@@ -480,7 +601,7 @@ async function reloadPictureSite(){
 }
  async function openPictureUrl(url,platform=state.platform){
   if(state.route!=='discover')routeTo('discover');
-  return showPictureSite(url,platform,{keepQuery:true,refresh:true});
+  return showPictureSite(url,platform,{keepQuery:true,refresh:platform!=='xiaohongshu'&&!recommendationPage(platform,url)});
  }
  return {requestFeed,startSearch,submitLink,openPictureBoard,openPictureAuthor,backToPictureBoards,openPictureHome,reloadPictureSite,openPictureUrl,
   restorePictureScroll:()=>restorePictureScroll(state.pictureSite,state),

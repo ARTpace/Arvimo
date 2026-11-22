@@ -17,6 +17,7 @@ let active = null;      // {mode, page, child, port, exe, startedAt, lastUsed}
 let loginJob = null;    // {startedAt, url, platform, timer, closed}
 let lastLoginError = ''; // 窗口关掉后仍要能说明「为什么没登录成功」
 let chain = Promise.resolve();
+let interactionVersion=0;
 
 function serialize(fn) {
   const run = chain.then(fn, fn);
@@ -79,7 +80,14 @@ export async function syncCookies(page, { host = '' } = {}) {
  * 打开一个可见的浏览器窗口让用户登录。
  * 窗口里每 2.5 秒同步一次 cookie，用户登录完直接关掉窗口即可，不需要点任何「完成」。
  */
-export async function startLogin({ url, platform = '', capture = null } = {}) {
+export function startLogin(options={}) {
+  interactionVersion++;
+  return serialize(async()=>{
+    try{return await startLoginSession(options);}
+    catch(error){lastLoginError=String(error?.message||error);throw error;}
+  });
+}
+async function startLoginSession({ url, platform = '', capture = null } = {}) {
   if (!url || !/^https?:\/\//i.test(url)) throw new Error('登录地址无效');
   if (loginJob && !loginJob.closed) {
     // 已有登录窗口 → 把它带到前台（重新导航到新地址）
@@ -90,6 +98,7 @@ export async function startLogin({ url, platform = '', capture = null } = {}) {
       return { ok: true, reused: true, url };
     } catch { /* 掉了就重开 */ }
   }
+  if(loginJob){loginJob.closed=true;clearInterval(loginJob.timer);loginJob=null;}
   await release();
   const b = await launchBrowser({ mode: 'headed', profileDir: PROFILE_DIR, timeout: 35000 });
   active = { ...b, startedAt: Date.now(), lastUsed: Date.now() };
@@ -388,8 +397,14 @@ export function harvestCookies({ timeout = 15000, host = '' } = {}) {
  *   2. 没有实例 → 起一个 headless 并留着复用（空闲 90 秒由 sweeper 回收）。
  * 全程走 serialize()：同一个 profile 不能被两个浏览器进程同时打开。
  */
-export function watchPage(handler, { timeout = 40000, sessionKey = '' } = {}) {
+let lastPacedFinish=0;
+export function watchPage(handler, { timeout = 40000, sessionKey = '',minGapMs=0,background=false } = {}) {
+  if(!background)interactionVersion++;
+  const version=interactionVersion;
+  const yieldToUser=()=>{if(background&&version!==interactionVersion)throw Error('同步已为当前操作让出浏览器，已保存进度，可稍后继续刷新');};
   return serialize(async () => {
+    yieldToUser();
+    if(minGapMs){const wait=lastPacedFinish+minGapMs-Date.now();if(wait>0)await new Promise(resolve=>setTimeout(resolve,wait));}
     let instance = alive() ? active : null;
     if (instance) instance.lastUsed = Date.now();
     if (!instance) {
@@ -409,8 +424,9 @@ export function watchPage(handler, { timeout = 40000, sessionKey = '' } = {}) {
     const tab = saved?.tab || await openPageTarget(instance.port);
     let keep=false;
     try {
-      const result=await handler(tab.page, instance);keep=!!sessionKey;return result;
+      const result=await handler(tab.page, instance,yieldToUser);keep=!!sessionKey;return result;
     } finally {
+      if(minGapMs)lastPacedFinish=Date.now();
       instance.lastUsed = Date.now();
       if(keep){
         const entry={tab,timer:setTimeout(()=>{

@@ -20,7 +20,8 @@ const adapters = new Map();
  * adapter 契约：
  *   {
  *     id: 'xiaohongshu',
- *     label: '小红书',
+ *     label: '小红书',                       // 平台名，只用于平台标识，不当分类名词
+ *     noun: '专辑',                          // 收藏容器名词（专辑 / 画板 / 收藏夹），界面复用它
  *     homeUrl: 'https://…/explore',         // 「推荐」入口，可为空
  *     collectUrl: 'https://…/user/collect', // 「我的收藏」入口，可为空
  *     ops: ['create','rename','remove','add','removeItem'], // 声明的能力（静态基线）
@@ -47,7 +48,9 @@ export function collectionCaps(platform) {
   if (!adapter) return null;
   const caps = {
     collectionPlatform: adapter.id,
+    // label 是平台名，collectionNoun 才是界面里该用的容器名词（专辑 / 画板 / 收藏夹）。
     collectionLabel: adapter.label || adapter.id,
+    collectionNoun: adapter.noun || '收藏夹',
     collectionOps: [...(adapter.ops || [])],
   };
   if (adapter.homeUrl) caps.collectionHomeUrl = adapter.homeUrl;

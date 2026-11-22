@@ -1,4 +1,7 @@
+import {legacyNotification} from './notification-policy.js';
 import {isMusicSite} from './music-platforms.js';
+import {readPersonalPage} from './personal-content.js';
+import {pictureLocalSearchable} from './picture-page.js';
 import {createLibraryVisibility} from './library-visibility.js';
 import {setupAiAssetHunt} from './ai-asset-hunt.js';
 import {libraryBackgroundTarget,libraryBackgroundItems} from './library-background-menu.js';
@@ -36,7 +39,7 @@ import {combine,statusText,subtitleText,pageInfoNote,loadMoreLabel,describeReque
 import {galleryAvailable,galleryActive,aspectRatioStyle} from './gallery-view.js';
 import {loadLibrary,saveLibrary,mergeModels,collectModels,UID,LIBRARY_LIMIT,loadDiscovery,saveDiscovery,trashModels,restoreModels,purgeModels,setUserMeta,userMetaFor} from './library-state.js';
 import {applyLocalFileMoves} from './local-file-moves.js';
-import {enhanceSelects} from './picker.js';
+import {enhanceSelects,watchSelects} from './picker.js';
 import {openSiteLogin,loginStates,loginTargets} from './site-login.js';
 import {readPins,writePins,togglePin,sortByPins} from './platform-pins.js';
 import {findLocalJob,classifyBlenderJob} from './blender-send.js';
@@ -106,11 +109,17 @@ import {createTeamSettings} from './team-settings.js';
 import {createAppUpdates} from './app-updates.js';
 import {setupSidebarCollapse} from './sidebar-collapse.js';
 import {setupFilterDrawer} from './filter-drawer.js';
+import {setupDialogBackdropDismiss} from './dismiss-outside.js';
+import {setupColorPickers} from './color-picker.js';
+import {setupTooltips} from './tooltip.js';
+import {setupMediaPlayers} from './media-player.js';
 import {setupCardContextMenu,assetMenuItems,packageMenuItems,fileMenuItems,pictureMenuItems,sequenceMenuItems,groupMenuItems,copyText} from './card-context-menu.js';
 import {bindLocalSearch,createLocalQueryParser,createThemeBrainstorm,createTagSuggester} from './search-translation.js';
 import {bindImageReveal} from './image-reveal.js';
+import {bindLoadingFeedback,trackLoading} from './loading-feedback.js';
 import {bindSearchStatusBubble} from './search-status-bubble.js';
 bindImageReveal();
+bindLoadingFeedback();
 import {bindImageSearch,toDataUrl} from './image-search.js';
 import {createAdvancedQuery} from './advanced-query.js';
 import {createLibraryEvents} from './library-events.js';
@@ -262,7 +271,8 @@ function restoreDiscoveryFilters(){
  if($('#online-animated'))$('#online-animated').checked=!!filters.animated;
  if($('#online-staffpicked'))$('#online-staffpicked').checked=!!filters.staffpicked;
 }
-function toast(message){const text=chineseError(message);if(/失败|错误|不可用|超时/.test(text))rememberError(text);$('#toast').textContent=text;$('#toast').classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').classList.remove('show'),4200);}
+let assistant;
+function toast(message){const text=chineseError(message);if(/失败|错误|不可用|超时/.test(text))rememberError(text);if(assistant){clearTimeout(toastTimer);$('#toast').classList.remove('show');assistant.notify({type:'message',message:legacyNotification(text)});return;}$('#toast').textContent=text;$('#toast').classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').classList.remove('show'),4200);}
 // 「下载高清图」的按钮生成与批量入队都在 image-download.js：卡片要显示哪些资产的按钮、多选栏点下去
 // 发什么样的任务，答案必须只有一个，所以两边都问这一个对象。
 const imageDownload=createImageDownloader({icon,toast,downloads:()=>downloads,findModel,refresh:()=>{renderGrid();counts();}});
@@ -429,8 +439,9 @@ async function initializeCanvas(){
  const host=$('#cv-host');
  if(!host)return;
  if(!boardCanvas){
-  const {mountArtflow}=await import('./artflow-embed.js');
+  const {mountArtflow}=await trackLoading(()=>import('./artflow-embed.js'),'正在准备画布…');
   boardCanvas=mountArtflow(host,{
+   trackLoading,
    resolve:resolveCanvasAsset,
    onCount:(count)=>{const el=$('#cv-count');if(el)el.textContent=String(count);},
    onStatus:(text)=>{if(text)toast?.(text);},
@@ -537,10 +548,16 @@ function preview(uid){
 const feed=createDiscoveryFeed({$,toast,state,persist,renderGrid,refreshPictureStatus:()=>view.syncPictureMore(),mergeModels,describeArt:request=>artstation.describe(request),activeModes,showsFeed,feedEnabled,adoptPlatform,searchHistoryUI:()=>searchHistory,resolveArtworkLink:url=>resolveArtworkLink(url),routeTo:route,readRequest:mode=>readRequest(mode),clearSearchTimer:()=>clearTimeout(searchTimer),feedError:feedErrorMessage,markQueryActive:()=>{hadQuery=true;}});
 const {requestFeed,startSearch:runSearch,submitLink}=feed;
 let searchMotionToken=0;
-let localSearch,assistant,imageSearch,semanticSearch;
+let localSearch,imageSearch,semanticSearch;
+let expandSearchQuery=async()=>{};
 const assistantDownloads=createAssistantDownloads(event=>assistant?.notify(event));
 async function startSearch(options){
  if(state.route==='library'){localSearch?.search();return;}
+ if(pictureLocalSearchable(state.pictureSite)&&!/^https?:\/\//i.test($('#asset-query').value.trim())){
+  clearTimeout(searchTimer);searchHistory?.close();state.pictureSite.albumSearch=$('#asset-query').value;
+  if(state.pictureSite.localIndex){const ps=state.pictureSite;await readPersonalPage(ps,{offset:0,render:renderGrid,isCurrent:()=>state.pictureSite===ps});return;}
+  renderGrid();return;
+ }
  const token=++searchMotionToken,panel=$('#search-panel');
  updateRelatedTopics($('#asset-query').value.trim());
  panel?.dispatchEvent(new CustomEvent('search-motion-state',{detail:{busy:true}}));
@@ -635,6 +652,10 @@ const groupSplitOf=card=>{
  return ref?()=>cardGroups.split(ref):null;
 };
 function cardContextItems(card){
+ if(card.classList.contains('xhs-note-context')){
+  const collection=view.xhsCollectionMenu({pid:card.dataset.xhsNote,collected:card.dataset.xhsCollected==='true'});
+  return collection?{items:[{icon:'star',label:collection.collected?'取消小红书收藏':'收藏到小红书',run:collection.run}]}:null;
+ }
  // 资产合集卡：容器级动作（打开 / 解散）；成员拆分走合集内部右键。
  const groupKey=card.dataset.cardGroup;
  if(groupKey){
@@ -702,7 +723,7 @@ function cardContextItems(card){
  // 只在图站结果里成立：本地图片库的卡片结构不同，不能靠「有没有 img[data-url]」去猜。
  if(state.pictureSite&&state.route==='discover'&&card.classList.contains('model-card')){
   const img=card.querySelector('img[data-url],video[data-url]');
-  if(img)return pictureMenuItems({card,img,notify:toast,onBookmark:state.pictureSite?.platform==='xiaohongshu'&&state.pictureSite?.mode!=='boards'?()=>view.bookmarkCurrentPicture().catch(error=>toast(error.message)):null});
+  if(img)return pictureMenuItems({card,img,notify:toast,xhsCollection:view.xhsCollectionMenu(img.dataset),onBookmark:state.pictureSite?.platform==='xiaohongshu'&&state.pictureSite?.mode!=='boards'?()=>view.bookmarkCurrentPicture().catch(error=>toast(error.message)):null});
  }
  // 本地素材包卡：key 是「根目录|相对路径」，回列表里找回对象才能拿到标题与路径。
  const pkgKey=card.dataset.package;
@@ -1558,6 +1579,14 @@ function bindExportMenuAutoClose(){
  const close=()=>closeExportMenus();
  window.addEventListener('scroll',close,{passive:true,capture:true});
  window.addEventListener('resize',close);
+ // 点菜单之外的空白也收起（以前只有滚动/窗口缩放会关，点了别处它就一直挂着）。
+ // 触发键本身要放过：pointerdown 关掉、紧接着的 click 又会把它重新打开。
+ document.addEventListener('pointerdown',event=>{
+  if(!exportMenuEl)return;
+  if(exportMenuEl.contains(event.target))return;
+  if(exportMenuToggle&&(exportMenuToggle===event.target||exportMenuToggle.contains?.(event.target)))return;
+  closeExportMenus();
+ },true);
 }
 /** Blender 沿用现有桥接，DCC 等待原生导入结果，引擎交付到项目目录。 */
 async function sendToTarget(targetId,id){
@@ -1684,8 +1713,12 @@ async function setup(){
  if(isPictureSite(state.platform)){const snapshot=restorePictureSnapshot(state.platform);if(snapshot)state.pictureSite=snapshot;}
  setupSidebarCollapse();
  setupFilterDrawer();
+ setupDialogBackdropDismiss();
+ setupColorPickers();
+ setupTooltips();
+ setupMediaPlayers();
  setupCardContextMenu({icon,notify:toast,
-  targetOf:target=>target.closest?.('.model-card,[data-package],[data-file],[data-sequence]')||libraryBackgroundTarget(target,state.route),
+  targetOf:target=>target.closest?.('.xhs-note-context,.model-card,[data-package],[data-file],[data-sequence]')||libraryBackgroundTarget(target,state.route),
   buildItems:target=>libraryBackgroundTarget(target,state.route)?libraryBackgroundItems({
    gallery:!!state.gallery,cards:libraryVisibility?.mode()||'all',canCreate:!visitor&&!!boardHub,
    onCreate:()=>$('#board-deck-new')?.click(),onSmart:()=>$('#board-deck-smart')?.click(),onImport:()=>$('#local-import')?.click(),
@@ -1783,6 +1816,9 @@ syncSelectionUI=()=>{
  fabCategoryTree.render();
  if(categoryGroup&&!categoryGroup.isConnected)$('#filters-sketchfab').append(categoryGroup);
  enhanceSelects('#search-panel select:not(.ftree-native), #filter-rows select:not(.ftree-native), #discovery-controls select:not(.ftree-native)');   // 原生下拉的系统弹出层改不了样式，这里统一换成自绘的；顶部功能栏的「每批条数」也在范围内，否则深色界面里会弹出浅色系统菜单；树里的控件另有显示层，跳过
+ // 其余还没升级的（设置 / AI 接入 / 团队 / 依赖准备等弹窗，以及运行时新插入的表单）
+ // 交给全局监听补齐，避免每个弹窗打开时再弹一次系统的浅色下拉。
+ watchSelects();
  // 平台下拉的图钉：派发的 picker:pin 只操作置顶顺序，不碰当前选中的平台；重画选项后 picker 的
  // MutationObserver 会自动重绘已展开的菜单，所以这里不用手动刷新浮层。
  $('#search-platform').addEventListener('picker:pin',event=>{
@@ -1856,7 +1892,7 @@ syncSelectionUI=()=>{
   if(!e.target.closest('.export-menu')&&!e.target.closest('.export-toggle'))closeExportMenus();
   // 卡片空白、封面和标题区域都可预览；独立控件与交互式 UI 卡片不接管。
   const previewCard=e.target.closest('#grid .model-card[data-uid]');
-  if(previewCard&&!e.target.closest('button,a,input,select,textarea,label,[role="button"],.card-facts,.ui-element-card')){
+  if(previewCard&&!e.target.closest('button,a,input,select,textarea,label,[role="button"],.card-facts,.ui-element-card,.av-media')){
    preview(previewCard.dataset.uid);return;
   }
   const action=e.target.closest('[data-action]');if(action){const {uid}=action.dataset;switch(action.dataset.action){case 'preview':preview(uid);break;case 'preview-folder':{const m=findModel(uid);if(m)revealPreviewFolder(m);break;}case 'download':requestDownload([uid]);break;case 'download-images':imageDownload.requestImages([uid]);break;case 'export-toggle':toggleExportMenu(action);break;case 'export-pick':pickExportTarget(action,action.dataset.target,action.dataset.id);break;case 'export-go':{const target=action.dataset.target,id=action.dataset.id;if(target)sendToTarget(target,id);break;}case 'favorite':toggleFavorite(uid);break;case 'ai-tags':aiTagThis(uid);break;case 'collect':collect([uid]);break;case 'reveal-download':downloads?.reveal(action.dataset.id).catch(e=>toast(e.message));break;case 'remove':removeAssetCard(uid).catch(error=>toast(error.message));break;case 'restore':{const r=restoreModels(state,[uid]);persist();renderGrid();counts();toast(r.refused?`模型库已满（${LIBRARY_LIMIT} 个），先清理再恢复`:'已放回模型库');break;}case 'purge':askConfirm({title:'彻底删除记录',message:'彻底删除这条记录？不可恢复（不会删除已下载的文件）。',confirmText:'彻底删除',danger:true}).then(ok=>{if(!ok)return;purgeModels(state,[uid]);persist();renderGrid();counts();});break;case 'add-user-tag':addUserTagFromDialog(uid);break;case 'copy-ui-code':copyUiCode(uid,action.dataset.copyMode||'all');break;}}
@@ -1940,7 +1976,7 @@ syncSelectionUI=()=>{
  const disposeMascotDeveloper=setupMascotDeveloper({panel:$('#search-panel'),assistant,enabled:!visitor});
  window.addEventListener('pagehide',disposeMascotDeveloper,{once:true});
  window.addEventListener('pagehide',assistant.dispose,{once:true});
- $('#asset-search-form').addEventListener('submit',e=>{e.preventDefault();if(imageSearch?.submit())return;startSearch({record:true});});
+ $('#asset-search-form').addEventListener('submit',e=>{e.preventDefault();if(state.route==='discover'&&pictureLocalSearchable(state.pictureSite)&&!/^https?:\/\//i.test($('#asset-query').value.trim())){startSearch({record:true});return;}if(imageSearch?.submit())return;startSearch({record:true});});
  // 输入与清空只编辑草稿；回车或搜索按钮统一提交。
  $('#asset-query').addEventListener('input',refreshTopicStrip);
  // 粘链接就把左侧平台下拉拨过去（只拨下拉，不自动检索）。input 与 paste 都挂：
@@ -1970,7 +2006,7 @@ syncSelectionUI=()=>{
   if(!breakdownOn)state.expandedQuery='';
   paintBreakdown();
  };
- async function expandSearchQuery(){
+ expandSearchQuery=async()=>{
   state.expandedQuery='';
   if(!breakdownOn||state.route!=='discover')return;
   const raw=themeInput.value.trim();
@@ -1986,7 +2022,7 @@ syncSelectionUI=()=>{
   if(terms.length<2)return;
   state.expandedQuery=terms.join(', ');
   paintThemeChips(terms);
- }
+ };
  function paintThemeChips(terms){
   if(!terms||terms.length<2){themeResults.hidden=true;themeResults.replaceChildren();return;}
   themeResults.hidden=false;
@@ -2131,7 +2167,9 @@ function renderTagManage(){
 function openTagManage(){renderTagManage();const dialog=$('#tag-manage-dialog');if(!dialog.open)dialog.showModal();}
 // 本地库体检：面板里那颗盾牌只喊一声，数据与删除动作在这里接（同一条 deleteLibraryAsset）。
 window.addEventListener('assetvault:local-health',()=>{
- openLocalHealth({packages:localFiles.packages(),fmtBytes:sizeText,esc,onDelete:deleteLibraryAsset});
+ openLocalHealth({packages:localFiles.packages(),fmtBytes:sizeText,esc,onDelete:deleteLibraryAsset,
+  // 体检里的「删重复包」以前落到 window.confirm，会画成系统框；改用应用内确认。
+  confirmFn:message=>askConfirm({title:'删除磁盘目录',message,confirmText:'删除',danger:true})});
 });
 // 资产检查（查「资产记录 ↔ 磁盘目录」有没有对上：重复卡 / 悬空 / 未登记）已并入「工具检测」面板，
 // 这里只负责把入口转过去 —— 筛选面板里那颗扫描图标仍走这个事件。
@@ -2306,9 +2344,9 @@ $('#load-more').onclick=()=>more({more:true});$('#load-all').onclick=()=>more({m
  const pageSizeSelect=$('#page-size');
  if(pageSizeSelect){
   pageSizeSelect.value=String(state.pageSize);
-  pageSizeSelect.onchange=()=>{state.pageSize=Math.max(1,Number(pageSizeSelect.value)||24);persist();};
+  pageSizeSelect.onchange=()=>{state.pageSize=Math.max(1,Number(pageSizeSelect.value)||48);persist();const ps=state.pictureSite;if(ps?.localIndex&&state.route==='discover'){ps.loadSize=state.pageSize;void readPersonalPage(ps,{offset:0,render:renderGrid,isCurrent:()=>state.pictureSite===ps&&state.route==='discover'});}};
   // 恢复上次的偏好：<select> 的 value 只认 markup 里写死的选项。
-  if(![...pageSizeSelect.options].some(o=>o.value===String(state.pageSize)))pageSizeSelect.value='24';
+  if(![...pageSizeSelect.options].some(o=>o.value===String(state.pageSize)))pageSizeSelect.value='48';
  }
  // 滚动到底自动加载：观察分页行而不是监听 scroll 事件 —— 事件需要自己算容器位置、
  // 还要防抖与去抖，而 IntersectionObserver 在分页行进入视口时天然只触发一次；

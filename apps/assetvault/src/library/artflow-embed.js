@@ -65,7 +65,7 @@ const SAVE_DELAY=800;
 const documentKey=document=>JSON.stringify(document&&{...document,assets:document.assets?.map(asset=>({...asset,metadata:{}}))});
 
 /** 画板视图入口。返回一个和旧画布实现同形状的句柄，app.js 的调用点不用改。 */
-export function mountArtflow(host,{resolve,onCount,onStatus,onSynced,onOpenLibrary}={}){
+export function mountArtflow(host,{resolve,onCount,onStatus,onSynced,onOpenLibrary,trackLoading=work=>work()}={}){
   if(!host)return null;
   host.innerHTML='';
 
@@ -347,7 +347,7 @@ export function mountArtflow(host,{resolve,onCount,onStatus,onSynced,onOpenLibra
     ready:()=>ready,
     count:()=>count,
     refresh:pull,
-    async openBoard(id){pendingBoard=id;await whenReady();await pull();},
+    openBoard(id){return trackLoading(async()=>{pendingBoard=id;await whenReady();await pull();},'正在加载画布…');},
     /** 把资产引用铺到画布：只传 {uid,src,...}，画布以 src 为图片源，不解码、不内嵌。 */
     async addAssets(list){
       await whenReady();

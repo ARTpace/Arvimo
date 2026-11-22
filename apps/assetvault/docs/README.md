@@ -31,6 +31,7 @@
 - [系统资源优化](resource-optimization.md)
 - [交互流畅度](interaction-smoothness.md)
 - [UI 字体与面板规范](ui-standardization.md)
+- [界面质感与动效规范](ui-motion-quality.md)
 
 ## 历史设计记录
 

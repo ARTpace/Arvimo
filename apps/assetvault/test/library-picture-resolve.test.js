@@ -60,6 +60,9 @@ test('滚一屏加 60：第二屏只切片，不重翻第一页；总量等翻�
 
     // 三次请求只回源两次：首屏一次 + 后台全量一次。每屏都回源的话这里会是 4 次以上。
     assert.deepEqual(calls, [72, 6000]);
+    const refreshed=await fetch(`${base}/api/picture-site/resolve?platform=huaban&limit=60&refresh=1&url=${encodeURIComponent(BOARD)}`,{headers:{'x-sfx-local':'1'}});
+    assert.equal(refreshed.status,200);assert.equal((await refreshed.json()).items.length,60);
+    assert.equal(calls.filter(limit=>limit===72).length,2,'手动刷新对非小红书平台也应使旧清单失效');
   } finally {
     server.closeAllConnections();
     await new Promise(resolve => server.close(resolve));

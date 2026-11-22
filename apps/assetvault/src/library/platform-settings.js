@@ -3,6 +3,7 @@ import {FREE_SITE_GROUPS} from './free-sites.js';
 import {esc} from './html-esc.js';
 import {icon} from './icon-set.js';
 import {openExternal} from './open-url.js';
+import {askConfirm} from './ask-dialog.js';
 /** 徽标：优先用注册表里给的单字，否则取标签里每个词的首字母（Sketchfab→S、Poly Haven→PH）。 */
 const markOf=(label,mark)=>mark||label.split(' ').map(word=>word[0]).join('').toUpperCase();
 /** 图站的「官网」直接从示例链接推 origin，避免再维护一份容易过期的主页清单。 */
@@ -382,10 +383,15 @@ const paintLogin=(button,hosts)=>{
      open=Boolean(state?.open);reason=String(state?.error||'');needEula=String(state?.needEula||'');
     }catch{open=false;}
     // Epic 的启动器协议在网页上根本接受不了（跳过去也只有一段 JSON），只能在这里问一次：
-    // 用户点了同意才让后端代为提交，不同意就什么都不做。
-    if(needEula&&!askedEula&&typeof globalThis.confirm==='function'){
+    // 用应用内确认弹窗（不用 window.confirm：WebView2 会画成带「127.0.0.1」的系统框）。
+    if(needEula&&!askedEula){
      askedEula=true;
-     const yes=globalThis.confirm('Epic 要求接受一次启动器终端用户许可协议（EULA）。\n接受后才能用 Fab 下载。现在接受并继续登录？');
+     const yes=await askConfirm({
+      title:'接受 Epic 许可协议',
+      message:'Epic 要求先接受一次启动器终端用户许可协议（EULA）。接受后才能继续用 Fab 下载，之后不再重复询问。',
+      confirmText:'接受并继续',
+      cancelText:'暂不接受',
+     });
      if(yes){
       try{
        const r=await fetch('/api/fab/accept-eula',{method:'POST',headers:{'X-SFX-Local':'1'}});

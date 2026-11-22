@@ -11,6 +11,7 @@ const calls = [];
 registerCollectionPlatform({
   id: 'mock-site',
   label: '测试站点',
+  noun: '收藏画板',
   homeUrl: 'https://mock.example/explore',
   collectUrl: 'https://mock.example/favorites',
   collectDetect: /\/favorites/,
@@ -31,6 +32,7 @@ test('collectionCaps 下发入口 url、标签、静态 ops 与收藏视图正�
   const caps = collectionCaps('mock-site');
   assert.equal(caps.collectionPlatform, 'mock-site');
   assert.equal(caps.collectionLabel, '测试站点');
+  assert.equal(caps.collectionNoun, '收藏画板', '容器名词单独下发，界面不当平台名用');
   assert.equal(caps.collectionHomeUrl, 'https://mock.example/explore');
   assert.equal(caps.collectionCollectUrl, 'https://mock.example/favorites');
   assert.deepEqual(caps.collectionOps, ['create', 'add']);

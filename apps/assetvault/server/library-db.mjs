@@ -914,7 +914,7 @@ export function createLibraryDb({Database, file, now = Date.now, onWarn = WARN} 
  * AV_SQLITE_MODULE 是给绿色版 / 自定义 Node 部署留的覆盖口，值可为包名、绝对路径或
  * 相对本文件的 JS 驱动路径（需导出 Database 构造函数）。
  */
-async function loadSqliteDriver(importer) {
+export async function loadSqliteDriver(importer) {
   if (importer) return importer();
   const override = process.env.AV_SQLITE_MODULE;
   if (override) return createRequire(import.meta.url)(override);

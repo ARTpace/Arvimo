@@ -109,7 +109,8 @@ export function initSearchIsland(panel,{storage}={}){
   if(panel.classList.contains('island-busy'))line.textContent=status.textContent||'正在搜索…';
   else if(panel.classList.contains('island-fail'))line.textContent=doc.getElementById('scan-status')?.textContent?.trim()||status.textContent||'搜索未完成';
   else line.textContent=hint||'想找什么素材？告诉我吧';
-  line.title=line.textContent;
+  // The island already displays this text; repeating it in a tooltip covers the tabs.
+  line.removeAttribute('title');
  }
  function wantsOpen(){
   return panel.contains(doc.activeElement)||!!panel.querySelector('.search-image-query:not([hidden])')||!!panel.querySelector('#filter-drawer:not([hidden])');

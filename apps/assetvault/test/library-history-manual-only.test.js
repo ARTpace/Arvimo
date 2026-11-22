@@ -10,6 +10,34 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {createDiscoveryFeed} from '../src/library/discovery-feed.js';
+import {createSearchHistory} from '../src/library/search-history.js';
+import {parseHTML} from 'linkedom';
+
+test('最近检索默认单行，展开显示辅助分组，收起和重新打开恢复简约布局',()=>{
+ const {document,window}=parseHTML('<html><body><div class="global-search"><input id="asset-query"></div></body></html>');
+ const originals=new Map(['document','window','requestAnimationFrame','cancelAnimationFrame','ResizeObserver'].map(key=>[key,Object.getOwnPropertyDescriptor(globalThis,key)]));
+ Object.assign(globalThis,{document,window,requestAnimationFrame:()=>0,cancelAnimationFrame:()=>{},ResizeObserver:class{observe(){}}});
+ window.innerWidth=1200;window.innerHeight=900;
+ const input=document.querySelector('input');
+ input.closest('.global-search').getBoundingClientRect=()=>({width:700,height:50,left:100,top:80,bottom:130});
+ try{
+  const ui=createSearchHistory({$:selector=>document.querySelector(selector),icon:()=>'',state:{route:'discover',history:[{kind:'search',platform:'xiaohongshu',params:{q:'配色'}}]},persist(){},toast(){},onPick(){},onTerm(){},sources:()=>({daily:[{term:'house',label:'house'}]})});
+  ui.setup();input.dispatchEvent(new window.Event('focus'));
+  const box=document.querySelector('#history-pop');
+  assert.equal(box.classList.contains('history-compact'),true);
+  assert.equal(box.querySelectorAll('[data-history]').length,1);
+  assert.equal(box.textContent.includes('今日主题'),false);
+  box.querySelector('[data-history-expand]').click();
+  assert.equal(box.classList.contains('history-compact'),false);
+  assert.equal(box.textContent.includes('今日主题'),true);
+  box.querySelector('[data-history-expand]').click();
+  assert.equal(box.classList.contains('history-compact'),true);
+  ui.close();input.dispatchEvent(new window.Event('focus'));
+  assert.equal(box.classList.contains('history-compact'),true);
+ }finally{
+  for(const [key,descriptor] of originals)if(descriptor)Object.defineProperty(globalThis,key,descriptor);else delete globalThis[key];
+ }
+});
 
 const read=path=>fs.readFileSync(new URL(`../${path}`,import.meta.url),'utf8');
 /** 断言看代码，不看注释：解释这些坑的注释里会出现同样的字样，先剥掉再匹配。 */

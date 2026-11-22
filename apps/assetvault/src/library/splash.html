@@ -90,7 +90,7 @@ h1{margin:16px 0 0;font-size:22px;font-weight:700;letter-spacing:-.4px;
   background:#080c11;box-shadow:inset 0 1px 2px rgba(0,0,0,.45);
   animation:rise-pop .62s cubic-bezier(.34,1.56,.64,1) .46s backwards}
 .fill{position:absolute;left:1px;top:1px;bottom:1px;width:0;border-radius:999px;
-  background:linear-gradient(90deg,rgba(200,243,83,.5),#c8f353);
+  background:linear-gradient(90deg,rgba(200,243,83,.5),#c9f581);
   animation:fill-pulse 2.4s ease-in-out infinite}
 @keyframes fill-pulse{0%,100%{box-shadow:0 0 12px rgba(200,243,83,.22)}50%{box-shadow:0 0 24px rgba(200,243,83,.42)}}
 .fill:after{content:"";position:absolute;inset:0;border-radius:inherit;
@@ -112,7 +112,7 @@ h1{margin:16px 0 0;font-size:22px;font-weight:700;letter-spacing:-.4px;
 .msg.swap{opacity:0}
 .msg.unswap{animation:msg-pop .42s cubic-bezier(.34,1.56,.64,1)}
 @keyframes msg-pop{0%{opacity:0;transform:scale(.96)}60%{opacity:1;transform:scale(1.02)}100%{opacity:1;transform:none}}
-.pct{color:#c8f353;font-weight:650;font-variant-numeric:tabular-nums;letter-spacing:.4px;display:inline-block}
+.pct{color:#c9f581;font-weight:650;font-variant-numeric:tabular-nums;letter-spacing:.4px;display:inline-block}
 .pct.bump{animation:pct-pop .35s cubic-bezier(.34,1.56,.64,1)}
 @keyframes pct-pop{0%{transform:scale(1)}45%{transform:scale(1.18)}100%{transform:scale(1)}}
 /* 提示行固定占两行高度（37px = 2 × 10px × 1.85）：出错时要写长文案，但空着时也必须占位，

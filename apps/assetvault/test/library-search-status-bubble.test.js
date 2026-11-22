@@ -1,6 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createStatusRotation,compactSearchStatus} from '../src/library/search-status-bubble.js';
+import {createStatusRotation,compactSearchStatus,bindSearchStatusBubble} from '../src/library/search-status-bubble.js';
+
+test('各页面加载文案进入现有灵动岛，结束后清除且不保留旧提示',()=>{
+ const previous=globalThis.MutationObserver;let sync;
+ globalThis.MutationObserver=class{constructor(fn){sync=fn;}observe(){}disconnect(){}};
+ const seen=[],body={dataset:{route:'canvas',loadingStatus:'正在加载画布…'}};
+ try{
+  const dispose=bindSearchStatusBubble({doc:{body,getElementById:()=>null},notify:event=>seen.push(event)});
+  assert.equal(seen.at(-1).message.text,'正在加载画布…');
+  delete body.dataset.loadingStatus;sync();assert.equal(seen.at(-1).type,'clear-message');dispose();
+ }finally{globalThis.MutationObserver=previous;}
+});
 test('long search details become concise bubble copy',()=>{
  assert.equal(compactSearchStatus('“木板材质” → wood plank material + plywood material'),'关键词已翻译，正在搜索');
  assert.equal(compactSearchStatus('AI 解析：类型=模型，主题=木板'),'搜索条件已解析');

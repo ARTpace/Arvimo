@@ -50,6 +50,18 @@ export function compactPreview(root,model){
   const button=anchor.querySelector('button'),panel=anchor.querySelector('.pv-info-panel');
   button.onclick=()=>{panel.hidden=!panel.hidden;button.setAttribute('aria-expanded',String(!panel.hidden));};
  }
+ // 点面板和那枚 ⓘ 之外的空白就收起（以前只能再点一次按钮）。
+ if(!anchor.dataset.outsideCloseBound){
+  anchor.dataset.outsideCloseBound='1';
+  const doc=root.ownerDocument;
+  doc.addEventListener('pointerdown',event=>{
+   const infoPanel=anchor.querySelector('.pv-info-panel');
+   if(!infoPanel||infoPanel.hidden)return;
+   if(anchor.contains(event.target))return;
+   infoPanel.hidden=true;
+   anchor.querySelector('.pv-info-button')?.setAttribute('aria-expanded','false');
+  },true);
+ }
  const panel=anchor.querySelector('.pv-info-panel');
  const key=model.uid||model.name||model.title||'';
  if(panel.dataset.assetKey!==key){

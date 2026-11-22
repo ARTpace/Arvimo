@@ -20,7 +20,7 @@ import {noteUse, noteHarvest} from './cookie-warmer.mjs';
 import {browserProfileDir, cookieHeaderFor, hasCookiesFor} from './cookie-jar.mjs';
 import {tagList} from './tag-list.mjs';
 import {extractXhsState, parseXhsUrl, parseXhsNote, parseXhsUser, parseXhsFeed, detectXhsBlock, isXhsGuest} from './xhs-state.mjs';
-import {xhsBrowserCapture, xhsSigned, xhsBoards, forgetXhsBoards, xhsAddNotes, xhsProbeWriteOps, xhsCollectionWrite, xhsFollowings} from './xhs-browser.mjs';
+import {xhsBrowserCapture, xhsSigned, xhsBoards, forgetXhsBoards, xhsAddNotes, xhsProbeWriteOps, xhsCollectionWrite, xhsFollowings,xhsAlbumWrite} from './xhs-browser.mjs';
 import {registerCollectionPlatform, withCollectionCaps, collectionCommand} from './platform-collections.mjs';
 
 /** Pixiv 游客态 AJAX 需要的伪装头；缺 Referer 会被站点以 403 打回。 */
@@ -2241,6 +2241,7 @@ function xhsListResult(cards, { title, author = '小红书', authorUrl = '', sou
     // 带 xsecToken 才能从封面点进详情，否则打开是「内容不存在」（搜索/推荐通道都给得出）。
     pid: note.noteId,
     noteType:note.type||'normal',
+    ...(typeof note.collected==='boolean'?{collected:note.collected}:{}),
     pageUrl: `${XHS_ORIGIN}/explore/${note.noteId}${note.xsecToken ? `?xsec_token=${encodeURIComponent(note.xsecToken)}&xsec_source=${xsecSource}` : ''}`,
     width: 0,
     height: 0,
@@ -2259,10 +2260,13 @@ function xhsListResult(cards, { title, author = '小红书', authorUrl = '', sou
 
 /** 一篇笔记 → 采集条目：每张图一条（各自带 key，智能收集才不会把多图并成一条）。 */
 function xhsNoteResult(note, pageUrl, limit) {
-  const total = note.images.length;
+  if(note.type==='video'&&!note.videoUrl)throw Error('这是一篇视频笔记，但未取得有效视频地址，请在原网页确认视频可播放后重试');
+  const images=note.type==='video'?[]:note.images;
+  const total = images.length;
   const authorUrl = note.authorId ? `${XHS_ORIGIN}/user/profile/${note.authorId}` : '';
-  const items = note.images.slice(0, Math.max(0,limit-(note.videoUrl?1:0))).map((image, index) => ({
+  const items = images.slice(0, Math.max(0,limit-(note.videoUrl?1:0))).map((image, index) => ({
     url: image.url,
+    type:'image',mediaType:'image',
     thumb: image.url,
     // 多图同属一篇笔记：pageUrl 相同，只有 key 能区分，交给 collect-search 做身份键。
     key: `${note.noteId}:${index}`,
@@ -2296,6 +2300,7 @@ function xhsNoteResult(note, pageUrl, limit) {
     const pairId=`${note.noteId}:live:${index}`,picture=items[index+(note.videoUrl?1:0)];if(picture)picture.pairId=pairId;
     items.push({url:image.liveVideoUrl,alternates:image.liveVideoAlternates||[],thumb:image.url,type:'video',pairId,title:note.title||'实况图',author:note.author,authorUrl,pageUrl,tags:note.tags});
   }
+  if(typeof note.collected==='boolean')for(const item of items)item.collected=note.collected;
   return {
     items,
     skipped: [],
@@ -2334,10 +2339,10 @@ async function xhsProfile(info, { signal, limit }) {
   if(content==='images'||content==='all'){
     const query=new URLSearchParams(info.query);query.delete('av_content');
     const target=`${XHS_ORIGIN}/user/profile/${info.userId}?${query}`;
-    const result=await xhsBrowserCapture({url:target,kind:'profile',cardLimit:Math.min(limit,200),apiMatch:/user_posted|user_post/});
+    const result=await xhsBrowserCapture({url:target,kind:'profile',cardLimit:limit,apiMatch:/user_posted|user_post/});
     const notes=content==='images'?result.notes.filter(note=>note.type==='normal'):result.notes;
     if(!notes.length)throw Error('该关注用户当前加载的作品中没有读到图文笔记');
-    return xhsListResult(notes.slice(0,limit),{title:`小红书 · ${result.profile?.nickname||notes[0].author||'关注用户'} · ${content==='all'?'作品':'图文'}`,source:target,author:notes[0].author,xsecSource:'pc_user'});
+    return {...xhsListResult(notes.slice(0,limit),{title:`小红书 · ${result.profile?.nickname||notes[0].author||'关注用户'} · ${content==='all'?'作品':'图文'}`,source:target,author:notes[0].author,xsecSource:'pc_user'}),truncated:result.hasMore!==false,warning:result.warning,personalPaging:2};
   }
   const target = `${XHS_ORIGIN}/user/profile/${info.userId}${info.query || ''}`;
   const { state, block } = await xhsPage(target, { signal });
@@ -2345,12 +2350,14 @@ async function xhsProfile(info, { signal, limit }) {
   let cards = profile?.notes || [];
   let browserError = '';
   let profileNickname = '';
+  let hasMore=true,warning='';
   // 主页带 xsec_token 时 SSR 能出笔记；不带（或 SSR 只给了一两条）就走浏览器通道补全 ——
   // 渲染后的卡片比 SSR 那份更全，实测同一个作者 SSR 1 条 / DOM 一屏 20+ 条。
-  if (!cards.length) {
-    const viaBrowser = await xhsBrowserCapture({ url: target, kind: 'profile', apiMatch: /user_posted|user_post|homefeed/ })
+  if (cards.length<limit) {
+    const viaBrowser = await xhsBrowserCapture({ url: target, kind: 'profile', cardLimit:limit,apiMatch: /user_posted|user_post/ })
       .catch((error) => { browserError = error.message || String(error); return { notes: [] }; });
-    cards = viaBrowser.notes;
+    if(viaBrowser.notes.length){cards=viaBrowser.notes;hasMore=viaBrowser.hasMore!==false;}
+    warning=viaBrowser.warning||browserError;
     if (!profile?.nickname && viaBrowser.profile?.nickname) profileNickname = viaBrowser.profile.nickname;
   }
   if (!cards.length) {
@@ -2358,13 +2365,13 @@ async function xhsProfile(info, { signal, limit }) {
     throw xhsEmptyError(state, block, target, '读取博主主页');
   }
   const nickname = profile?.nickname || profileNickname || cards[0]?.author || info.userId;
-  return xhsListResult(cards.slice(0, limit), {
+  return {...xhsListResult(cards.slice(0, limit), {
     title: `小红书 · ${nickname}`,
     author: nickname,
     authorUrl: target,
     source: target,
     xsecSource: 'pc_user',
-  });
+  }),truncated:cards.length>limit||hasMore,warning,personalPaging:2};
 }
 
 /**
@@ -2373,7 +2380,7 @@ async function xhsProfile(info, { signal, limit }) {
  * 这也是 xhsBrowserList 里 DOM 兜底存在的直接原因。
  */
 function xhsNoteFromApi(raw) {
-  const note = raw?.note_card || raw?.note || raw || {};
+  const note = raw?.noteCard || raw?.note_card || raw?.note || raw || {};
   const noteId = String(note.note_id || note.noteId || note.id || raw?.note_id || raw?.id || '');
   const cover = note.cover || raw?.cover || {};
   const image = typeof cover === 'string' ? cover : (cover.url_default || cover.urlDefault || cover.url || cover.url_pre || '');
@@ -2381,6 +2388,7 @@ function xhsNoteFromApi(raw) {
   const user = note.user || raw?.user || {};
   return {
     noteId,
+    type:note.type||raw?.type||'normal',
     cover: image,
     title: note.display_title || note.displayTitle || note.title || raw?.title || '',
     author: user.nickname || user.nick_name || user.nickName || '',
@@ -2389,7 +2397,8 @@ function xhsNoteFromApi(raw) {
   };
 }
 
-async function xhsAlbums() {
+export async function xhsAlbums({refresh=false}={}) {
+  if(refresh)forgetXhsBoards();
   const listed = await xhsBoards();
   const boards = (listed?.boards || []).map((board) => ({
     id: board.id,
@@ -2398,13 +2407,13 @@ async function xhsAlbums() {
     count: Number(board.total) || 0,
     thumb: typeof board.images?.[0] === 'string' ? board.images[0] : (board.images?.[0]?.url || ''),
   }));
-  return { userId: listed.userId, boards };
+  return { userId: listed.userId, boards,collectionCount:listed.collectionCount??null,complete:listed.complete===true };
 }
 
 async function xhsCollect({ limit } = {}) {
   const target = `${XHS_ORIGIN}/user/collect`;
-  let boards;
-  try{({boards}=await xhsAlbums());}
+  let boards,collectionCount=null;
+  try{({boards,collectionCount}=await xhsAlbums());}
   catch(error){
     // 专辑接口变化不应挡住网页仍能读取的收藏笔记，避免再调用同一失败接口。
     if(/登录已失效/.test(error.message||''))throw error;
@@ -2414,7 +2423,7 @@ async function xhsCollect({ limit } = {}) {
     mode: 'boards',
     items: [],
     boards: [
-      { id: 'all', title: '全部收藏笔记', url: `${target}?tab=note`, count: 0, thumb: boards[0]?.thumb || '' },
+      { id: 'all', title: '全部收藏笔记', url: `${target}?tab=note`, count: collectionCount??null,countLabel:collectionCount==null?'查看全部':'', thumb: boards[0]?.thumb || '' },
       ...boards,
     ],
     title: '小红书 · 我的收藏',
@@ -2425,38 +2434,73 @@ async function xhsCollect({ limit } = {}) {
   }, 'xiaohongshu');
 }
 
-async function xhsCollectNotes({ limit, includeAlbums = true } = {}) {
+export async function xhsCollectNotes({ limit, includeAlbums = true,refresh=false,background=false,expectedAccount='' } = {}) {
   const target = `${XHS_ORIGIN}/user/collect?tab=note`;
-  const { notes, payload } = await xhsBrowserCapture({ url: target, kind: 'collect', apiMatch: /\/api\/sns\/web\/.*(collect|faved|user_posted|user\/notes)/, cardLimit: limit });
+  const { notes, payload,hasMore,warning,total,accountId,readDiagnostics } = await xhsBrowserCapture({ url: target, kind: 'collect', apiMatch: /\/api\/sns\/web\/.*(?:collect|faved)/, cardLimit: limit,refresh,background,expectedAccount });
   if (payload?.login) throw new Error('小红书登录已失效，请重新扫码登录');
   if(!notes.length)throw Error('已进入收藏页，但未读取到收藏笔记，请确认网页收藏标签有内容');
   const albums = includeAlbums ? await xhsAlbums().catch(() => ({ boards: [] })) : {boards:[]};
-  return withCollectionCaps({ ...xhsListResult(notes.slice(0, limit), { title: '小红书 · 全部收藏笔记', author: '我的收藏', authorUrl: target, source: target, xsecSource: 'pc_user' }), albums: albums.boards }, 'xiaohongshu');
+  return withCollectionCaps({ ...xhsListResult(notes.slice(0, limit), { title: '小红书 · 全部收藏笔记', author: '我的收藏', authorUrl: target, source: target, xsecSource: 'pc_user' }), albums: albums.boards,truncated:hasMore!==false,warning,total:total??null,accountId,readDiagnostics,personalPaging:2,order:'collected-desc' }, 'xiaohongshu');
 }
 
-async function xhsBoard(info, { limit } = {}) {
-  const page = await xhsSigned('web专辑笔记列表', { params: { boardId: info.boardId, num: Math.min(limit, 30), cursor: '' } });
-  const list = page?.notes || page?.items || page?.data?.notes || [];
-  const cards = (Array.isArray(list) ? list : []).map(xhsNoteFromApi).filter(Boolean);
-  const albums = await xhsAlbums().catch(() => ({ boards: [] }));
+export async function xhsBoard(info, { limit,includeAlbums=true,pagination,verifyAccount=false } = {}) {
+  limit=Math.min(6000,Math.max(1,Number(limit)||24));
+  const cards=pagination?.cards||[],seen=new Set(cards.map(n=>n.noteId)),cursors=new Set(pagination?.cursors||[]);
+  let cursor=pagination?.cursor||'',hasMore=pagination?.hasMore??true,warning='',accountId=pagination?.accountId||'';
+  while(cards.length<limit&&hasMore){
+   try{
+    const result=await xhsSigned('web专辑笔记列表',{params:{boardId:info.boardId,num:30,cursor}},{verifyAccount});
+    if(verifyAccount){if(!result?.accountId||accountId&&accountId!==result.accountId)throw Error('专辑读取账号发生变化，已暂停同步');accountId=result.accountId;}
+    const response=verifyAccount?result.data:result;
+    const page=response?.data||response;
+    const list=page?.notes||page?.items;
+    if(!Array.isArray(list))throw Error('小红书没有返回有效的专辑笔记列表');
+    let added=0;
+    for(const raw of list){const note=xhsNoteFromApi(raw);if(!note){warning='专辑有未能识别的条目，保留本地关系，暂不确认完整。';continue;}if(!seen.has(note.noteId)){seen.add(note.noteId);cards.push(note);added++;}}
+    const more=page.has_more??page.hasMore;
+    hasMore=more!==false&&more!==0;
+    const next=String(page.cursor||page.next_cursor||page.nextCursor||'');
+    if(hasMore&&(!next||next===cursor||cursors.has(next)||!added)){
+     warning='专辑后续分页暂不可用，可点击重试；当前内容不是完整清单。';break;
+    }
+    if(hasMore){cursors.add(next);cursor=next;}
+   }catch(error){if(!cards.length||/账号发生变化/.test(error.message||''))throw error;warning=error.message||'专辑后续加载失败，可重试';break;}
+  }
+  if(pagination)Object.assign(pagination,{cards,cursor,hasMore,accountId,cursors:[...cursors]});
+  const albums = includeAlbums?await xhsAlbums().catch(() => ({ boards: [] })):{boards:[]};
   const current = albums.boards.find((board) => board.id === info.boardId);
-  if (!cards.length) throw new Error('这个专辑里没有可显示的笔记。');
-  return withCollectionCaps({ ...xhsListResult(cards.slice(0, limit), { title: `小红书专辑 · ${current?.title || '专辑'}`, author: current?.title || '专辑', authorUrl: `${XHS_ORIGIN}/board/${info.boardId}`, source: `${XHS_ORIGIN}/board/${info.boardId}`, xsecSource: 'pc_user' }), albums: albums.boards, boardId: info.boardId }, 'xiaohongshu');
+  return withCollectionCaps({ ...xhsListResult(cards.slice(0, limit), { title: `小红书专辑 · ${current?.title || '专辑'}`, author: current?.title || '专辑', authorUrl: `${XHS_ORIGIN}/board/${info.boardId}`, source: `${XHS_ORIGIN}/board/${info.boardId}`, xsecSource: 'pc_user' }), albums: albums.boards, boardId: info.boardId,truncated:cards.length>limit||hasMore,warning,personalPaging:2,...(accountId?{accountId}:{}) }, 'xiaohongshu');
+}
+
+/**
+ * 读一篇笔记的话题标签和正文。
+ * 收藏/专辑列表接口不返回 tag_list，只有笔记详情里才有；整理分类对于「标题里没带 #话题」
+ * 的笔记，靠这一眼补上作者自己写的标签。慢（每次都要开一次浏览器），由调用方限量。
+ */
+export async function xhsNoteTags({ noteId = '', url = '' } = {}) {
+  const id = String(noteId || '').trim();
+  if (!id) throw new Error('缺少笔记 id');
+  const target = /^https?:\/\//i.test(String(url || '')) ? String(url) : `${XHS_ORIGIN}/explore/${id}`;
+  const { note } = await xhsBrowserCapture({ url: target, kind: 'note', noteId: id });
+  if (!note) throw new Error('这篇笔记读不到内容');
+  return {
+    tags: (note.tags || []).map((tag) => String(tag || '').trim()).filter(Boolean),
+    desc: String(note.desc || ''),
+    title: String(note.title || ''),
+  };
 }
 
 export async function xhsAlbumCommand({ action, name, noteId, noteIds, boardId, signature } = {}) {
   if (action === 'create') {
     const title = String(name || '').trim().slice(0, 20);
     if (!title) throw new Error('先写专辑名称');
-    await xhsSigned('web创建专辑', { name: title, desc: '', privacy: 0 });
-    forgetXhsBoards();
-    return { ok: true };
+    return xhsAlbumWrite({action,name:title});
   }
   if (action === 'add') {
     const ids = [...new Set([].concat(noteIds || [], noteId || []).map(item => String(item || '')).filter(Boolean))];
     if (!ids.length || !boardId) throw new Error('缺少笔记或专辑');
     const result = await xhsAddNotes(boardId, ids);
-    if (!result.ok) throw new Error(result.failed?.[0] || '没有放进专辑');
+    if (!result.ok) throw new Error(result.failed?.[0] || '目标专辑未确认收到笔记，未计为整理成功');
     return result;
   }
   if (action === 'rename') {
@@ -2466,7 +2510,7 @@ export async function xhsAlbumCommand({ action, name, noteId, noteIds, boardId, 
   }
   if (action === 'remove') {
     if (!boardId) throw new Error('缺少专辑');
-    return xhsCollectionWrite({ action, boardId, signature });
+    return xhsAlbumWrite({ action, boardId });
   }
   if (action === 'removeItem') {
     const ids = [...new Set([].concat(noteIds || [], noteId || []).map(item => String(item || '')).filter(Boolean))];
@@ -2484,10 +2528,11 @@ export async function xhsAlbumCommand({ action, name, noteId, noteIds, boardId, 
 registerCollectionPlatform({
   id: 'xiaohongshu',
   label: '小红书',
+  noun: '专辑',
   homeUrl: 'https://www.xiaohongshu.com/explore',
   collectUrl: 'https://www.xiaohongshu.com/user/collect',
   collectDetect: /\/user\/collect/,
-  ops: ['create', 'add'],
+  ops: ['create', 'add','remove'],
   defaultItemOps: ['add', 'removeItem'],
   async probeOps() {
     const live = await xhsProbeWriteOps();
@@ -2507,7 +2552,7 @@ export const pictureCollectionCommand = collectionCommand;
 
 async function xhsHome({ limit,refresh=false } = {}) {
   const target = `${XHS_ORIGIN}/explore`;
-  const count=Math.min(Math.max(limit||24,1),5000);
+  const count=Math.min(Math.max(limit||24,1),6000);
   const { notes,hasMore,warning } = await xhsBrowserCapture({ url: target, kind: 'home', apiMatch: /\/api\/sns\/web\/.*(homefeed|recommend|feed)/, cardLimit:count,refresh });
   if (!notes.length) {
     throw new Error(`小红书的首页推荐没拿到内容（${target}）：可能是需要登录，或页面结构有变化。点「登录」过一次验证后再试`);
@@ -2518,7 +2563,7 @@ async function xhsHome({ limit,refresh=false } = {}) {
     authorUrl: target,
     source: target,
     xsecSource: 'pc_home',
-  }),truncated:notes.length>count||hasMore!==false,warning,personalPaging:1};
+  }),truncated:notes.length>count||hasMore!==false,warning,personalPaging:2};
 }
 
 /** 短链 xhslink.com/xxx → 真实页面。跟随后的页面本身就是笔记页时不再请求第二次。 */
@@ -2556,23 +2601,25 @@ async function xhsSearch(keyword, { signal, limit }) {
   const { state, block } = await xhsPage(target, { signal });
   let cards = state ? parseXhsFeed(state).feeds : [];
   let browserError = '';
-  if (!cards.length) {
-    const viaBrowser = await xhsBrowserCapture({ url: target, kind: 'list', apiMatch: /\/v2\/search\/notes/ })
+  let hasMore=true,warning='';
+  if (cards.length<limit) {
+    const viaBrowser = await xhsBrowserCapture({ url: target, kind: 'list', cardLimit:limit,apiMatch: /\/v2\/search\/notes/ })
       .catch((error) => { browserError = error.message || String(error); return { notes: [] }; });
-    cards = viaBrowser.notes;
+    if(viaBrowser.notes.length){cards=viaBrowser.notes;hasMore=viaBrowser.hasMore!==false;}
+    warning=viaBrowser.warning||browserError;
   }
   if (!cards.length) {
     // 浏览器通道自己坏了（没有可用浏览器 / 起不来）要说清楚，不能借「需要先登录」蒙混过去。
     if (browserError) throw new Error(`在小红书搜索「${keyword}」没拿到内容：浏览器通道不可用（${browserError}）`);
     throw xhsEmptyError(state, block, target, `在小红书搜索「${keyword}」`);
   }
-  return xhsListResult(cards.slice(0, limit), {
+  return {...xhsListResult(cards.slice(0, limit), {
     title: `小红书搜索 · ${keyword}`,
     author: '小红书',
     authorUrl: target,
     source: target,
     xsecSource: 'pc_search',
-  });
+  }),truncated:cards.length>limit||hasMore,warning,personalPaging:2};
 }
 
 const resolveXiaohongshu = {
@@ -2591,7 +2638,7 @@ const resolveXiaohongshu = {
   },
   async resolveXhsAny({ url }, { signal, maxItems = Infinity, refresh=false } = {}) {
     const raw = String(url || '').trim();
-    const limit = Math.min(200, maxItems);
+    const limit = Math.min(6000, maxItems);
     // 纯关键词（不是链接、也不是裸 noteId）→ 站内搜索。
     if (raw && !/^https?:\/\//i.test(raw) && !/^[A-Za-z0-9]{24}$/.test(raw)) {
       return xhsSearch(raw.slice(0, 100), { signal, limit });
@@ -2605,7 +2652,7 @@ const resolveXiaohongshu = {
     if (info.type === 'profile') return xhsProfile(info, { signal, limit });
     if (info.type === 'home') return xhsHome({ limit,refresh });
     if(info.type==='following'){
-      const count=Math.min(5000,maxItems),result=await xhsFollowings({limit:count+1,refresh});
+      const count=Math.min(6000,maxItems),result=await xhsFollowings({limit:count+1,refresh});
       return {mode:'boards',items:[],boards:result.users.slice(0,count).map(user=>({id:user.id,title:user.name,thumb:user.avatar,url:`${XHS_ORIGIN}/user/profile/${user.id}?av_content=all${user.token?'&xsec_token='+encodeURIComponent(user.token)+'&xsec_source=pc_followed':''}`})),
         title:'小红书 · 关注用户（当前加载）',source:raw,total:0,truncated:result.users.length>count||result.hasMore,
         warning:result.warning,personalPaging:1};
@@ -2613,7 +2660,7 @@ const resolveXiaohongshu = {
     if (info.type === 'likes' || info.type === 'history') {
       const label=info.type==='history'?'浏览':'赞过';
       const target=`${XHS_ORIGIN}/user/${info.type}`;
-      const count=Math.min(5000,maxItems);
+      const count=Math.min(6000,maxItems);
       const result=await xhsBrowserCapture({url:target,kind:info.type,cardLimit:count+1,refresh,apiMatch:info.type==='history'?/\/api\/sns\/web\/.*(?:history|view_history|browse|footprint|recent)/:/\/api\/sns\/web\/.*(?:like|liked)/});
       if(result.payload?.login)throw Error('请先登录小红书，再读取我的'+label);
       if(!result.notes.length)throw Error(info.type==='history'?'没有读到浏览记录':'没有读到赞过的笔记，请确认网页个人主页的「点赞」里有内容');

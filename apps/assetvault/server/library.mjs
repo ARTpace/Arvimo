@@ -1,5 +1,6 @@
 import {revealInFileManager} from './reveal-path.mjs';
 import {cardThumbnail} from './card-thumbnail.mjs';
+import {heicPreview} from './heic-preview.mjs';
 import {claimIndex,isClaimed,isPendingClaim} from './asset-claim.mjs';
 import {auditLibrary,repairLibrary} from './library-audit.mjs';
 import {createResourceUsage} from './resource-usage.mjs';
@@ -24,7 +25,7 @@ import {createCollectScheduler} from './collect-scheduler.mjs';
 import {createCollectApi} from './collect-api.mjs';
 import {createCollectSearch} from './collect-search.mjs';
 import fs from 'node:fs/promises';
-import {createReadStream,writeSync,readFileSync,openSync,appendFileSync,writeFileSync} from 'node:fs';
+import {createReadStream,writeSync,readFileSync,openSync,appendFileSync,writeFileSync,mkdirSync,renameSync} from 'node:fs';
 import {DownloadManager} from './downloads.mjs';
 import {createExports} from './exports.mjs';
 import {browseFolders,nativeFolderPicker} from './folder-dialog.mjs';
@@ -47,6 +48,7 @@ import {scanLibraryPackages,catalogUidsForRemovedPaths} from './local-assets.mjs
 import {writePictureBoardCard,isBoardUid} from './picture-board.mjs';
 import {assetFolder} from './asset-folders.mjs';
 import {pictureWindow,forgetPictureIndex} from './picture-index.mjs';
+import {xhsSetNoteCollection} from './xhs-browser.mjs';
 import {cachedScan, invalidateScanCache} from './scan-cache.mjs';
 import {registerPackage,patchPackageMeta} from './asset-meta.mjs';
 import {findFfmpeg,probeMedia,transcodePlan,streamMp4} from './video-transcode.mjs';
@@ -89,8 +91,14 @@ import {renderDom} from './headless-dom.mjs';
 import {dependencyReport,updateSetup,setBlenderPath,applyBlenderOverride} from './setup.mjs';
 import { coverLadder, artstationRenditionUrl, ARTSTATION_COVER_RENDITIONS } from './artstation-cdn.mjs';
 import { openPublic, validateUrl, isSketchfabHost, isArtstationHost } from './public-http.mjs';
-import { PICTURE_PROGRESS_SITES, collectPictureAssets, isPictureSite, isPictureCdnHost, pictureRefererForHost, pictureUrlCandidates, canonicalPictureUrl, cardThumbUrl, PICTURE_SITES, PICTURE_LOGIN_URLS, xhsAlbumCommand, pictureCollectionCommand } from './picture-sites.mjs';
+import { PICTURE_PROGRESS_SITES, collectPictureAssets, isPictureSite, isPictureCdnHost, pictureRefererForHost, pictureUrlCandidates, canonicalPictureUrl, cardThumbUrl, PICTURE_SITES, PICTURE_LOGIN_URLS, xhsAlbumCommand, pictureCollectionCommand,xhsAlbums,xhsCollectNotes } from './picture-sites.mjs';
+import {analyzeMusicAlbum} from './music-album.mjs';
 import { probeCollectionOps, collectionCaps, isCollectionPlatform } from './platform-collections.mjs';
+import { xhsClassifyPlan, xhsClassifyApply, xhsClassifyUndo,withXhsAlbumLabels,recordXhsAlbumMembership,verifyXhsClassifyItems } from './xhs-classify-service.mjs';
+import {createXhsClassifyJobs} from './xhs-classify-jobs.mjs';
+import {createPersonalContentApi} from './personal-content-api.mjs';
+import {createXhsClassifySchedule} from './xhs-classify-schedule.mjs';
+import {resumeXhsTraffic,xhsTrafficStatus} from './xhs-traffic.mjs';
 import {isMusicSite} from '../src/library/music-platforms.js';
 import { resolveUiverse, searchUiverse, fetchUiverseCodeOnly, uiverseSearch } from './uiverse.mjs';
 import { isUiSite } from '../src/library/platforms.js';
@@ -230,6 +238,11 @@ const ARTFLOW_PREFIX='/artflow/';
 // doc-render.js 是独立 bundle：marked / docx-preview / epubjs 按需加载，不进 app.js 主包。
 const assets=new Set(['/model-preview.html','/model-preview.js','/','/index.html','/app.js','/app.css','/viewer.css','/content-kind-tabs.css','/settings-controls.css','/engine.js','/gltf-preview.js','/image-decoders.js','/doc-render.js','/model-thumb.js','/artflow-embed.js','/favicon.svg','/worker.html','/splash.html','/splash.js','/sidebar-boot.js','/mascot.png','/login.html','/login.css','/login.js','/login-peek.js','/login-backdrop.svg','/account-chip.js']);
 function json(res,status,data){res.writeHead(status,{'Content-Type':'application/json; charset=utf-8'});res.end(JSON.stringify(data,(key,value)=>key==='error'&&typeof value==='string'?chineseError(value,{fallback:true}):value));}
+/** NDJSON 流：整理分类要跑几十秒，逐行推进度，前端才能画进度条。 */
+function ndjson(res){
+  res.writeHead(200,{'Content-Type':'application/x-ndjson; charset=utf-8','Cache-Control':'no-store','Connection':'keep-alive'});
+  return (event)=>{try{res.write(`${JSON.stringify(event)}\n`);}catch{/* 前端中途关掉弹层，写失败不算错误 */}};
+}
 // 拖入导入的批次编号：前端生成，只允许 URL 安全的短串，避免拿它当路径 / 内存键的注入面。
 const validBatch = value => /^[a-z0-9][a-z0-9-]{5,63}$/i.test(String(value||''));
 /** 预览条目是解出来的原始字节（FBX / PNG / HDR），不是 JSON，也不该每次回源。 */
@@ -317,7 +330,7 @@ async function firstAvailable(candidates,request){
   throw lastError||Error('缺少可用的图片地址');
 }
 const defaultPictureCollect=(platform,args,options)=>(platform==='artstation'?collectImageAssets:collectPictureAssets)(platform,args,options);
-export function createLibraryServer({scan=scanPage,search=searchPage,open=openPublic,staticRoot=process.env.SFX_STATIC_ROOT||path.join(root,'dist/library'),downloads=null,libraryDbImporter=null,boardCollect=collectPictureAssets,pictureCollect=defaultPictureCollect,artstation={},artsearch=artstationSearch,artfilters=artstationFilterOptions,artartist=artstationArtist,artprofile=artstationArtistProfile,polyhaven=polyhavenSearch,polyhavenCats=polyhavenCategories,simready=simreadySearch,polypizza=polypizzaSearch,kenney=kenneySearch,kenneyCats=kenneyCategories,freestylized=freestylizedSearch,freestylizedCats=freestylizedCategories,polyfork=polyforkSearch,polyforkCats=polyforkCategories,polyforkP=polyforkParams,polyforkV=polyforkVariant,polyforkGen=polyforkGenerator,ambientcg=ambientcgSearch,ambientcgPreview=ambientcgViewer,ambientcgCats=ambientcgCategories,fab=fabSearchFn,cacheDir=null,archiveRoot=null,lanSharing=null,platformSettingsFile=null,collect=true,backup=true,auth=null,onRestart=null}={}) {
+export function createLibraryServer({scan=scanPage,search=searchPage,open=openPublic,staticRoot=process.env.SFX_STATIC_ROOT||path.join(root,'dist/library'),downloads=null,libraryDbImporter=null,boardCollect=collectPictureAssets,pictureCollect=defaultPictureCollect,artstation={},artsearch=artstationSearch,artfilters=artstationFilterOptions,artartist=artstationArtist,artprofile=artstationArtistProfile,polyhaven=polyhavenSearch,polyhavenCats=polyhavenCategories,simready=simreadySearch,polypizza=polypizzaSearch,kenney=kenneySearch,kenneyCats=kenneyCategories,freestylized=freestylizedSearch,freestylizedCats=freestylizedCategories,polyfork=polyforkSearch,polyforkCats=polyforkCategories,polyforkP=polyforkParams,polyforkV=polyforkVariant,polyforkGen=polyforkGenerator,ambientcg=ambientcgSearch,ambientcgPreview=ambientcgViewer,ambientcgCats=ambientcgCategories,fab=fabSearchFn,cacheDir=null,archiveRoot=null,lanSharing=null,platformSettingsFile=null,collect=true,backup=true,auth=null,onRestart=null,xhsNoteCollection=xhsSetNoteCollection,personalContentOptions={}}={}) {
   // cacheDir：把响应缓存指到别处（测试与脚本传临时目录），免得夹具写进应用数据目录的真缓存。
   // 一个进程同时只会跑一个服务端实例，所以这里直接换掉模块级那一份。
   if(cacheDir)httpCache=createResponseCache(cacheDir);
@@ -327,6 +340,40 @@ export function createLibraryServer({scan=scanPage,search=searchPage,open=openPu
   const importRoots=createImportRoots(cacheDir||downloads?.dataDir||resolveDataDir(root).dir);
   // 画板文档（Artflow 工程格式）落在同一个用户数据目录里 —— 换库/切库也跟着走。
   const boardStoreDir=cacheDir||downloads?.dataDir||resolveDataDir(root).dir;
+  const personalContent=createPersonalContentApi({...personalContentOptions,auth,onChanged:()=>libraryApi.events.emit({kind:'personal-content'}),fetchImage:personalContentOptions.fetchImage||(async(url,{signal}={})=>{const host=new URL(url).hostname;if(!isPictureCdnHost(host))throw Error('不支持的缩略图来源');return imageRequest(url,host,{signal:signal?AbortSignal.any([signal,AbortSignal.timeout(20000)]):AbortSignal.timeout(20000)});})});
+  const personalJobs=new Map(),personalSchedules=new Map();
+  async function classifyFor(req,context=null){
+   if(!auth)return classifyJobs;
+   const c=context||await personalContent.context(req);if(!c.account)throw Error('请先同步收藏以确认当前账号');
+   const key=c.account.id;if(personalJobs.has(key))return personalJobs.get(key);
+   const check=async()=>{c.service.pause(c.owner);await c.service.wait(c.owner);return c.service.confirm(c.owner,c.account.remote);};
+   const jobs=createXhsClassifyJobs({
+    load:()=>{const value=c.store.job(key,'classify');return value.queue?value:null;},
+    save:value=>c.store.saveJob(key,'classify',value),resumeTraffic:resumeXhsTraffic,
+    verify:async items=>{await check();const ids=await verifyXhsClassifyItems(items,{ledger:c.store.ledger(key)});for(const item of items.filter(n=>ids.includes(n.noteId)))c.store.mutate(key,{noteIds:[item.noteId],targetAlbum:item.albumId});return ids;},
+    apply:async input=>{await check();for(const item of input.items||[]){const row=c.store.db.prepare('SELECT version,state FROM personal_collections WHERE account=? AND id=?').get(key,item.noteId);if(!row||row.state!=='present'||(item.expectedVersion!==undefined&&row.version!==item.expectedVersion))throw Error('笔记收藏或归属已变化，请重新生成整理方案');}const result=await xhsClassifyApply({...input,ledger:c.store.ledger(key)});
+     for(const item of result.verifiedItems||[]){if(!c.store.db.prepare('SELECT 1 FROM personal_albums WHERE account=? AND id=?').get(key,item.albumId))c.store.mutate(key,{album:{id:item.albumId,title:item.albumName||'未命名专辑'}});c.store.mutate(key,{noteIds:[item.noteId],targetAlbum:item.albumId});}
+     for(const b of result.created||[])if(b.id)c.store.mutate(key,{album:{id:b.id,title:b.name}});
+     return result;
+    },
+   });personalJobs.set(key,jobs);return jobs;
+  }
+  async function scheduleFor(req,context=null){
+   if(!auth)return classifySchedule;
+   const c=context||await personalContent.context(req);if(!c.account)throw Error('请先同步收藏以确认当前账号');
+   const key=c.account.id;if(personalSchedules.has(key))return personalSchedules.get(key);
+   const schedule=createXhsClassifySchedule({jobs:await classifyFor(req,c),traffic:xhsTrafficStatus,
+    enabled:()=>platforms.enabled('xiaohongshu')&&c.store.active(c.owner)?.id===key&&!['running','pausing'].includes(c.service.status(c.owner).job?.status),
+    load:()=>c.store.job(key,'schedule'),save:value=>c.store.saveJob(key,'schedule',value),
+    read:async()=>{await c.service.start(c.owner,{scope:'collect',expectedAccount:c.account.remote});await c.service.wait(c.owner);const status=c.service.status(c.owner);if(status.job?.status!=='completed')throw Error(status.job?.reason||'收藏同步未完成，暂不执行自动整理');const page=c.store.list(c.account,'collect',{limit:100});return {accountId:c.account.remote,items:page.items,albums:page.albums,truncated:page.truncated};},
+    plan:input=>xhsClassifyPlan({...input,localOnly:true,ledger:c.store.ledger(key)}),
+   });personalSchedules.set(key,schedule);return schedule;
+  }
+  const classifyJobFile=path.join(boardStoreDir,'xhs-classify-job.json');
+  const classifyJobs=createXhsClassifyJobs({apply:xhsClassifyApply,verify:verifyXhsClassifyItems,resumeTraffic:resumeXhsTraffic,
+   load:()=>{try{const value=JSON.parse(readFileSync(classifyJobFile,'utf8'));return Array.isArray(value.queue)&&Array.isArray(value.done)?value:null;}catch{return null;}},
+   save:value=>{mkdirSync(boardStoreDir,{recursive:true});writeFileSync(classifyJobFile+'.tmp',JSON.stringify(value));renameSync(classifyJobFile+'.tmp',classifyJobFile);},
+  });
   for(const folder of importRoots.list())allowLocalRoot(folder);
   // 图片回源策略只留一份：/api/image 代理和「拖出到外部软件前的原图落盘」都走它，
   // 免得 CDN 阶梯 / Referer / cookie 规则在两条链路里慢慢长成两套。
@@ -516,7 +563,14 @@ export function createLibraryServer({scan=scanPage,search=searchPage,open=openPu
   lan.attachMembers?.(libraryApi.members);
   // 多目标「发送到…」：把已下载的成品交付给 Blender（桥接）或引擎 / DCC（复制到工程目录）。
   const exportsApi=createExports({downloads,dataDir:downloads?.dataDir||resolveDataDir(root).dir});
-  return http.createServer(async(req,res)=>{
+  const scheduleFile=path.join(boardStoreDir,'xhs-classify-schedule.json');
+  const classifySchedule=createXhsClassifySchedule({jobs:classifyJobs,traffic:xhsTrafficStatus,enabled:()=>platforms.enabled('xiaohongshu'),
+   load:()=>{try{return JSON.parse(readFileSync(scheduleFile,'utf8'));}catch{return {};}},
+   save:value=>{mkdirSync(boardStoreDir,{recursive:true});writeFileSync(scheduleFile+'.tmp',JSON.stringify(value));renameSync(scheduleFile+'.tmp',scheduleFile);},
+   read:async()=>{const listed=await xhsAlbums();const notes=await xhsCollectNotes({limit:100,includeAlbums:false,refresh:true});return {accountId:listed.userId,items:notes.items,albums:listed.boards,truncated:notes.truncated};},
+   plan:input=>xhsClassifyPlan(input),onChanged:()=>forgetPictureIndex('xiaohongshu'),
+  });
+  const server=http.createServer(async(req,res)=>{
     res.setHeader('X-Content-Type-Options','nosniff');res.setHeader('Referrer-Policy','no-referrer');
     res.setHeader('Cache-Control','no-store');
     const controller=new AbortController();req.on('aborted',()=>controller.abort());res.on('close',()=>{if(!res.writableEnded)controller.abort();});
@@ -530,6 +584,7 @@ export function createLibraryServer({scan=scanPage,search=searchPage,open=openPu
         if(await auth.handle(req,res,u))return;
         if(!isExportWorkerRequest(req,u,downloads?.transfers)&&auth.gate(req,res,u))return;
       }
+      if(await personalContent.handle(req,res,u,u.pathname==='/api/personal-content/import'?r=>bodyLarge(r,8*1024*1024):body))return;
       await fileOrganizer.ready;
       // 未恢复的日志期间禁止其它写入口绕过位置保护；整理面板仍可读状态并重试恢复。
       if(req.method==='POST'&&u.pathname.startsWith('/api/library')&&!u.pathname.startsWith('/api/library/file-organize/')
@@ -624,10 +679,14 @@ export function createLibraryServer({scan=scanPage,search=searchPage,open=openPu
         // 滚动加载的每一屏都从同一个清单里切片，不再从第一页重翻 —— 否则越往后越慢，
         // 用户看到的就是「滑了半天只多出几十张」。清单与窗口见 picture-index.mjs。
         // 真正下载走 /api/downloads/tasks → runImageJob，不经过这里，仍按整站全量抓取。
-        const limit=Math.min(Math.max(Number(u.searchParams.get('limit'))||60,1),5000);
+        const limit=Math.min(Math.max(Number(u.searchParams.get('limit'))||60,1),6000);
         try{
           // 平台设置里填的 Pixabay key 随每次解析下发；resolve 内部再回落到环境变量。
-          const refresh=platform==='xiaohongshu'&&u.searchParams.get('refresh')==='1';
+          const refresh=u.searchParams.get('refresh')==='1';
+          if(auth&&platform==='xiaohongshu'&&personalContent.personalScope(url)){
+           const data=await personalContent.query(req,url,{offset:u.searchParams.get('offset'),limit:u.searchParams.get('pageSize')||60,query:u.searchParams.get('query')||'',unfiled:u.searchParams.get('unfiled')==='1'});
+           return json(res,200,data);
+          }
           if(refresh)forgetPictureIndex(platform,url);
           const collectWithKeys=(p,a,o)=>pictureCollect(p,a,{...o,refresh,apiKey:platforms.pixabayKey()});
           const controller=new AbortController();
@@ -635,7 +694,7 @@ export function createLibraryServer({scan=scanPage,search=searchPage,open=openPu
           res.once('close',disconnect);
           try {
             const data=await pictureWindow(platform,url,limit,{collect:collectWithKeys,open,signal:controller.signal,progressive:pictureCollect===defaultPictureCollect&&PICTURE_PROGRESS_SITES.includes(platform)});
-            if(!res.destroyed)return json(res,200,data);
+            if(!res.destroyed)return json(res,200,platform==='xiaohongshu'?(auth?await personalContent.decorate(req,data).catch(()=>data):withXhsAlbumLabels(data)):data);
             return;
           } finally {res.off('close',disconnect);}
         }catch(e){return json(res,400,{error:e.message||'抓取失败'});}
@@ -652,21 +711,157 @@ export function createLibraryServer({scan=scanPage,search=searchPage,open=openPu
         }catch(e){return json(res,200,{supported:true,...collectionCaps(platform),live:{ops:collectionCaps(platform)?.collectionOps||[]}});}
       }
       // 通用收藏夹写操作：平台差异收敛在服务端契约层，前端只发这一个端点。
+      if(req.method==='POST'&&u.pathname==='/api/xhs/note-collection'){
+        if(req.lanVisitor||req.headers['x-sfx-local']!=='1')return json(res,403,{error:'仅主机可以修改小红书收藏'});
+        try{
+          const input=await body(req);
+          const personal=auth?await personalContent.context(req,{verify:true}):null;
+          const result=await xhsNoteCollection(input);
+          if(result?.ok!==true)throw Error(result?.error||'小红书未确认收藏操作成功');
+          if(personal)await personalContent.mutation(req,{note:input.note?{...input.note,pid:input.noteId,key:input.noteId}:null,noteIds:[input.noteId],collected:input.collected!==false});
+          if(!auth&&input?.collected===false)try{recordXhsAlbumMembership([input.noteId]);}catch(error){console.warn('小红书本地专辑标记更新失败：',error.message);}
+          if(!auth)forgetPictureIndex('xiaohongshu');
+          return json(res,200,personal?{...result,accountId:personal.account?.remote}:result);
+        }catch(error){return json(res,400,{error:error.message||'小红书收藏操作失败'});}
+      }
       if(req.method==='POST'&&u.pathname==='/api/platform-collections'){
         if(req.headers['x-sfx-local']!=='1')return json(res,403,{error:'缺少本地请求标识'});
         try{
           const input=await body(req);
           const platform=String(input?.platform||'');
           if(!platform)return json(res,400,{error:'缺少 platform'});
-          return json(res,200,await pictureCollectionCommand(platform,input||{}));
+          if(auth&&platform==='xiaohongshu')await personalContent.context(req,{verify:true});
+          const result=await pictureCollectionCommand(platform,input||{});
+          if(platform==='xiaohongshu'){
+           if(auth)await personalContent.mutation(req,{album:input.action==='create'?result.board:null,removeAlbum:input.action==='remove'?input.boardId:'',targetAlbum:input.action==='add'?input.boardId:'',noteIds:result.verifiedIds||[]});
+           else forgetPictureIndex(platform);
+          }
+          return json(res,200,result);
         }catch(e){return json(res,400,{error:e.message||'收藏夹操作失败'});}
+      }
+      // 网易云专辑识别：一次拿回曲目表（含每首时长），并和库里音频、指定文件夹做匹配。
+      // 只读，不改库也不动文件；文件夹扫描只在本地主机允许（访客不行）。
+      if(req.method==='POST'&&u.pathname==='/api/music/album'){
+        if(req.headers['x-sfx-local']!=='1')return json(res,403,{error:'缺少本地请求标识'});
+        if(req.lanVisitor)return json(res,403,{error:'访客不能读取主机文件夹'});
+        if(!platforms.enabled('netease'))return json(res,403,{error:'网易云音乐模块已关闭，请在设置 → 平台模块中开启'});
+        try{
+          const input=await body(req);
+          return json(res,200,await analyzeMusicAlbum({
+            url:String(input?.url||''),
+            folder:String(input?.folder||''),
+          }));
+        }catch(e){return json(res,400,{error:e.message||'专辑读取失败'});}
+      }
+      // 打开小红书收藏「整理分类」：预览（只读）、应用（建专辑+放入）、撤销（移出）。
+      // 三个端点都只服务本地前端；判断顺序是「话题标签 → 你的专辑名 → 固定分类表 → AI 兜底」。
+      if(req.method==='POST'&&u.pathname==='/api/xhs/classify'){
+        if(req.headers['x-sfx-local']!=='1')return json(res,403,{error:'缺少本地请求标识'});
+        try{
+          const input=await bodyLarge(req,8*1024*1024);
+          const scope=String(input?.scope||'collect');
+          if(!['collect','album'].includes(scope))return json(res,400,{error:'不支持的整理范围'});
+          if(scope==='album'&&!String(input?.albumId||''))return json(res,400,{error:'当前专辑缺少 id，请从收藏夹打开专辑'});
+          const limit=Math.min(Math.max(Number(input?.limit)||500,1),6000);
+          let localWarning='',versions=new Map();
+          if(auth){
+           const c=await personalContent.context(req);if(!c.account)throw Error('请先同步收藏，整理预览只读取本地索引');
+           input.localOnly=true;input.ledger=c.store.ledger(c.account.id);
+           const url=scope==='album'?`https://www.xiaohongshu.com/board/${input.albumId}`:'https://www.xiaohongshu.com/user/collect?tab=note';
+           const selected=Array.isArray(input.notes)&&input.notes.length?new Set(input.notes.map(n=>n.pid||n.noteId||n.key)):null;
+           const rows=[];let offset=0,total=0;do{const page=c.store.list(c.account,scope==='album'?'album:'+input.albumId:'collect',{offset,limit:120,unfiled:input.onlyUnfiled===true,query:input.onlyUnfiled?String(input.query||''):''});total=page.total;rows.push(...page.items.filter(n=>!selected||selected.has(n.pid)));offset+=page.items.length;if(!page.truncated)break;}while(rows.length<limit);
+           input.notes=rows.slice(0,limit);input.albums=c.store.list(c.account,'albums').albums;
+           for(const n of input.notes)versions.set(n.pid,c.store.db.prepare('SELECT version FROM personal_collections WHERE account=? AND id=?').get(c.account.id,n.pid)?.version);
+           if(input.useTags)await c.service.confirm(c.owner,c.account.remote);
+           localWarning=`本次从本地索引分析 ${input.notes.length} 条（当前范围共 ${total} 条）；${c.store.state(c.account.id,scope==='album'?'album:'+input.albumId:'collect').complete?'平台清单已完整同步':'平台清单尚未完整同步'}。`;
+          }
+          const localResult=result=>{if(auth){result.readWarning=localWarning;for(const item of result.items||[])item.localVersion=versions.get(item.noteId);}return result;};
+          if(input?.stream===true){
+            const send=ndjson(res);
+            try{
+              send({type:'progress',stage:'start',done:0,total:0,text:'正在开始…'});
+              const result=await xhsClassifyPlan({
+                ...input,scope,limit,
+                // AI 只做「从已有专辑里选一个」的选择题；没配 AI 时这里抛错会被服务层吞掉并回原因。
+                aiComplete:(messages,options)=>ai.complete(messages,options),
+                onProgress:(event)=>send({type:'progress',...event}),
+              });
+              send({type:'result',result:localResult(result)});
+            }catch(e){
+              send({type:'error',error:chineseError(e.message||'整理失败',{fallback:true})});
+            }
+            return res.end();
+          }
+          return json(res,200,localResult(await xhsClassifyPlan({
+            ...input,scope,limit,
+            // AI 只做「从已有专辑里选一个」的选择题；没配 AI 时这里抛错会被服务层吞掉并回原因。
+            aiComplete:(messages,options)=>ai.complete(messages,options),
+          })));
+        }catch(e){return json(res,400,{error:e.message||'整理失败'});}
+      }
+      if(u.pathname==='/api/xhs/classify/schedule'){
+        if(req.lanVisitor||req.headers['x-sfx-local']!=='1')return json(res,403,{error:'仅主机可以设置自动整理'});
+        try{
+         const classifySchedule=await scheduleFor(req);
+         if(req.method==='GET')return json(res,200,classifySchedule.status());
+         if(req.method==='POST'){
+          const input=await body(req);
+          if(input.action==='check')return json(res,200,await classifySchedule.tick({checkNow:true}));
+          const result=classifySchedule.configure(input);return json(res,200,result);
+         }
+         return json(res,405,{error:'不支持的操作'});
+        }catch(error){return json(res,400,{error:error.message});}
+      }
+      if(u.pathname==='/api/xhs/classify/job'){
+        if(req.lanVisitor||req.headers['x-sfx-local']!=='1')return json(res,403,{error:'仅主机可以操作整理任务'});
+        try{const classifyJobs=await classifyFor(req);if(req.method==='GET')return json(res,200,{job:classifyJobs.snapshot(),traffic:xhsTrafficStatus()});
+         if(req.method==='POST'){const input=await body(req);return json(res,200,{job:classifyJobs.control(input.action)});}
+         return json(res,405,{error:'不支持的任务操作'});
+        }catch(error){return json(res,400,{error:error.message});}
+      }
+      if(req.method==='POST'&&u.pathname==='/api/xhs/classify/apply'){
+        if(req.headers['x-sfx-local']!=='1')return json(res,403,{error:'缺少本地请求标识'});
+        try{
+          const classifyJobs=await classifyFor(req);
+          const input=await bodyLarge(req,8*1024*1024);
+          if(!input?.jobId&&(!Array.isArray(input?.items)||!input.items.length))return json(res,400,{error:'没有要应用的条目'});
+          if(input?.stream===true){
+            const send=ndjson(res);
+            try{
+              const result=await classifyJobs.run(input,(event)=>send({type:'progress',...event}));
+              if(!auth)forgetPictureIndex('xiaohongshu');
+              send({type:'result',result});
+            }catch(e){
+              send({type:'error',error:chineseError(e.message||'应用失败',{fallback:true})});
+            }
+            return res.end();
+          }
+          const result=await classifyJobs.run(input||{});if(!auth)forgetPictureIndex('xiaohongshu');
+          return json(res,200,result);
+        }catch(e){return json(res,400,{error:e.message||'应用失败'});}
+      }
+      if(req.method==='POST'&&u.pathname==='/api/xhs/classify/undo'){
+        if(req.headers['x-sfx-local']!=='1')return json(res,403,{error:'缺少本地请求标识'});
+        try{
+          const input=await body(req);
+          if(!String(input?.planId||''))return json(res,400,{error:'缺少要撤销的整理记录'});
+          const c=auth?await personalContent.context(req,{verify:true}):null;
+          const result=await xhsClassifyUndo({...input,...(c?{ledger:c.store.ledger(c.account.id)}:{})});
+          if(c)for(const item of result.removedItems||[])c.store.mutate(c.account.id,{noteIds:[item.noteId],removeFromAlbum:item.albumId});
+          return json(res,200,result);
+        }catch(e){return json(res,400,{error:e.message||'撤销失败'});}
       }
       // 旧端点保留兼容（老前端 / 外部调用），内部转给统一入口。
       if(req.method==='POST'&&u.pathname==='/api/xhs/album'){
         if(req.headers['x-sfx-local']!=='1')return json(res,403,{error:'缺少本地请求标识'});
         try{
           const input=await body(req);
-          return json(res,200,await xhsAlbumCommand(input||{}));
+          if(auth)await personalContent.context(req,{verify:true});
+          const result=await xhsAlbumCommand(input||{});
+          if(auth)await personalContent.mutation(req,{album:input.action==='create'?result.board:null,removeAlbum:input.action==='remove'?input.boardId:'',targetAlbum:input.action==='add'?input.boardId:'',noteIds:result.verifiedIds||[]});
+          if(!auth&&input?.action==='add'&&result?.verifiedIds?.length)try{recordXhsAlbumMembership(result.verifiedIds,input.boardId);}catch(error){console.warn('小红书本地专辑标记更新失败：',error.message);}
+          if(!auth)forgetPictureIndex('xiaohongshu');
+          return json(res,200,result);
         }catch(e){return json(res,400,{error:e.message||'专辑操作失败'});}
       }
       // UI 元素解析（Uiverse）：粘元素页 / 创作者主页 / 分类页都能取到一批元素。
@@ -907,7 +1102,12 @@ export function createLibraryServer({scan=scanPage,search=searchPage,open=openPu
             onExtract:async code=>{const session=await fabExchangeCode(code,{open});await fabSaveSession(root,session);},
           }:null;
           try{return json(res,200,{...await startLogin({url,platform,capture}),login:loginStatus()});}
-          catch(e){return json(res,500,{error:e.message});}
+          catch(e){
+            const detail=`[browser-login] ${new Date().toISOString()} platform=${platform.replace(/[\r\n]/g,'')} ${String(e.message||e).replace(/[\r\n]/g,' ')}\n`;
+            console.warn(detail.trim());
+            try{appendFileSync(path.join(downloads?.dataDir||cacheDir||resolveDataDir(root).dir,'library-server.log'),detail);}catch{}
+            return json(res,500,{error:e.message});
+          }
         }
         if(u.pathname==='/api/browser/login'&&req.method==='GET')return json(res,200,loginStatus());
         // 哪些平台有登录入口：平台下拉给每一项画登录图标时查这里，避免前端硬编码一份会和
@@ -2034,13 +2234,14 @@ export function createLibraryServer({scan=scanPage,search=searchPage,open=openPu
         // full=1：拖拽 / 下载原图专用。缩略图那 8MB 上限对 4K 原图不够用，而原图也不该塞进
         // 缩略图缓存（一张十几 MB，缓存目录会迅速膨胀），所以 full 请求既不读缓存也不写缓存。
         const full=image&&u.searchParams.get('full')==='1';
+        const preview=image&&u.searchParams.get('preview')==='1';
         const card=image&&!full&&u.searchParams.get('card')==='1';
         // 卡片缩略图 CDN 直出（规则表在 picture-sites.mjs 的 CARD_THUMB_RULES）：
         // 命中规则时让 CDN 直接出小图，省掉整张原图下载（小红书实测 171KB→33KB）。
         // 只作用于回源 URL；缓存 key 仍用原始 wanted（已有缓存不失效），sharp 二次缩放和
         // stale 兜底保留——某子域不支持参数退回原图时仍能缩到 384。
         const cdnCardUrl=card?cardThumbUrl(target.href)||null:null;
-        const imageKey=image&&!full?`${wanted}|${rendition}${card?'|card384-v1':''}`:'';
+        const imageKey=image&&(!full||preview)?`${wanted}|${rendition}${card?'|card384-v1':''}${preview?'|preview-webp-v1':''}`:'';
         // ETag：图片响应没有验证器时，浏览器 F5 会把它当成「不确定是否最新」整张重下；
         // 带上 ETag 后同一张图只换一次 304，刷新不再重复传输几 MB 的图片。
         const etag=imageKey?`W/"${createHash('sha1').update(imageKey).digest('hex').slice(0,20)}"`:'';
@@ -2075,7 +2276,8 @@ export function createLibraryServer({scan=scanPage,search=searchPage,open=openPu
           throw error;
         }
         let mime=String(remote.headers['content-type']||'').split(';')[0];
-        if(image&&!(full?IMAGE_MIMES_FULL:IMAGE_MIMES_BASE).includes(mime)){
+        const heic=/^image\/hei[cf](?:-sequence)?$/i.test(mime);
+        if(image&&!heic&&!(full?IMAGE_MIMES_FULL:IMAGE_MIMES_BASE).includes(mime)){
           remote.stream.destroy();
           if(await serveStale())return;
           return json(res,502,{error:'缩略图不可用'});
@@ -2084,7 +2286,10 @@ export function createLibraryServer({scan=scanPage,search=searchPage,open=openPu
           const chunks=[];let bytes=0;const cap=full?REMOTE_CAP:8*1024*1024;
           for await(const chunk of remote.stream){bytes+=chunk.length;if(bytes>cap)break;chunks.push(chunk);}
           let bodyBytes=Buffer.concat(chunks);
-          if(card&&remote.status>=200&&remote.status<300){
+          if(heic&&(!full||preview)&&remote.status>=200&&remote.status<300){
+            try{const converted=await heicPreview(bodyBytes,{card});bodyBytes=converted.bytes;mime=converted.mime;}
+            catch{return json(res,502,{error:'HEIC 图片解码失败，请查看原网页或下载原文件'});}
+          }else if(card&&remote.status>=200&&remote.status<300){
             try{const thumbnail=await cardThumbnail(bodyBytes);bodyBytes=thumbnail.bytes;mime=thumbnail.mime;}
             catch{return json(res,502,{error:'无法生成卡片缩略图'});}
           }
@@ -2173,6 +2378,10 @@ export function createLibraryServer({scan=scanPage,search=searchPage,open=openPu
       if(!controller.signal.aborted)json(res,e.status===429?429:400,{error:e.message||'操作失败'});
     }
   });
+  let scheduleTimer;
+  server.once('listening',()=>{scheduleTimer=setInterval(()=>{if(auth)void(async()=>{await personalContent.tick();for(const c of await personalContent.contexts())if(c.store.job(c.account.id,'schedule').enabled)await(await scheduleFor(null,c)).tick();})().catch(error=>console.warn('收藏自动任务：',error.message));else void classifySchedule.tick().catch(error=>console.warn('小红书定时整理：',error.message));},60000);scheduleTimer.unref?.();});
+  server.once('close',()=>{clearInterval(scheduleTimer);personalContent.close();});
+  return server;
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(path.resolve(process.argv[1])).href){
   const port=Number(process.env.SFX_PORT||4179);
@@ -2194,6 +2403,12 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(path.resolve(process.argv[1]
     try{server.close();server.closeAllConnections();}catch{}
     try{await lanListener.close();}catch{}
     try{await downloads.close();}catch{}
+    if(process.env.WATCH_REPORT_DEPENDENCIES==='1'&&process.connected){
+      // Node --watch owns this child. Let that one supervisor restart it instead
+      // of spawning an independent backend that competes for the same store.
+      const changedAt=new Date();await fs.utimes(fileURLToPath(import.meta.url),changedAt,changedAt);
+      return;
+    }
     const log=path.join(downloads.dataDir,'library-server.log');
     const args=process.argv.slice(1).filter(arg=>arg!=='--open');
     let failure=null;

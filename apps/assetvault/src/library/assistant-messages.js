@@ -2,7 +2,7 @@
 export function createAssistantMessages({render,canManageUpdates=false,now=Date.now,setTimer=setTimeout,clearTimer=clearTimeout}){
  const messages=new Map(),dismissed=new Set();
  let current=null,timer;
- const signature=message=>JSON.stringify([message.text,message.title,message.expression,message.effect,message.priority,message.duration,message.actions?.map(action=>[action.label,!!action.disabled])]);
+ const signature=message=>JSON.stringify([message.text,message.title,message.kind,message.category,message.expression,message.effect,message.priority,message.duration,message.actions?.map(action=>[action.label,!!action.disabled])]);
  function refresh(){
   clearTimer(timer);
   const time=now();

@@ -1,8 +1,84 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createDiscoveryFeed,cancelPictureRequests,rememberPictureSnapshot,restorePictureSnapshot,resetDiscoveryFeeds} from '../src/library/discovery-feed.js';
-import {mergePicturePage,PICTURE_FIRST_PAGE} from '../src/library/picture-page.js';
+import {createDiscoveryFeed,cancelPictureRequests,rememberPictureSnapshot,restorePictureSnapshot,resetDiscoveryFeeds,invalidateXhsCollectionSnapshots,invalidateXhsAlbumSnapshots} from '../src/library/discovery-feed.js';
+import {mergePicturePage,PICTURE_FIRST_PAGE,pictureLocalSearchable,pictureSearchScope,filterPictureAlbumItems} from '../src/library/picture-page.js';
+
+test('专辑搜索仅匹配已加载标题作者标签，清空恢复原数组与顺序',()=>{
+ const items=[{key:'new',title:'AI 配色',author:'Alice',tags:[{name:'参考'}]},{key:'middle',title:'风景',author:'Bob'},{key:'old',title:'ai 教程',author:'Alice'}];
+ assert.deepEqual(filterPictureAlbumItems(items,'AI alice').map(item=>item.key),['new','old']);
+ assert.deepEqual(filterPictureAlbumItems(items,'参考').map(item=>item.key),['new']);
+ assert.deepEqual(filterPictureAlbumItems(items,'没有的内容'),[]);
+ assert.equal(filterPictureAlbumItems(items,'  '),items);
+ assert.deepEqual(items.map(item=>item.key),['new','middle','old']);
+ assert.equal(pictureLocalSearchable({platform:'xiaohongshu',mode:'images',url:'https://www.xiaohongshu.com/board/abc'}),true);
+ assert.equal(pictureLocalSearchable({platform:'xiaohongshu',mode:'boards',url:'https://www.xiaohongshu.com/user/collect'}),true);
+ assert.equal(pictureLocalSearchable({platform:'xiaohongshu',url:'https://www.xiaohongshu.com/explore'}),false);
+});
+
+test('小红书各页面使用对应搜索范围，关注与专辑按名称筛选，推荐仍走平台检索',()=>{
+ const ps=path=>({platform:'xiaohongshu',url:`https://www.xiaohongshu.com/${path}`});
+ assert.equal(pictureSearchScope({...ps('user/collect'),mode:'boards'}),'收藏专辑');
+ assert.equal(pictureSearchScope({...ps('user/collect?tab=note'),mode:'images'}),'收藏笔记');
+ assert.equal(pictureSearchScope(ps('user/following')),'关注用户');
+ assert.equal(pictureSearchScope(ps('user/history')),'浏览记录');
+ assert.equal(pictureSearchScope(ps('user/likes')),'赞过的笔记');
+ assert.equal(pictureSearchScope(ps('board/abc')),'当前专辑');
+ assert.equal(pictureSearchScope(ps('explore')),'');
+ assert.equal(pictureSearchScope({platform:'huaban',url:'https://huaban.com/user/likes'}),'');
+ const users=[{id:'one',title:'美术参考'},{id:'two',title:'AI 工具'}];
+ assert.deepEqual(filterPictureAlbumItems(users,'ai').map(user=>user.id),['two']);
+ assert.equal(filterPictureAlbumItems(users,''),users);
+});
+
+test('收藏完整窗口替换旧混合结果，清除自己发布的卡片并保留收藏顺序',()=>{
+ const ps={platform:'xiaohongshu',mode:'images',items:[{key:'own',url:'own.jpg'},{key:'saved',url:'saved.jpg'}]};
+ mergePicturePage(ps,{items:[{key:'new',url:'new.jpg'},{key:'saved',url:'saved.jpg'}],order:'collected-desc',truncated:false},84);
+ assert.deepEqual(ps.items.map(item=>item.key),['new','saved']);
+});
 const response=data=>({ok:true,json:async()=>data});
+test('个人页来回切换复用缓存和新分页版本，手动刷新才请求，同页保留状态对象',async t=>{
+ const {state,feed}=harness();let calls=0;
+ t.mock.method(globalThis,'fetch',async()=>{calls++;return response({items:[{key:'note',url:'one.jpg'}],order:'liked-desc',personalPaging:2,truncated:false});});
+ const url='https://www.xiaohongshu.com/user/likes?quiet-switch=1';
+ await feed.openPictureUrl(url,'xiaohongshu');const first=state.pictureSite;
+ await feed.openPictureUrl(url,'xiaohongshu');assert.equal(calls,1);assert.equal(state.pictureSite,first);
+ await feed.reloadPictureSite();assert.equal(calls,2);assert.equal(state.pictureSite,first);
+});
+
+test('权限失败后的自动进入遵守退避，手动刷新仍可重试',async t=>{
+ const {feed}=harness();const url='https://www.xiaohongshu.com/user/likes?denied-cooldown=1';let calls=0;
+ rememberPictureSnapshot({platform:'xiaohongshu',url,items:[{url:'cached.jpg'}],personalPaging:2,collectionInvalidated:true});
+ t.mock.method(globalThis,'fetch',async()=>{calls++;return {ok:false,json:async()=>({error:'当前账号没有权限访问'})};});
+ await feed.openPictureUrl(url,'xiaohongshu');assert.equal(calls,1);
+ await feed.openPictureUrl(url,'xiaohongshu');assert.equal(calls,1);
+ await feed.reloadPictureSite();assert.equal(calls,2);
+});
+test('移动专辑更新源与目标缓存，保留全部收藏，不把移动当成取消账号收藏',()=>{
+ const note={pid:'a'.repeat(24),key:'a'.repeat(24),url:'moved.jpg',albumName:'目标专辑'};
+ const origin={platform:'xiaohongshu',url:'https://www.xiaohongshu.com/board/source-move',boardId:'source-move',items:[note],total:1};
+ rememberPictureSnapshot(origin);
+ rememberPictureSnapshot({platform:'xiaohongshu',url:'https://www.xiaohongshu.com/board/target-move',boardId:'target-move',items:[],total:0});
+ const all={platform:'xiaohongshu',url:'https://www.xiaohongshu.com/user/collect?tab=note&move-test=1',items:[note],total:1};
+ rememberPictureSnapshot(all);
+ invalidateXhsAlbumSnapshots([note],'target-move',origin);
+ assert.equal(origin.items.length,0);
+ assert.equal(origin.localCollectionChanges[note.pid].collected,false);
+ assert.equal(restorePictureSnapshot('xiaohongshu').items.length,1);
+ assert.equal(all.items.length,1);
+ const restored=restorePictureSnapshot('xiaohongshu');
+ assert.equal(restored.items[0].albumName,'目标专辑');assert.equal(restored.items[0].albumId,'target-move');
+});
+test('旧专辑首屏与200条截断缓存重新读取，不继续恢复成已到底',async t=>{
+ let calls=0;
+ t.mock.method(globalThis,'fetch',async()=>{calls++;return response({mode:'images',items:[{url:'fresh.jpg'}],personalPaging:2,truncated:true});});
+ for(const [url,extra,count] of [['https://www.xiaohongshu.com/board/paging-version',{boardId:'paging-version'},30],['https://www.xiaohongshu.com/explore?old-window=200',{},200]]){
+  const {feed,state}=harness();
+  rememberPictureSnapshot({platform:'xiaohongshu',url,mode:'images',items:Array.from({length:count},(_,i)=>({url:`old-${i}`})),personalPaging:1,truncated:false,...extra});
+  await feed.openPictureAuthor(url,'xiaohongshu');
+  assert.equal(state.pictureSite.items[0].url,'fresh.jpg');assert.equal(state.pictureSite.truncated,true);
+ }
+ assert.equal(calls,2);
+});
 function harness(){
  const state={route:'discover',platform:'wallhaven',source:'search',selected:new Set(),history:[],feeds:{}};
  const input={value:''};let renders=0,statusUpdates=0;
@@ -91,6 +167,56 @@ test('visiting and saving an expired snapshot cannot extend its response freshne
  assert.ok(state.pictureSite.fetchedAt>fetchedAt);
 });
 
+test('未变化专辑过期仍直接复用，数量变化才重新检查；手动刷新失败保留旧结果',async t=>{
+ const {state,feed}=harness();const url='https://www.xiaohongshu.com/board/stable-album';
+ rememberPictureSnapshot({platform:'xiaohongshu',url,items:[{url:'saved.jpg'}],limit:24,total:30,boardCount:43,truncated:true,fetchedAt:Date.now()-24*60*60*1000});
+ let calls=0;t.mock.method(globalThis,'fetch',async request=>{calls++;assert.match(request,/refresh=1/);return {ok:false,json:async()=>({error:'temporarily offline'})};});
+ await feed.openPictureAuthor(url,'xiaohongshu');assert.equal(calls,0);assert.equal(state.pictureSite.items[0].url,'saved.jpg');
+ state.pictureSite.mode='boards';await feed.openPictureBoard({url,count:43});assert.equal(calls,0);
+ state.pictureSite.mode='boards';await feed.openPictureBoard({url,count:44});assert.equal(calls,1);assert.equal(state.pictureSite.items[0].url,'saved.jpg');
+ await feed.reloadPictureSite();assert.equal(calls,2);assert.equal(state.pictureSite.error,false);assert.equal(restorePictureSnapshot('xiaohongshu').items[0].url,'saved.jpg');
+});
+
+test('普通过期页面检查失败后短暂退避，不在每次进入时重复解析',async t=>{
+ const {state,feed}=harness();const url='https://wallhaven.cc/search?q=failure-backoff';
+ rememberPictureSnapshot({platform:'wallhaven',url,items:[{url:'saved.jpg'}],fetchedAt:Date.now()-24*60*60*1000});
+ let calls=0;t.mock.method(globalThis,'fetch',async()=>{calls++;return {ok:false,json:async()=>({error:'offline'})};});
+ await feed.openPictureAuthor(url,'wallhaven');await feed.openPictureAuthor(url,'wallhaven');
+ assert.equal(calls,1);assert.equal(state.pictureSite.items[0].url,'saved.jpg');
+});
+
+test('手动收藏变化使专辑缓存重新检查，失败仍保留原内容',async t=>{
+ const {state,feed}=harness(),url='https://www.xiaohongshu.com/board/collection-write-cache';
+ rememberPictureSnapshot({platform:'xiaohongshu',url,items:[{pid:'a'.repeat(24),url:'saved.jpg'}],truncated:false});
+ invalidateXhsCollectionSnapshots('a'.repeat(24),false);
+ let calls=0;t.mock.method(globalThis,'fetch',async()=>{calls++;return {ok:false,json:async()=>({error:'offline'})};});
+ await feed.openPictureAuthor(url,'xiaohongshu');assert.equal(calls,1);assert.equal(state.pictureSite.items.length,0);
+});
+
+test('取消收藏同步到单个专辑，刷新与续页返回旧条目也不能重新补回',async t=>{
+ const {state,feed}=harness(),url='https://www.xiaohongshu.com/board/uncollect-album';
+ const note={pid:'f'.repeat(24),key:'f'.repeat(24),url:'removed.jpg'},keep={pid:'keep',key:'keep',url:'keep.jpg'};
+ rememberPictureSnapshot({platform:'xiaohongshu',url,items:[note,keep],total:2,truncated:false});
+ invalidateXhsCollectionSnapshots(note.pid,false,note);
+ assert.deepEqual(restorePictureSnapshot('xiaohongshu').items.map(item=>item.url),['keep.jpg']);
+ t.mock.method(globalThis,'fetch',async()=>response({items:[note,keep],total:2,truncated:false}));
+ await feed.openPictureAuthor(url,'xiaohongshu');assert.deepEqual(state.pictureSite.items.map(item=>item.url),['keep.jpg']);
+ const fresh=mergePicturePage(state.pictureSite,{items:[note,keep],total:2,truncated:false},84);
+ assert.equal(fresh.length,0);assert.equal(state.pictureSite.items.length,1);assert.equal(state.pictureSite.total,1);
+});
+
+test('收藏成功立即置顶缓存，站方列表延迟时刷新不抹掉新收藏，取消后立即移除',async t=>{
+ const {state,feed}=harness(),url='https://www.xiaohongshu.com/user/collect?tab=note&instant=1';
+ rememberPictureSnapshot({platform:'xiaohongshu',url,items:[{pid:'old',url:'old.jpg'}],total:82,order:'collected-desc',personalPaging:2,truncated:true});
+ const note={pid:'a'.repeat(24),url:'new.jpg',title:'new'};
+ invalidateXhsCollectionSnapshots(note.pid,true,note);
+ const cached=restorePictureSnapshot('xiaohongshu');assert.equal(cached.items[0].url,'new.jpg');assert.equal(cached.total,83);
+ t.mock.method(globalThis,'fetch',async()=>response({items:[{pid:'old',url:'old.jpg'}],order:'collected-desc',personalPaging:2,total:82,truncated:true}));
+ await feed.openPictureAuthor(url,'xiaohongshu');assert.equal(state.pictureSite.items[0].url,'new.jpg');
+ invalidateXhsCollectionSnapshots(note.pid,false,note);
+ assert.equal(restorePictureSnapshot('xiaohongshu').items.some(item=>item.pid===note.pid),false);
+});
+
 test('unchanged cards update paging metadata without a second refresh redraw; changed covers redraw',async t=>{
  const h=harness();const url='https://wallhaven.cc/search?q=metadata';let thumb='one.jpg',total=100;
  t.mock.method(globalThis,'fetch',async()=>response({items:[{url:'image.jpg',thumb}],truncated:true,total}));
@@ -132,4 +258,38 @@ test('snapshots saved in the same millisecond restore the last visited result',t
  t.mock.method(Date,'now',()=>2000000000000);
  for(const name of ['same-time-first','same-time-last'])rememberPictureSnapshot({platform:'wallhaven',url:name,items:[{url:name}]});
  assert.equal(restorePictureSnapshot('wallhaven').url,'same-time-last');
+});
+
+test('推荐切换当天复用缓存，隔天只自动更新一次，失败保留旧图且手动刷新仍生效',async t=>{
+ const {state,feed}=harness(),url='https://www.xiaohongshu.com/explore';
+ let now=new Date(2026,10,21,12).getTime();t.mock.method(Date,'now',()=>now);
+ // sameLocalDay使用当前真实日期，测试只模拟缓存时间与跨天。
+ const today=new Date();now=today.getTime();
+ rememberPictureSnapshot({platform:'xiaohongshu',url,items:[{url:'old.jpg'}],fetchedAt:now-1000,personalPaging:1});
+ let calls=0;t.mock.method(globalThis,'fetch',async()=>{calls++;return {ok:false,json:async()=>({error:'offline'})};});
+ await feed.openPictureUrl(url,'xiaohongshu');assert.equal(calls,0);
+ Object.assign(state.pictureSite,{fetchedAt:now-86400000,homeCheckedAt:now-86400000});
+ rememberPictureSnapshot(state.pictureSite);
+ await feed.openPictureUrl(url,'xiaohongshu');assert.equal(calls,1);
+ await feed.openPictureUrl(url,'xiaohongshu');assert.equal(calls,1);assert.equal(state.pictureSite.items[0].url,'old.jpg');
+ await feed.reloadPictureSite();assert.equal(calls,2);
+});
+
+test('跨重启缓存保留超过4个已解析专辑，并继续限制单页条数与总容量',()=>{
+ const previous=globalThis.localStorage;let saved;
+ globalThis.localStorage={setItem:(_key,value)=>{assert.ok(value.length<=1500000);saved=JSON.parse(value);}};
+ try{
+  for(let n=0;n<8;n++)rememberPictureSnapshot({platform:'huaban',url:`https://huaban.com/boards/persist-${n}`,items:[{url:`saved-${n}.jpg`}],limit:24});
+  harness().feed.savePictureSession();
+  assert.equal(saved.filter(entry=>entry.url.includes('/boards/persist-')).length,8);
+ }finally{globalThis.localStorage=previous;}
+});
+
+test('浏览器剩余配额不足时缩减旧缓存，仍保存最近访问的专辑',()=>{
+ const previous=globalThis.localStorage;let saved;
+ globalThis.localStorage={setItem:(_key,value)=>{const entries=JSON.parse(value);if(entries.length>3)throw Error('QuotaExceededError');saved=entries;}};
+ try{
+  const {state,feed}=harness();state.pictureSite={platform:'huaban',url:'https://huaban.com/boards/latest-quota',items:[{url:'latest.jpg'}]};
+  feed.savePictureSession();assert.ok(saved.length<=3);assert.equal(saved.at(-1).url,state.pictureSite.url);
+ }finally{globalThis.localStorage=previous;}
 });

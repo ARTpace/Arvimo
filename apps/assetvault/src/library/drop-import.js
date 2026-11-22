@@ -201,7 +201,7 @@ export function setupDropImport({toast, visitor, store, onImported, document: do
     const rows = searchBoards(store.flat(), search.value);
     boardList.innerHTML = rows.length ? rows.map(row => `<button type="button" class="bd-row${chosen.has(row.id) ? ' on' : ''}"
       data-id="${esc(row.id)}" role="option" aria-selected="${chosen.has(row.id)}" style="--indent:${row.depth}"
-      title="${esc(row.path.join(' / '))}"><i class="bd-dot" style="--dot:${esc(row.color || '#6d8cff')}"></i>
+      title="${esc(row.path.join(' / '))}"><i class="bd-dot" style="--dot:${esc(row.color || '#c9f581')}"></i>
       <span class="bd-row-name">${esc(row.name)}</span><small>${row.assetCount}</small>
       <i class="bd-check">${chosen.has(row.id) ? icon('check') : ''}</i></button>`).join('')
       : `<div class="bd-empty">${icon('layers')}<span>还没有画板，点 + 新建一个</span></div>`;

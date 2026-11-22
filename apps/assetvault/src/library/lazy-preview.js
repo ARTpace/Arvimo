@@ -1,3 +1,4 @@
+import {trackLoading} from './loading-feedback.js';
 // Keep three.js off the startup path; callers retain the existing preview interface.
 export function createLazyPreview({loadModule=()=>import('./gltf-preview.js'),onError=()=>{}}={}){
  let preview,pending,epoch=0;
@@ -15,7 +16,7 @@ export function createLazyPreview({loadModule=()=>import('./gltf-preview.js'),on
   api[method]=async(...args)=>{
    const token=++epoch;
    try{
-    const ready=await ensure();
+    const ready=await trackLoading(ensure,'正在准备预览…');
     if(token!==epoch)return false;
     return await ready[method](...args);
    }catch(error){if(token===epoch)onError(error);return false;}

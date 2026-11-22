@@ -16,6 +16,7 @@ test('card covers reveal after loading; cached covers and failures never remain 
   bindImageReveal(doc);
   assert.equal(pending.classList.contains('av-cover-pending'),true);
   assert.equal(cached.classList.contains('av-cover-pending'),false);
+  assert.equal(cached.classList.contains('av-cover-reveal'),true);
   pending.complete=true;pending.naturalWidth=200;events.load({target:pending});
   assert.equal(pending.classList.contains('av-cover-pending'),false);
   assert.equal(pending.classList.contains('av-cover-reveal'),true);

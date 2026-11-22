@@ -345,6 +345,12 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)stop();else
   if(helpBtn&&helpPanel)helpBtn.addEventListener('click',()=>togglePanel('viewer-help','viewer-help-btn'));
   const helpClose=helpPanel?.querySelector('[data-close]');
   if(helpClose&&helpPanel)helpClose.addEventListener('click',()=>{helpPanel.hidden=true;helpBtn?.classList.remove('on');});
+  // 点画布 / 工具条等空白处也收起操作说明，不用非得再点一次「?」或右上角 ×。
+  if(helpBtn&&helpPanel)document.addEventListener('pointerdown',event=>{
+   if(helpPanel.hidden)return;
+   if(helpPanel.contains(event.target)||helpBtn.contains(event.target))return;
+   helpPanel.hidden=true;helpBtn.classList.remove('on');helpBtn.setAttribute('aria-expanded','false');
+  },true);
   const channelBtn=document.getElementById('viewer-channels-btn');
   if(channelBtn)channelBtn.addEventListener('click',()=>{
    if(!channelAvailable||!channelTarget)return;

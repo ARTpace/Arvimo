@@ -10,6 +10,35 @@ import {pictureWindow, forgetPictureIndex, pictureIndexStats} from '../server/pi
 const BOARD = 'https://huaban.com/boards/1001';
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
+test('全部收藏按需跨过200条，不后台全量抓取或提前标记到底',async()=>{
+ const url='https://www.xiaohongshu.com/user/collect?tab=note';
+ forgetPictureIndex('xiaohongshu',url);
+ const calls=[];
+ const collect=async(platform,input,{maxItems})=>{
+  calls.push(maxItems);const count=Math.min(321,maxItems);
+  return {items:Array.from({length:count},(_,id)=>({key:String(id),url:`saved-${id}`})),truncated:count<321,personalPaging:2,order:'collected-desc'};
+ };
+ const first=await pictureWindow('xiaohongshu',url,200,{collect});
+ assert.equal(first.items.length,200);assert.equal(first.truncated,true);assert.equal(first.complete,false);
+ assert.deepEqual(calls,[200]);
+ const more=await pictureWindow('xiaohongshu',url,260,{collect});
+ assert.equal(more.items.length,260);assert.equal(more.truncated,true);
+ const last=await pictureWindow('xiaohongshu',url,350,{collect});
+ assert.equal(last.items.length,321);assert.equal(last.complete,true);assert.equal(last.total,321);
+ assert.deepEqual(calls,[200,260,350]);
+});
+
+test('已完整解析的专辑不因30分钟闲置重新解析，显式刷新仍能失效',async t=>{
+ const url='https://www.xiaohongshu.com/board/stable-cache-regression';let calls=0,now=Date.now();
+ t.mock.method(Date,'now',()=>now);
+ const collect=async()=>{calls++;return {items:[{url:'saved.jpg'}],truncated:false};};
+ await pictureWindow('xiaohongshu',url,24,{collect});now+=31*60*1000;
+ const cached=await pictureWindow('xiaohongshu',url,60,{collect});
+ assert.equal(calls,1);assert.equal(cached.items[0].url,'saved.jpg');assert.equal(cached.complete,true);
+ forgetPictureIndex('xiaohongshu',url);await pictureWindow('xiaohongshu',url,24,{collect});assert.equal(calls,2);
+ forgetPictureIndex('xiaohongshu',url);
+});
+
 test('小红书推荐按需续页，首批短页不触发后台全量并保留重试提示',async()=>{
  const url='https://www.xiaohongshu.com/explore?test=home-paging';forgetPictureIndex('xiaohongshu',url);
  const calls=[];

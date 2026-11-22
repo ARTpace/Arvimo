@@ -288,5 +288,10 @@ export function createAuth({file, sessionMs = SESSION_MS} = {}) {
     return true;
   }
 
-  return {handle, gate, currentUser, status: () => ({hasUsers: state.users.length > 0, accounts: state.users.length})};
+  function requestOwner(req){
+    const user=currentRecord(req);if(user)return user.id;
+    if(machineRequest(req)&&state.users.length===1)return state.users[0].id;
+    throw Error('请使用当前账号登录；多账号环境的本机工具需要明确的登录会话');
+  }
+  return {handle, gate, currentUser, requestOwner, status: () => ({hasUsers: state.users.length > 0, accounts: state.users.length})};
 }

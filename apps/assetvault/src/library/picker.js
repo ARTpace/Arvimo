@@ -24,12 +24,19 @@ function swapLabelHost(select){
  // <label> 会把点击转发给里面的控件，那会重新弹出系统菜单；换成等价的普通容器。
  const box=document.createElement('div');
  for(const attr of [...host.attributes])box.setAttribute(attr.name,attr.value);
- host.replaceWith(box);box.append(select);
+ // 整个 label 的内容一起搬过去：设置弹窗里的 label 还带着字段名 span，
+ // 只搬 select 会把「下载内容 / 语言」这些标题直接删掉。
+ while(host.firstChild)box.appendChild(host.firstChild);
+ host.replaceWith(box);
 }
 
 export function enhanceSelect(select){
  if(!select||select.dataset.picker)return null;
+ // 有尺寸/多选的 select（原生列表框）与显式标了 data-native-select 的跳过。
+ if(select.multiple||Number(select.size)>1||select.hasAttribute('data-native-select'))return null;
  const id=select.id||`picker-${Math.random().toString(36).slice(2,8)}`;
+ // 弹窗里的下拉必须挂在 top layer，否则菜单会被 <dialog> 的遮罩与层级压在下面。
+ const hostDialog=select.closest?.('dialog')||null;
  select.id=id;select.dataset.picker='on';select.classList.add('picker-source');select.setAttribute('tabindex','-1');
  const title=(select.getAttribute('aria-label')||'').trim();
  const trigger=document.createElement('button');
@@ -45,11 +52,18 @@ export function enhanceSelect(select){
  const menu=document.createElement('div');
  menu.className='picker-menu';menu.id=`${id}-listbox`;menu.setAttribute('role','listbox');menu.hidden=true;
  menu.dataset.pickerMenu=id;
+ // 在弹窗里打开时用 popover 进 top layer（<dialog> 是模态框，body 里的菜单再高的
+ // z-index 也压不过它）；手动控制显隐，不让浏览器 light-dismiss 抢在我们外面关。
+ if(hostDialog)menu.setAttribute('popover','manual');
  if(title)menu.setAttribute('aria-label',title);
  const wrap=document.createElement('div');wrap.className='picker';wrap.dataset.picker=id;
  swapLabelHost(select);
  select.after(wrap);wrap.append(trigger,select);
- document.body.append(menu);
+ // 弹窗里的菜单挂在 dialog 自身（不是 body）：模态框的 inert 不会波及它；
+ // 再配合 popover 进 top layer，弹窗的 overflow 也裁不到。
+ (hostDialog||document.body).append(menu);
+ // 弹窗被 Esc / 遮罩关掉时，挂在它里面的菜单也要一起收，不能留在 top layer 里飘着。
+ if(hostDialog)hostDialog.addEventListener('close',()=>{if(open)close();});
  const accessor=Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value');
  Object.defineProperty(select,'value',{
   configurable:true,
@@ -65,7 +79,7 @@ export function enhanceSelect(select){
    options=readOptions(select);
    const current=options.find(option=>option.value===select.value)||options[0];
    caption.textContent=current?current.label:'';
-   trigger.disabled=!options.length;
+   trigger.disabled=select.disabled||!options.length;
    trigger.title=current?.hint||current?.label||'';
   }
   // 平台菜单的「置顶」：只有 select 标了 data-pinnable 才渲染图钉按钮。
@@ -148,13 +162,22 @@ export function enhanceSelect(select){
   // 平台下拉与搜索框的「最近检索」浮层都贴在搜索卡片下方同一个位置，先后打开就会互相压住。
   // 这里广播一声，让浮层自己收起：点平台时本来也不该同时看到历史。
   document.dispatchEvent(new CustomEvent('picker:open',{detail:{id}}));
-  renderMenu();open=true;menu.hidden=false;trigger.setAttribute('aria-expanded','true');
+  renderMenu();open=true;menu.hidden=false;
+  // popover 手动模式：打开后菜单进 top layer，能盖在模态弹窗上；不支持的老内核直接
+  // 按普通 fixed 层显示（非弹窗场景本来就够用）。
+  if(menu.hasAttribute('popover')&&typeof menu.showPopover==='function'){
+   try{if(!menu.matches(':popover-open'))menu.showPopover();}catch{}
+  }
+  trigger.setAttribute('aria-expanded','true');
   menu.style.width='max-content';naturalWidth=menu.offsetWidth;
   highlight=selectedIndex(options);place();paint();
  }
  function close({focus=false}={}){
   if(!open)return;
   open=false;menu.hidden=true;trigger.setAttribute('aria-expanded','false');trigger.removeAttribute('aria-activedescendant');
+  if(menu.hasAttribute('popover')&&typeof menu.hidePopover==='function'){
+   try{if(menu.matches(':popover-open'))menu.hidePopover();}catch{}
+  }
   cancelAnimationFrame(placeFrame);placeFrame=0;clearTimeout(bufferTimer);buffer='';bufferTimer=0;
   if(focus)trigger.focus();
  }
@@ -206,10 +229,31 @@ export function enhanceSelect(select){
  window.addEventListener('resize',schedulePlace);
  new ResizeObserver(schedulePlace).observe(trigger);
  const observer=new MutationObserver(()=>{sync();if(open)show();});
- observer.observe(select,{childList:true,subtree:true});
+ observer.observe(select,{childList:true,subtree:true,attributes:true,attributeFilter:['disabled']});
  sync();
  return {element:wrap,menu,refresh:sync,open:show,close};
 }
 
 /** 把一个范围内的原生 select 全部升级；新增的下拉只要写进这个范围就自动生效。 */
 export const enhanceSelects=selector=>[...document.querySelectorAll(selector)].map(enhanceSelect).filter(Boolean);
+
+// 原生 <select> 的系统弹出层在深色界面里永远是一块浅色菜单，所以默认全站升级。
+// 跳过的三类：
+//   .ftree-native  —— 筛选树自己的显示层，位置与交互另行处理；
+//   .vh            —— 只作数据源、被别的控件读写的隐藏 select；
+//   [data-native-select] —— 业务明确要原生行为（如移动端的系统选择器）。
+const AUTO_SKIP=':not([data-picker]):not(.ftree-native):not(.vh):not([data-native-select]):not([hidden])';
+const AUTO_SELECTOR=`select${AUTO_SKIP}`;
+
+/** 监听整棵文档：新插入的 select（设置弹窗、AI 弹窗、动态表单…）也自动换成自绘下拉。 */
+export function watchSelects(doc=typeof document!=='undefined'?document:null){
+ if(!doc?.documentElement||typeof MutationObserver!=='function')return ()=>{};
+ let queued=false;
+ const raf=typeof requestAnimationFrame==='function'?requestAnimationFrame:cb=>setTimeout(cb,0);
+ const sweep=()=>{queued=false;doc.querySelectorAll(AUTO_SELECTOR).forEach(enhanceSelect);};
+ const schedule=()=>{if(queued)return;queued=true;raf(sweep);};
+ const observer=new MutationObserver(schedule);
+ observer.observe(doc.documentElement,{childList:true,subtree:true});
+ sweep();
+ return ()=>observer.disconnect();
+}

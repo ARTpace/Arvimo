@@ -338,6 +338,10 @@ export function pictureMenuItems(ctx) {
   ];
   const organize = [
     card?.querySelector('.pin-similar') && {icon: 'search', label: '用这张图找相似', run: () => clickInside(card, '.pin-similar')},
+    ctx.xhsCollection?.select && {icon:'check',label:'进入多选',run:ctx.xhsCollection.select},
+    ctx.xhsCollection?.move && {icon:'folder',label:'移动到专辑',run:ctx.xhsCollection.move},
+    ctx.xhsCollection?.download && {icon:'download',label:'下载整篇笔记',run:ctx.xhsCollection.download},
+    ctx.xhsCollection && {icon:'star',label:ctx.xhsCollection.collected?'取消小红书收藏':'收藏到小红书',hint:ctx.xhsCollection.collected?'同时从小红书所属专辑移出':'收藏到当前小红书账号',run:ctx.xhsCollection.run},
     original && {icon: 'link', label: isVideo ? '复制视频地址' : '复制原图地址', run: () => copyText(original).then(ok => notify(ok ? '地址已复制' : '复制失败，请手动复制'))},
     page && {icon: 'external', label: '在浏览器打开作品页', run: () => openExternalLink(page)},
     author && card?.querySelector('.pic-author') && {icon: 'user', label: '查看该作者的作品', run: () => clickInside(card, '.pic-author')},

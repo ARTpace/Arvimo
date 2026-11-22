@@ -1,4 +1,5 @@
 import {createAssistantMessages} from './assistant-messages.js';
+import {notificationMessage,NOTIFICATION_KINDS} from './notification-policy.js';
 import {createMascotVariations} from './mascot-variations.js';
 import {MASCOT_MOTIONS} from './mascot-motions.js';
 export {MASCOT_MOTIONS} from './mascot-motions.js';
@@ -14,6 +15,11 @@ export function createMascotAssistant({panel,canManageUpdates=false,idleAnimatio
  const render=message=>{
   bubble.replaceChildren();bubble.classList.toggle('show',!!message);
   bubble.classList.toggle('update-bubble',!!message?.actions?.length||message?.duration===0);
+  const kind=Object.hasOwn(NOTIFICATION_KINDS,message?.kind)?message.kind:'info';
+  bubble.setAttribute('data-notice-kind',kind);
+  bubble.setAttribute('data-notice-label',NOTIFICATION_KINDS[kind].label);
+  bubble.setAttribute('role','status');
+  bubble.setAttribute('aria-live','polite');
   if(!message)return;
   const text=document.createElement('span');text.className='update-bubble-text';text.textContent=message.text;text.title=message.title||message.text;bubble.append(text);
   for(const action of message.actions||[]){
@@ -106,10 +112,10 @@ export function createMascotAssistant({panel,canManageUpdates=false,idleAnimatio
     messages.publish({id:'mode',text:event.text||`已切换到${event.label}${event.route==='library'?'分类':'模式'}`,scene:'category',priority:25,duration:3200});break;
    case 'download':{
     const failed=event.phase==='failed',done=event.phase==='completed';
-    messages.publish({id:failed?'download:error':'download:activity',text:failed?`${event.count} 项下载失败`:done?`${event.count} 项资产已下载完成`:`正在下载 ${event.count} 项资产，你可以继续浏览`,scene:`download:${event.phase}`,priority:failed?40:done?30:20,duration:failed?8000:4500,actions:[{label:failed?'查看原因':'查看下载',run:onViewDownloads}]});break;
+    messages.publish({id:failed?'download:error':'download:activity',kind:failed?'error':done?'success':'progress',category:'download',text:failed?`${event.count} 项下载失败`:done?`${event.count} 项资产已下载完成`:`正在下载 ${event.count} 项资产，你可以继续浏览`,scene:`download:${event.phase}`,priority:failed?40:done?30:20,duration:failed?8000:4500,actions:[{label:failed?'查看原因':'查看下载',run:onViewDownloads}]});break;
    }
    case 'empty':
-    messages.publish({id:'search',text:'没有找到资产，试试英文或减少筛选条件',scene:'empty',priority:25,duration:6000,actions:[{label:'清除筛选',run:onClearFilters}]});break;
+    messages.publish({id:'search',kind:'info',category:'search',text:'没有找到资产，试试英文或减少筛选条件',scene:'empty',priority:25,duration:6000,actions:[{label:'清除筛选',run:onClearFilters}]});break;
    case 'context':messages.clear('search');messages.clear('hint');break;
    case 'greeting':
     reopenUpdate=true;
@@ -117,7 +123,7 @@ export function createMascotAssistant({panel,canManageUpdates=false,idleAnimatio
     if(canManageUpdates)onCheckUpdates();
     break;
    case 'hint':messages.publish({id:'hint',text:event.text});break;
-   case 'search':messages.publish({id:'search',text:event.busy?'正在检索资产…':event.ok?'检索完成':'检索未完成，请查看结果区提示',scene:event.busy?'search:busy':event.ok?'search:done':'search:error',priority:20,duration:event.busy?0:3000});break;
+   case 'search':messages.publish({id:'search',kind:event.busy?'progress':event.ok?'success':'warning',category:'search',text:event.busy?'正在检索资产…':event.ok?'检索完成':'检索未完成，请查看结果区提示',scene:event.busy?'search:busy':event.ok?'search:done':'search:error',priority:20,duration:event.busy?0:3000});break;
    case 'update':{
     if(!canManageUpdates)return;
     const detail=event.detail;
@@ -132,10 +138,11 @@ export function createMascotAssistant({panel,canManageUpdates=false,idleAnimatio
     const short={available:`发现新版本 ${detail.version}`,ready:`${detail.version} 已准备好更新`};
     const text=/失败|任务/.test(detail.message||'')?detail.message:short[detail.phase]||detail.message;
     const actions=detail.available&&detail.phase!=='downloading'?[{label:detail.actionLabel,disabled:detail.disabled,run:onInstallUpdate}]:detail.phase==='error'?[{label:'重试',run:onCheckUpdates}]:[];
-    messages.publish({id,text,title:detail.message,actions,scene:`update:${['error','downloading','ready'].includes(detail.phase)?detail.phase:'available'}`,variationKey:`${id}:${detail.phase}`,priority:50,duration:0,audience:'desktop-admin',rememberDismissal:true,force:reopenUpdate});
+    messages.publish({id,kind:detail.phase==='error'?'error':detail.phase==='downloading'?'progress':'action',category:'update',text,title:detail.message,actions,scene:`update:${['error','downloading','ready'].includes(detail.phase)?detail.phase:'available'}`,variationKey:`${id}:${detail.phase}`,priority:50,duration:0,audience:'desktop-admin',rememberDismissal:true,force:reopenUpdate});
     reopenUpdate=false;
     break;
    }
+   case 'notification':{const message=notificationMessage(event.message);return message?messages.publish(message):false;}
    case 'message':return messages.publish(event.message);
   }
  }

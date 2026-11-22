@@ -25,13 +25,14 @@ export function bindSearchStatusBubble({notify,doc=document}){
  const sync=()=>{
   const route=doc.body.dataset.route;
   const active=route==='discover'||route==='library';
-  rotation.update(active?nodes.filter(node=>!node.hidden&&(node.id==='local-translation'?route==='library':route==='discover')).flatMap(node=>
+  const search=active?nodes.filter(node=>!node.hidden&&(node.id==='local-translation'?route==='library':route==='discover')).flatMap(node=>
    node.id==='scan-status'?[...node.children].filter(child=>child.tagName!=='BUTTON').map(child=>child.textContent):node.textContent.split(' · ')
-  ):[]);
+  ):[];
+  rotation.update([doc.body.dataset.loadingStatus||'',...search]);
  };
  const observer=new MutationObserver(sync);
  nodes.forEach(node=>observer.observe(node,{childList:true,subtree:true,characterData:true,attributes:true,attributeFilter:['hidden']}));
- observer.observe(doc.body,{attributes:true,attributeFilter:['data-route']});sync();
+ observer.observe(doc.body,{attributes:true,attributeFilter:['data-route','data-loading-status']});sync();
  return ()=>{observer.disconnect();rotation.dispose();};
 }
 

@@ -71,6 +71,12 @@ export function setupFilterDrawer() {
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && open) closeDrawer();
   });
+  // 点抽屉和触发键之外的空白就收起；抽屉开着时右侧主内容被推开，点那里等同于「点外面」。
+  document.addEventListener('pointerdown', (e) => {
+    if (!open) return;
+    if (drawer.contains(e.target) || trigger.contains(e.target)) return;
+    closeDrawer();
+  }, true);
 
   // 用户在抽屉开着时把侧栏展开：先把分类移回侧栏并关抽屉，避免分类卡在抽屉里。
   const narrow = window.matchMedia('(max-width:780px)');

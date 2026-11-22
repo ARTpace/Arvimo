@@ -114,7 +114,8 @@ export function openLocalHealth({
       const row = button.closest('.lh-row');
       if (!row) return;
       const ask = confirmFn || (text => globalThis.confirm?.(text));
-      if (!ask(`删除「${row.dataset.rel}」？磁盘上的目录会一起删掉，不可撤销。`)) return;
+      // ask 可能是应用内的异步确认弹窗，必须 await；同步的 confirm 也能直接 await。
+      if (!await ask(`删除「${row.dataset.rel}」？磁盘上的目录会一起删掉，不可撤销。`)) return;
       button.disabled = true;
       await onDelete({ root: row.dataset.root, rel: row.dataset.rel, thumbnail: '' });
       dialog.close();

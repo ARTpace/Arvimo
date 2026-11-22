@@ -125,7 +125,7 @@ export function xhsVideoSources(video){
   }
   const origin=unwrap(value.consumer)?.originVideoKey;
   if(origin)urls.push(/^https?:\/\//i.test(origin)?origin:'https://sns-video-bd.xhscdn.com/'+String(origin).replace(/^\//,''));
-  return [...new Set(urls.filter(Boolean).map(url=>String(url).trim().replace(/&amp;/g,'&').replace(/^\/\//,'https://').replace(/^http:\/\//i,'https://')).filter(url=>/^https:\/\//i.test(url)))];
+  return [...new Set(urls.filter(Boolean).map(url=>String(url).trim().replace(/&amp;/g,'&').replace(/^\/\//,'https://').replace(/^http:\/\//i,'https://')).filter(url=>/^https:\/\//i.test(url)&&! /\/notes_pre_post\//i.test(url)))];
 }
 
 /**
@@ -233,6 +233,7 @@ export function parseXhsNote(state, expectedNoteId = '') {
 
   return {
     noteId: String(note.noteId || key),
+    type:String(note.type||''),
     title: String(note.title || '').trim(),
     desc: String(note.desc || '').trim(),
     author: String(unwrap(note.user)?.nickname || unwrap(note.user)?.nickName || '').trim(),
@@ -241,6 +242,7 @@ export function parseXhsNote(state, expectedNoteId = '') {
     images,
     videoUrl,
     videoAlternates:candidates.slice(1),
+    ...(typeof unwrap(note.interactInfo)?.collected==='boolean'?{collected:unwrap(note.interactInfo).collected}:{}),
   };
 }
 
@@ -262,6 +264,7 @@ function noteCard(item, fallbackAuthor = '') {
     // 作者 id：卡片上点作者名要能进他的主页（列表页过去只给了名字，这一条一直缺）。
     authorId: String(unwrap(card.user)?.userId || unwrap(card.user)?.user_id || '').trim(),
     likedCount: String(unwrap(card.interactInfo)?.likedCount || ''),
+    ...(typeof unwrap(card.interactInfo)?.collected==='boolean'?{collected:unwrap(card.interactInfo).collected}:{}),
     type: String(card.type || ''),
     xsecToken,
   };
@@ -342,6 +345,7 @@ export function parseXhsApiItems(payload) {
     seen.add(noteId);
     const user = unwrap(card.user) || {};
     const likedAt=Number(item?.liked_at || item?.like_time || item?.liked_time || card.liked_at || card.like_time || 0)||0;
+    const collectedAt=Number(item?.collected_at||item?.collect_time||item?.collected_time||card.collected_at||card.collect_time||0)||0;
     out.push({
       noteId,
       cover,
@@ -352,7 +356,9 @@ export function parseXhsApiItems(payload) {
       xsecToken: String(unwrap(item?.xsec_token) || unwrap(card.xsec_token) || '').trim(),
       likedCount: String(unwrap(unwrap(card.interact_info)?.liked_count) || '').trim(),
       type:String(unwrap(card.type)||''),
+      ...(typeof unwrap(card.interact_info||card.interactInfo)?.collected==='boolean'?{collected:unwrap(card.interact_info||card.interactInfo).collected}:{}),
       ...(likedAt>0?{likedAt:likedAt<1e11?likedAt*1000:likedAt}:{}),
+      ...(collectedAt>0?{collectedAt:collectedAt<1e11?collectedAt*1000:collectedAt}:{}),
     });
   }
   return out;

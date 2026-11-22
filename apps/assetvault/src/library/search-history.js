@@ -31,7 +31,7 @@ export function createSearchHistory({$,icon,state,persist,toast,onPick,onTerm,so
  box.setAttribute('role','listbox');box.setAttribute('aria-label','检索词组');
  document.body.append(box);
  input.setAttribute('aria-controls','history-pop');input.setAttribute('aria-expanded','false');
- let open=false,rows=[],highlight=-1,edited=false,placeFrame=0;
+ let open=false,rows=[],highlight=-1,edited=false,placeFrame=0,expanded=false;
  const schedulePlace=()=>{if(open&&!placeFrame)placeFrame=requestAnimationFrame(()=>{placeFrame=0;if(open)place();});};
 
  // 分类 / 排序的中文标签就是搜索卡片里那两个下拉的选项文字，直接从下拉里读，
@@ -60,13 +60,15 @@ export function createSearchHistory({$,icon,state,persist,toast,onPick,onTerm,so
   const term=edited?input.value.trim():'';
   const data=sources()||{};
   const history=historyRows();
-  const sections=buildTermSections({
+  const allSections=buildTermSections({
    history,
    daily:Array.isArray(data.daily)?data.daily:[],
    related:Array.isArray(data.related)?data.related:[],
    relatedNote:data.relatedNote||'',
-   term,limit:LIMIT,
+   term:expanded?term:'',limit:LIMIT,
   });
+  const sections=expanded?allSections:allSections.filter(section=>section.id==='recent').map(section=>({...section,items:section.items.slice(0,3)}));
+  box.classList.toggle('history-compact',!expanded);
   // 键盘导航跨分组连续：把各组的胶囊摊平成一个索引序列。
   rows=sections.flatMap(section=>section.items.map(item=>({...item,tone:section.tone,section:section.id})));
   if(highlight>=rows.length)highlight=rows.length-1;
@@ -85,7 +87,9 @@ export function createSearchHistory({$,icon,state,persist,toast,onPick,onTerm,so
    return `<section class="term-section${animate?' term-anim':''}" style="--i:${order}" data-tone="${esc(section.tone)}" role="group" aria-label="${esc(section.label)}"><div class="term-section-head">${icon(section.icon)}<span>${esc(section.label)}</span>${tail}</div>${body}</section>`;
   }).join('');
   // 没有面板级标题和底部说明：浮层本身已经贴着搜索框，多两行只会把词组往下挤。
-  box.innerHTML=`<div class="term-groups" data-cols="${cols}">${groups}</div>`;
+  const toggle=`<button type="button" class="text-button history-expand" data-history-expand aria-expanded="${expanded}">${expanded?'收起':'展开更多'}</button>`;
+  box.innerHTML=expanded?`<div class="term-groups" data-cols="${cols}">${groups}</div>${toggle}`
+   :`<div class="history-compact-row"><span class="history-compact-label">${icon('history')}最近检索</span><div class="history-compact-items">${rows.length?rows.map((item,index)=>`<button type="button" role="option" id="history-option-${index}" class="history-item term-chip" data-history="${index}" aria-selected="false" title="${esc(item.title||item.label)}"><strong>${esc(item.label)}</strong></button>`).join(''):'<span class="term-empty">暂无检索记录</span>'}</div>${toggle}</div>`;
   paintHighlight();
  }
  function paintHighlight(){
@@ -126,7 +130,7 @@ export function createSearchHistory({$,icon,state,persist,toast,onPick,onTerm,so
  }
  function close(){
   if(!open)return;
-  open=false;box.hidden=true;highlight=-1;
+  open=false;box.hidden=true;highlight=-1;expanded=false;
   cancelAnimationFrame(placeFrame);placeFrame=0;
   input.setAttribute('aria-expanded','false');input.removeAttribute('aria-activedescendant');
  }
@@ -156,6 +160,7 @@ export function createSearchHistory({$,icon,state,persist,toast,onPick,onTerm,so
    if(event.key==='Enter'&&highlight>=0){event.preventDefault();pick(highlight);}
   });
   box.addEventListener('click',event=>{
+   if(event.target.closest('[data-history-expand]')){expanded=!expanded;highlight=-1;render();place();box.querySelector('[data-history-expand]')?.focus();return;}
    // 清完把焦点送回搜索框：清空动作本身不该把用户的手从键盘上赶走（Esc 也要还能用）。
    if(event.target.closest('[data-history-clear]')){state.history=[];persist();highlight=-1;input.focus();render();place();toast('已清除检索记录');return;}
    const node=event.target.closest('[data-history]');

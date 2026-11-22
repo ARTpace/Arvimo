@@ -544,7 +544,7 @@ let stripObserver=null;
 // 视频条目的判据只写一份：接口给的 type 优先，其次看播放源（play）或 .mp4 之类的地址。
 // 图站缓存里可能有更早版本的数据（没有 type 字段），只认 type 会让这类条目退化成图片，
 // 预览拿 /api/image 去取 mp4，结果就是「这张图生成不了预览」。
-const isVideoItem=item=>item?.type==='video'||!!item?.play||/\.(mp4|webm|mov)(\?|$)/i.test(item?.url||'');
+const isVideoItem=item=>item?.type==='video'||item?.mediaType==='video'||(!['image','3d'].includes(item?.type)&&item?.mediaType!=='image'&&(!!item?.play||/\.(mp4|webm|mov)(\?|$)/i.test(item?.url||'')));
 
 /** 图片素材包：上面左大图、右侧素材包信息，下方一整条可横向滚动的缩略图。
  *  滚轮缩放大图、按住拖动看细节；缩略图文件名默认不显示，悬停才浮出。 */
@@ -686,7 +686,10 @@ function showGalleryImage(index,{reveal=false}={}){
  if(video){
   video.hidden=!isVideo;
   if(isVideo){
+   video.poster=item.thumb?galleryPkg?.imageUrl?.(item.rel,true)||'':'';
+   video.setAttribute?.('aria-busy',String(!!item.videoPending));
    const src=galleryPkg?.videoUrl?.(item.rel)||'';
+   if(!src){video.pause?.();video.onerror=null;video.removeAttribute?.('src');video.load?.();}
    if(src&&video.getAttribute('src')!==src){
     const sources=galleryPkg?.videoUrls?.(item.rel)||[src];let attempt=0;
     video.onerror=()=>{
@@ -753,7 +756,7 @@ function showGalleryImage(index,{reveal=false}={}){
  if(counter)counter.textContent=`${index+1} / ${galleryImages.length}`;
  for(const button of hud?.querySelectorAll('[data-gallery-nav]')||[])button.disabled=Number(button.dataset.galleryNav)<0?index===0:index===galleryImages.length-1;
  const pageLabel=stage?.querySelector('[data-xhs-page]');
- if(pageLabel)pageLabel.textContent=galleryPkg?.noteLoading?'正在读取这篇笔记的全部图片…':`第${index+1}页 / 共${galleryImages.length}页`;
+ if(pageLabel)pageLabel.textContent=galleryPkg?.noteLoading?(isVideo?'正在读取视频地址…':'正在读取这篇笔记的全部图片…'):`第${index+1}页 / 共${galleryImages.length}页`;
  const floatTitle=stage?.querySelector('[data-xhs-title]');
  if(floatTitle)floatTitle.textContent=item.title||galleryPkg?.title||'';
  const dots=stage?.querySelector('[data-xhs-dots]');
@@ -1378,7 +1381,7 @@ function unlockPageScroll(){document.documentElement.classList.remove('file-prev
   // 点开却是一片黑（花瓣这类原图直链最容易撞上）。两处必须共用同一个版本号。
   // 同源相对地址（本地托管副本的 /api/local/file、/api/local/thumb）本来就是本机直出，
   // 套 /api/image 代理会被「只支持图床地址」挡下来，本地素材点开预览就是一片黑。
-  const imgUrl=(rel,useThumb)=>{const it=items[Number(rel)]||{};const raw=useThumb&&it.thumb?it.thumb:it.url;return /^\/(?!\/)/.test(String(raw||''))?raw:`/api/image?url=${encodeURIComponent(raw)}&v=2${useThumb?'':'&full=1'}`;};
+  const imgUrl=(rel,useThumb)=>{const it=items[Number(rel)]||{};const local=String(it.localThumb||'');const raw=(useThumb||noteLoading)&&local.startsWith('/api/personal-content/media?')?local:useThumb&&it.thumb?it.thumb:it.url;return /^\/(?!\/)/.test(String(raw||''))?raw:`/api/image?url=${encodeURIComponent(raw)}&v=3&preview=1${useThumb?'':'&full=1'}`;};
   const thumbUrl=rel=>imgUrl(rel,true);
   const videoUrls=rel=>{const it=items[Number(rel)]||{};return [...new Set([it.play||it.url,...(it.alternates||[])].filter(Boolean))].map(url=>/^\/(?!\/)/.test(url)?url:`/api/video?url=${encodeURIComponent(url)}`);};
   openGallery({title,category:'images',note,noteLoading,imageUrl:imgUrl,thumbUrl,videoUrl:rel=>videoUrls(rel)[0],videoUrls,details:onChange},items,index);
