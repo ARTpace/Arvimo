@@ -11,7 +11,7 @@
 // 所以两边都从这里取：服务端原样返回 SERVER_CAPABILITIES，启动器用 serverIsCurrent() 判定。
 // 加一个前端要用的新接口 = 在这里加一个能力位，两侧自动同步，没有第二处要记得改的地方。
 
-export const SERVER_VERSION = '3.33.0';
+export const SERVER_VERSION = '3.34.0';
 
 /**
  * 服务端当前具备的能力。新增能力位之后，旧进程会在下次启动时被自动换掉。
@@ -240,6 +240,16 @@ export const SERVER_CAPABILITIES = Object.freeze({
   // 卡片搜索与下载会撞 404 —— 必须靠这一位让启动器换掉旧进程。
   fabSearch: true,
   fabDownload: true,
+  // 小红书请求闸门可控（2026-11-24）：GET/POST /api/xhs/traffic 查询与手动恢复；
+  // 验证码/限流类暂停 5 分钟自动冷却，登录失效仍需人工扫码。老进程把闸门状态永久置位、
+  // 也没有任何恢复入口，收藏同步会一直卡在「请求已暂停」——必须换进程。
+  xhsTrafficControl: true,
+  // 小红书视频预览快路径（2026-11-24）：笔记详情 8 分钟缓存、scraper 主动轻推播放器让 mp4 请求尽快出现、
+  // 视频条目带正文（右侧「内容」栏不再空白）。老进程每条视频都要重新开浏览器刮一遍且没有正文。
+  xhsVideoFastpath: true,
+  // ArtStation 浏览态改走平台 trending（2026-11-24）：空关键词 + 全部作品/默认分面时用站点自己的
+  // 时间衰减热门流，而不是对空查询固定的相关度榜。老进程会一直返回同一份「每日都一样」的推荐。
+  artstationTrendingBrowse: true,
 });
 
 /** 必须为 true 的能力位（version 单独比）。从契约派生，不手抄，免得再漏一个。 */

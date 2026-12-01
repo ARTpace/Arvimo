@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {searchPage} from '../server/catalog.mjs';
-import {artSearchParams} from '../server/artstation-search.mjs';
+import {artSearchParams,buildSearchUrl} from '../server/artstation-search.mjs';
 import {dailyTopics,TOPICS,TOPIC_COUNT} from '../src/library/search-options.js';
 import {SERVER_CAPABILITIES,SERVER_VERSION} from '../server/capabilities.mjs';
 
@@ -41,21 +41,26 @@ test('any real request from the user takes over from the browsing default',async
   assert.equal((await sketchfabUrl({sort:'newest'})).searchParams.get('sort_by'),'-publishedAt');
 });
 
-test('ArtStation browsing gives editor picks by newest',()=>{
+test('ArtStation browsing follows the platform trending stream',()=>{
   // 前端每次都会把控件现值一起送来 —— 这就是真实调用形状，必须仍然被认成浏览态。
   const live=artSearchParams({q:'',sort:'relevance',picked:false,assetType:'marmoset'});
-  assert.equal(live.sort,'newest');
-  assert.equal(live.picked,true);
-  assert.equal(artSearchParams({}).picked,true);
+  assert.equal(live.sort,'trending');
+  assert.equal(live.picked,false);
+  assert.equal(artSearchParams({}).sort,'trending');
+  // 「全部作品」只是不限类型，不代表要一份冻结的空关键词相关度榜 —— 照样走 trending，但分面保持空。
+  const all=artSearchParams({q:'',sort:'relevance',picked:false,assetType:''});
+  assert.equal(all.sort,'trending');
+  assert.equal(all.assetType,'');
   // 关键词、分类、非默认排序、勾了精选、非默认分面：任一条用户提过，就一律按他说的来。
-  // （「相关度 + 不勾精选 + 默认分面」与「什么都没动」在值上无法区分，这就是浏览态本身 ——
-  //   无关键词时「相关度」本来也没有意义，服务端过去同样会把它换成别的排序。）
   assert.deepEqual(artSearchParams({q:'chair'}),{q:'chair',sort:'relevance',category:'',picked:false,assetType:'marmoset'});
-  for(const input of [{sort:'popular'},{picked:true},{category:'21'},{assetType:'pano'},{assetType:''}]){
+  for(const input of [{sort:'popular'},{picked:true},{category:'21'},{assetType:'pano'},{sort:'ranking'}]){
     const params=artSearchParams(input);
     assert.equal(params.picked,input.picked===true,`${JSON.stringify(input)} 不该被注入精选`);
     assert.equal(params.sort,input.sort||'relevance',`${JSON.stringify(input)} 不该被改写排序`);
   }
+  // 浏览态发出去的必须是平台认识的排序值（trending 是站点自己的流，不是我们编的）。
+  const u=new URL(buildSearchUrl(artSearchParams({}),1));
+  assert.equal(u.searchParams.get('sorting'),'trending');
 });
 
 test('daily topics: stable within a day, rotating across days, first one is today',()=>{

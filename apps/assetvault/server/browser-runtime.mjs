@@ -94,8 +94,8 @@ const SYSTEM_BROWSERS=[
 ];
 
 /** 本机有没有可以顶一下的系统浏览器。和 export-worker 的 browserPath() 同一批路径。 */
-export function systemBrowser(){
- const hit=SYSTEM_BROWSERS.find(b=>b.path&&fs.existsSync(b.path));
+export function systemBrowser(excludePath){
+ const hit=SYSTEM_BROWSERS.find(b=>b.path&&b.path!==excludePath&&fs.existsSync(b.path));
  return hit?{found:true,name:hit.name,path:hit.path}:{found:false,name:null,path:null};
 }
 

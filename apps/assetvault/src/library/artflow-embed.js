@@ -6,8 +6,11 @@
 //   作为 iframe 装载则 Artflow 自己构建、自己升级，AssetVault 只负责「资产通道」这一件事。
 //
 // 资产通道（postMessage，同源）：
-//   宿主 → 画布   assetvault:import-refs { refs: {uid,src,name,kind,mimeType}[] }   ← 引用导入（不解码、不内嵌）
-//                assetvault:command     { command: 'fit' | 'arrange' | 'snapshot' }
+//   宿主 → 画布   assetvault:import-refs { refs: {uid,src,thumbnailSrc?,mediumSrc?,originalSrc?,
+//                                             pixelWidth?,pixelHeight?,name,kind,mimeType}[] }   ← 引用导入（不解码、不内嵌）
+//                src 是标准档（≤1024）；thumbnail/medium/original 供画布按屏幕像素选档，
+//                缺省时画布退回「只用 src」的老行为。
+//                assetvault:command     { command: 'fit' | 'arrange' | 'snapshot' | 'toggle-hud' }
 //   画布 → 宿主   assetvault:ready
 //                assetvault:import-result  { ok, count, message? }
 //                assetvault:snapshot-result { elements }
@@ -17,7 +20,58 @@
 // 不把像素再烤成 data URL 存第二份。本地资产端点按 root 白名单鉴权、不强制自定义头，
 // iframe 同源直接加载即可。
 
+import {sizedThumbSrc} from './image-src.js';
+
 const LOCAL_HEADERS={'X-SFX-Local':'1'};
+
+/** 老画布里的引用图常常只有一个 href，而且可能是原图地址（4K 封面 ≈64MB 纹理）。
+ *  读到存档时按档位重算一次：只改图片 locator 的 preview/thumbnail/medium，
+ *  不动节点几何、不动 originalRef。
+ *
+ *  为什么不顺手补 originalRef：原图准入预算按节点上的真实像素宽高算，
+ *  宽高缺失时 `estimateOriginalDecodedBytes(0,0)` 得 Infinity（永远不准入），
+ *  补了也白补；有可信宽高才需要开原图档。 */
+/** 会按宽度出图的第一方端点。资产库登记本地图片用的是 /api/local/file（原图），
+ *  也必须算进来：它就是老画布「图片越大越卡」的直接来源。 */
+const TIERED_LOCAL_PATH=new Set(['/api/local/file','/api/local/thumb','/api/image']);
+
+/**
+ * base 地址 → 三档地址的缓存。
+ *
+ * `sizedThumbSrc` 每次都 new URL + 字符串拼接，一份 941 资产的画板就是 2823 次，
+ * 而在「缩放→变脏→保存→回拉」的循环里这轮扫描每次保存都要跑一遍 ——
+ * 实测它在宿主页面（与画布同根主线程）里能占掉几百毫秒，画布的 rAF 跟着停摆。
+ * 纯函数结果只取决于 base 字符串，缓存安全；条目上限防止极端画板把内存顶起来。
+ */
+const tierSrcCache=new Map();
+const tiersOf=base=>{
+  let hit=tierSrcCache.get(base);
+  if(hit)return hit;
+  hit={standard:sizedThumbSrc(base,1024),thumbnail:sizedThumbSrc(base,256),medium:sizedThumbSrc(base,512)};
+  if(tierSrcCache.size>4000)tierSrcCache.clear();
+  tierSrcCache.set(base,hit);
+  return hit;
+};
+
+export function upgradeCanvasRefs(document_){
+  const assets=document_&&Array.isArray(document_.assets)?document_.assets:null;
+  if(!assets)return false;
+  let changed=false;
+  for(const asset of assets){
+    if(!asset||asset.kind!=='image'||!asset.locator)continue;
+    // 先看预览地址：老存档里 originalRef 常常就是原图端点，用它判档会把缩略图资产一起漏掉。
+    const base=asset.locator.previewRef||asset.locator.originalRef;
+    if(typeof base!=='string'||!base.startsWith('/api/'))continue;
+    let pathname='';
+    try{pathname=new URL(base,'http://av.local').pathname;}catch{continue;}
+    if(!TIERED_LOCAL_PATH.has(pathname))continue;
+    const {standard,thumbnail,medium}=tiersOf(base);
+    if(standard&&asset.locator.previewRef!==standard){asset.locator.previewRef=standard;changed=true;}
+    if(thumbnail&&asset.locator.thumbnailRef!==thumbnail){asset.locator.thumbnailRef=thumbnail;changed=true;}
+    if(medium&&asset.locator.mediumRef!==medium){asset.locator.mediumRef=medium;changed=true;}
+  }
+  return changed;
+}
 
 /** 桌面宿主统一接管右键拖窗，避免 SVG 内部把同一手势解释为相机或节点操作。 */
 export function bindCanvasWindowDrag(doc,dragWindow){
@@ -63,6 +117,25 @@ const MAX_IMPORT=200;
 const BOARD_STORE_KEY='sfx-artflow-board-v1';
 const SAVE_DELAY=800;
 const documentKey=document=>JSON.stringify(document&&{...document,assets:document.assets?.map(asset=>({...asset,metadata:{}}))});
+/**
+ * 一次 persist 里 documentKey 要算好几遍（判同、结账各一遍）。
+ * 文档对象每次保存都是新引用，基准则长期不变，所以按对象身份缓存即可。
+ */
+const documentKeyCache=new WeakMap();
+const cachedDocumentKey=document=>{
+  if(!document||typeof document!=='object')return documentKey(document);
+  const hit=documentKeyCache.get(document);
+  if(hit!==undefined)return hit;
+  const key=documentKey(document);
+  documentKeyCache.set(document,key);
+  return key;
+};
+/**
+ * 服务端只需要 base 的形状：boards/nodes 用于三方合并，assets 只用来算「哪些是新增」。
+ * 全量 base 会让服务端多解析+克隆一份 900KB 的资产表（941 个资产每个都要过一遍 normalize），
+ * 所以这里只发 id —— 语义等价，成本差一个数量级。
+ */
+const slimBase=base=>base?{...base,assets:(base.assets||[]).map(asset=>({id:asset.id}))}:base;
 
 /** 画板视图入口。返回一个和旧画布实现同形状的句柄，app.js 的调用点不用改。 */
 export function mountArtflow(host,{resolve,onCount,onStatus,onSynced,onOpenLibrary,trackLoading=work=>work()}={}){
@@ -120,7 +193,7 @@ export function mountArtflow(host,{resolve,onCount,onStatus,onSynced,onOpenLibra
   /** 文件先入库，文档只保存引用；base 用于合并库侧同时发生的成员变更。 */
   const persist=async document=>{
     if(!document||!initialized||busy)return;
-    if(documentKey(document)===documentKey(canvasBaseline)){dirty=false;while(savedWaiters.length)savedWaiters.shift()(true);if(pendingBoard)pull();return;}
+    if(cachedDocumentKey(document)===cachedDocumentKey(canvasBaseline)){dirty=false;while(savedWaiters.length)savedWaiters.shift()(true);if(pendingBoard)pull();return;}
     busy=true;const version=generation;
     try{
       // Reuse the streaming file importer; project JSON never needs to contain large media bytes.
@@ -149,14 +222,20 @@ export function mountArtflow(host,{resolve,onCount,onStatus,onSynced,onOpenLibra
           : {...asset.locator,fileRef:uploaded.url};
       }
       const res=await fetch('/api/library/artflow-board',{
-        method:'PUT',headers:{...LOCAL_HEADERS,'Content-Type':'application/json'},body:JSON.stringify({document,base:canvasBaseline}),
+        method:'PUT',headers:{...LOCAL_HEADERS,'Content-Type':'application/json'},body:JSON.stringify({document,base:slimBase(canvasBaseline)}),
       });
       const result=await res.json();if(!res.ok)throw Error(result.error||'同步画板失败');
       baseDocument=result.document;canvasBaseline=document;
+      // 记住这次写入的版本令牌 + 文档本身：下一次 pull 的 If-None-Match 就能命中 304，
+      // 于是既不用重解析 900KB 文档，也不会因为 saved!==baseDocument 再给画布下发一次
+      // restore-document（那一次通知实测在宿主页面阻塞 250~330ms，用户看到的就是"卡一下"）。
+      const writtenEtag=res.headers.get('ETag');
+      if(writtenEtag){savedEtag=writtenEtag;savedDocument=result.document;}
       showBoards(baseDocument.boards);
       if(version===generation){
         dirty=false;
-        if(documentKey(document)!==documentKey(baseDocument)){canvasBaseline=baseDocument;post({type:'assetvault:command',command:'restore-document',document:baseDocument});}
+        // 这里的 document 可能在上面的 blob 入库循环里被改写过，缓存键已过期：现算一次，别用缓存。
+        if(documentKey(document)!==cachedDocumentKey(baseDocument)){canvasBaseline=baseDocument;post({type:'assetvault:command',command:'restore-document',document:baseDocument});}
       }
       onSynced?.(result);
       if(unavailable)status(`${unavailable} 个旧临时素材已失效，请重新导入；其他画布与画板已同步`,'error');
@@ -216,12 +295,34 @@ export function mountArtflow(host,{resolve,onCount,onStatus,onSynced,onOpenLibra
       post({type:'assetvault:command',command:'export-document'});
     },SAVE_DELAY);
   };
+  /**
+   * 文档内容的字符串指纹（按对象身份缓存）。
+   * 回拉要判"服务端那份变了没有"，原来是每次都 stringify 两份 ~900KB 文档；
+   * 而 baseDocument 的身份在写入/回拉后是稳定的，缓存一次就够，省掉重复的全量序列化。
+   */
+  const docTextCache=new WeakMap();
+  const documentText=doc=>{
+    if(!doc)return 'null';
+    const hit=docTextCache.get(doc);
+    if(hit!==undefined)return hit;
+    const text=JSON.stringify(doc);
+    docTextCache.set(doc,text);
+    return text;
+  };
   const pull=async()=>{
     if(!initialized||dirty||busy)return;
     busy=true;
     try{
       const saved=await readSaved();
-      if(!dirty&&saved&&saved!==baseDocument&&JSON.stringify(saved)!==JSON.stringify(baseDocument)){
+      // 与手里那份是同一个对象（304 命中 / 刚写完自己那份）→ 什么都不用做。
+      // 以前这里会全量 upgradeCanvasRefs + stringify 两份文档，必要时还会再给画布下发一次
+      // restore-document：一次通知在宿主页面实测阻塞 250~330ms，画布 rAF 跟着停摆 —— 就是"卡一下"。
+      if(saved&&saved===baseDocument){
+        if(pendingBoard){post({type:'assetvault:command',command:'select-board',boardId:pendingBoard});pendingBoard='';}
+        return;
+      }
+      upgradeCanvasRefs(saved);
+      if(!dirty&&saved&&documentText(saved)!==documentText(baseDocument)){
         baseDocument=saved;canvasBaseline=saved;
         showBoards(saved.boards);
         post({type:'assetvault:command',command:'restore-document',document:saved});
@@ -240,6 +341,8 @@ export function mountArtflow(host,{resolve,onCount,onStatus,onSynced,onOpenLibra
       status(null);
       // 首次就绪：把上次的画板恢复回来（服务端存档优先，本地回落）。
       readSaved().then(saved=>{
+        // 老存档在送进画布之前先把引用图升级成四档，避免旧画布继续以原图纹理渲染。
+        upgradeCanvasRefs(saved);
         baseDocument=saved;canvasBaseline=saved;
         showBoards(saved?.boards);
         initialized=true;
@@ -342,6 +445,59 @@ export function mountArtflow(host,{resolve,onCount,onStatus,onSynced,onOpenLibra
     try{frame.contentWindow?.postMessage(message,'*');}catch{/* iframe 还没起来或已被销毁 */}
   };
 
+  /**
+   * 库页面自己的长帧观测，结果转发给画布里的性能 HUD。
+   *
+   * 画布是 iframe，与这个页面同源 → 同一个渲染进程、同一根主线程：
+   * 库页面被一段长任务占住时，画布的 rAF 一样停摆、掉帧几十上百，
+   * 但 LoAF 只会记在"发生阻塞的那个文档"上，画布内的 HUD 拿到的永远是 0 条。
+   * 这正好解释了"明显卡顿、日志里却一条长帧都没有"。
+   * 上限 3 条/秒，避免长帧风暴把画布的环形缓冲刷满。
+   */
+  let hostStallObserver=null;
+  const watchHostStalls=()=>{
+    if(hostStallObserver)return;
+    const PO=window.PerformanceObserver;
+    if(typeof PO!=='function')return;
+    const supported=PO.supportedEntryTypes||[];
+    const type=supported.includes('long-animation-frame')?'long-animation-frame'
+      :(supported.includes('longtask')?'longtask':'');
+    if(!type)return;
+    const isLoaf=type==='long-animation-frame';
+    let budget=3,windowStart=performance.now();
+    try{
+      hostStallObserver=new PO(list=>{
+        for(const entry of list.getEntries()){
+          const now=performance.now();
+          if(now-windowStart>=1000){budget=3;windowStart=now;}
+          if(budget<=0)continue;
+          budget-=1;
+          const blocking=isLoaf?Number(entry.blockingDuration??entry.duration):Number(entry.duration);
+          post({type:'assetvault:host-long-frame',
+            durationMs:Number(entry.duration)||0,
+            blockingMs:Number(blocking)||0,
+            ts:performance.timeOrigin+entry.startTime});
+        }
+      });
+      hostStallObserver.observe({type});
+    }catch{hostStallObserver=null;}
+  };
+  watchHostStalls();
+
+  /**
+   * 嵌入模式没有画布的命令面板，Alt+P 就成了性能 HUD 唯一的常驻开关。
+   *
+   * 画布自己那条快捷键只在 iframe 有焦点时生效；用户多半是在外层资产库里挂着鼠标，
+   * 所以宿主这一层也接一次，转发给画布而不是各写一套 HUD 逻辑。
+   */
+  const onHudKey=event=>{
+    if(!event.altKey||event.ctrlKey||event.metaKey)return;
+    if(String(event.key||'').toLowerCase()!=='p')return;
+    event.preventDefault();event.stopPropagation();
+    post({type:'assetvault:command',command:'toggle-hud'});
+  };
+  window.addEventListener('keydown',onHudKey,true);
+
   const api={
     frame,
     ready:()=>ready,
@@ -354,7 +510,10 @@ export function mountArtflow(host,{resolve,onCount,onStatus,onSynced,onOpenLibra
       const refs=[];
       for(const item of (list||[]).slice(0,MAX_IMPORT)){
         const info=item&&item.src?item:(resolve?resolve(item&&item.uid):null);
-        if(info&&info.src)refs.push({uid:item&&item.uid||info.uid||'',src:info.src,name:info.name,kind:info.kind||'image',mimeType:info.mimeType});
+        if(info&&info.src)refs.push({uid:item&&item.uid||info.uid||'',src:info.src,
+          thumbnailSrc:info.thumbnail||'',mediumSrc:info.medium||'',originalSrc:info.original||'',
+          pixelWidth:info.pixelWidth||0,pixelHeight:info.pixelHeight||0,
+          name:info.name,kind:info.kind||'image',mimeType:info.mimeType});
       }
       if(!refs.length)return 0;
       post({type:'assetvault:import-refs',refs});
@@ -366,8 +525,13 @@ export function mountArtflow(host,{resolve,onCount,onStatus,onSynced,onOpenLibra
     arrange(){post({type:'assetvault:command',command:'arrange'});},
     /** 读回画布元素快照（调试与外部脚本用）。 */
     snapshot(){post({type:'assetvault:command',command:'snapshot'});},
+    /** 显示/隐藏性能监测 HUD（与画布内 Alt+P 同一入口）。 */
+    toggleHud(){post({type:'assetvault:command',command:'toggle-hud'});},
     destroy(){
       disposeWindowDrag();
+      try{hostStallObserver?.disconnect();}catch{/* ignore */}
+      hostStallObserver=null;
+      window.removeEventListener('keydown',onHudKey,true);
       window.removeEventListener('assetvault:appearance-changed',syncAppearance);
       window.removeEventListener('message',onMessage);
       window.removeEventListener('focus',pull);

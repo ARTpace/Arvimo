@@ -4,6 +4,13 @@ import {createXhsClassifyJobs} from '../server/xhs-classify-jobs.mjs';
 import {isXhsRiskError,assertXhsTraffic,stopXhsTraffic,resumeXhsTraffic} from '../server/xhs-traffic.mjs';
 
 const items=Array.from({length:12},(_,i)=>({noteId:`n${i}`,albumId:'target',checked:true}));
+
+test('不同专辑不混在同一批，同专辑按原时间顺序写入且不扩大五条上限',async()=>{
+ const calls=[],mixed=Array.from({length:16},(_,i)=>({noteId:`n${i}`,albumId:i%2?'b':'a',checked:true}));
+ const h=harness(async({items})=>{assert.equal(new Set(items.map(item=>item.albumId)).size,1);assert.ok(items.length<=5);calls.push([...items].reverse());return {verifiedIds:items.map(item=>item.noteId),failed:[]};});
+ const result=await h.jobs.run({items:mixed});assert.equal(result.added,16);assert.equal(calls.length,4);
+ for(const album of ['a','b'])assert.deepEqual(calls.flat().filter(item=>item.albumId===album).map(item=>item.noteId),mixed.filter(item=>item.albumId===album).reverse().map(item=>item.noteId));
+});
 function harness(apply){
  let disk=null,resumes=0;const checkpoints=[];
  const options={apply,load:()=>disk&&structuredClone(disk),save:job=>{disk=structuredClone(job);checkpoints.push(disk.done.length);},resumeTraffic:()=>resumes++};

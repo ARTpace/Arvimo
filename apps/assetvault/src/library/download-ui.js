@@ -105,7 +105,8 @@ export function createDownloadUI({$,icon,esc,toast,legacy,requestLegacy,onUpdate
   if(action==='convert-fbx'){accept(await api(`/tasks/${id}/convert-fbx`,{}));return;}
   if(action==='reveal'){await api(`/tasks/${id}/reveal`,{});return;}
   await api(`/tasks/${id}/action`,{action});await refresh();
- }catch(e){toast(e.message);}}
+  return true;
+ }catch(e){toast(e.message);return false;}}
  async function batch(action,ids){if(!ids.length)return;try{const result=await api('/actions',{action,ids});accept(result);render();toast(result.errors.length?`${result.errors.length} 个任务不适用此操作，其余已处理`:'任务操作已完成');}catch(e){toast(e.message);}}
  async function reveal(id){if(!id)throw Error('缺少任务编号');await api(`/tasks/${id}/reveal`,{});}
  /** 手动把已保存的文件送进 Blender：服务端会重新检查文件还在不在，不存在就报错。 */
@@ -166,5 +167,5 @@ export function createDownloadUI({$,icon,esc,toast,legacy,requestLegacy,onUpdate
   // right source where its pictures live, instead of guessing from the URL shape.
   async function enqueue(models,options,force,folder,kind='sketchfab',extra={}){const fly=captureDownloadFlight(models);const result=await api('/tasks',{kind,models:models.map(modelPayload),options,authorized:true,force,folder,...extra});delivery.track(result.added||[]);await refresh();delivery.accept(ui.jobs);if(result.added?.length)fly();return result;}
  async function saveSettings(values){if(visitor)throw Error('访客不能修改主机设置');accept(await api('/settings',values));}
- return Object.assign(ui,{render,refresh,setup,enqueue,saveSettings,pickFolder,reveal,sendToBlender,activeCount:()=>ui.jobs.filter(j=>ACTIVE.has(j.state)||WAITING.has(j.state)).length,saveToClient:downloadAsset});
+ return Object.assign(ui,{render,refresh,setup,enqueue,saveSettings,pickFolder,reveal,sendToBlender,retry:id=>action('retry',id),activeCount:()=>ui.jobs.filter(j=>ACTIVE.has(j.state)||WAITING.has(j.state)).length,saveToClient:downloadAsset});
 }

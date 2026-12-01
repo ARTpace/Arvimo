@@ -1,5 +1,5 @@
 import {revealInFileManager} from './reveal-path.mjs';
-import {cardThumbnail} from './card-thumbnail.mjs';
+import {cardThumbnail, imageThumbnail} from './card-thumbnail.mjs';
 import {heicPreview} from './heic-preview.mjs';
 import {claimIndex,isClaimed,isPendingClaim} from './asset-claim.mjs';
 import {auditLibrary,repairLibrary} from './library-audit.mjs';
@@ -54,6 +54,7 @@ import {registerPackage,patchPackageMeta} from './asset-meta.mjs';
 import {findFfmpeg,probeMedia,transcodePlan,streamMp4} from './video-transcode.mjs';
 import {docStatus,convertToPdf,canConvertDoc} from './doc-convert.mjs';
 import {thumbFor,saveModelThumb,LIST_THUMB_SIZE,cacheStats,trimCache,clearCache,setCacheBudget,pruneExpiredCache,modelThumbVersion,dropThumbCache} from './thumb-cache.mjs';
+import {imageDetailInfo,imageDetailTile} from './image-detail.mjs';
 import {localLocator} from './file-locations.mjs';
 import {ensureServerCover,isServerCoverName} from './model-cover.mjs';
 import {streamFolderZip} from './zip-stream.mjs';
@@ -668,6 +669,22 @@ export function createLibraryServer({scan=scanPage,search=searchPage,open=openPu
           return json(res,remote.status,data);
         }catch(e){return json(res,502,{error:`反馈提交失败：${e.message}`});}
       }
+      if(req.method==='GET'&&u.pathname==='/api/threejs/demo'){
+        const slug=u.searchParams.get('case')||'';
+        if(!/^[a-z0-9][a-z0-9-]{0,179}$/i.test(slug))return json(res,400,{error:'无效的案例编号'});
+        const result=await collectPictureAssets('threejs',{url:`https://threejs.cc/item/${slug}/`},{maxItems:1,signal:AbortSignal.timeout(15000)});
+        const demo=result.items[0]?.demoUrl;
+        if(!demo)return json(res,404,{error:'此案例没有网页演示'});
+        const target=new URL(demo);
+        if(target.protocol!=='https:'||target.username||target.password)return json(res,400,{error:'此演示需要在浏览器中打开'});
+        const src=target.href.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+        res.writeHead(200,{
+          'Content-Type':'text/html; charset=utf-8',
+          'Content-Security-Policy':`default-src 'none'; style-src 'unsafe-inline'; frame-src ${target.origin}; frame-ancestors 'self'; base-uri 'none'`,
+          'Cache-Control':'no-store',
+        });
+        return res.end(`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>网页演示</title><style>body{margin:0;background:#101419}iframe{position:absolute;inset:0;width:100%;height:100%;border:0}</style><iframe title="网页演示" src="${src}" sandbox="allow-scripts allow-same-origin allow-pointer-lock" allow="fullscreen" allowfullscreen referrerpolicy="no-referrer"></iframe></html>`);
+      }
       if(req.method==='GET'&&u.pathname==='/api/picture-site/resolve'){
         if(req.headers['x-sfx-local']!=='1')return json(res,403,{error:'缺少本地请求标识'});
         const platform=u.searchParams.get('platform'); const url=u.searchParams.get('url');
@@ -688,12 +705,14 @@ export function createLibraryServer({scan=scanPage,search=searchPage,open=openPu
            return json(res,200,data);
           }
           if(refresh)forgetPictureIndex(platform,url);
-          const collectWithKeys=(p,a,o)=>pictureCollect(p,a,{...o,refresh,apiKey:platforms.pixabayKey()});
+          const personalAccount=auth&&platform==='xiaohongshu'&&/\/user\/(?:following|likes|history)(?:[/?#]|$)/.test(url)?(await personalContent.context(req)).account?.remote||'':'';
+          const collectWithKeys=(p,a,o)=>pictureCollect(p,a,{...o,refresh,expectedAccount:personalAccount,apiKey:platforms.pixabayKey()});
           const controller=new AbortController();
           const disconnect=()=>{if(!res.writableEnded)controller.abort();};
           res.once('close',disconnect);
           try {
-            const data=await pictureWindow(platform,url,limit,{collect:collectWithKeys,open,signal:controller.signal,progressive:pictureCollect===defaultPictureCollect&&PICTURE_PROGRESS_SITES.includes(platform)});
+            const firstBatchOnly=platform==='xiaohongshu'&&u.searchParams.get('recommendations')==='1';
+            const data=await pictureWindow(platform,url,limit,{collect:collectWithKeys,open,signal:controller.signal,firstBatchOnly,progressive:!firstBatchOnly&&pictureCollect===defaultPictureCollect&&PICTURE_PROGRESS_SITES.includes(platform)});
             if(!res.destroyed)return json(res,200,platform==='xiaohongshu'?(auth?await personalContent.decorate(req,data).catch(()=>data):withXhsAlbumLabels(data)):data);
             return;
           } finally {res.off('close',disconnect);}
@@ -709,6 +728,19 @@ export function createLibraryServer({scan=scanPage,search=searchPage,open=openPu
           const live=await probeCollectionOps(platform);
           return json(res,200,{supported:true,...collectionCaps(platform),live});
         }catch(e){return json(res,200,{supported:true,...collectionCaps(platform),live:{ops:collectionCaps(platform)?.collectionOps||[]}});}
+      }
+      // 小红书请求闸门：风控（401/403/429/验证码）会把所有小红书请求置为暂停。
+      // 以前这个状态没有任何读/写入口，只能靠「整理」对话框恢复，收藏同步就此死锁。
+      if(u.pathname==='/api/xhs/traffic'){
+        if(req.headers['x-sfx-local']!=='1')return json(res,403,{error:'缺少本地请求标识'});
+        if(req.method==='GET')return json(res,200,xhsTrafficStatus());
+        if(req.method==='POST'){
+          const input=await body(req).catch(()=>({}));
+          if(input?.resume!==true)return json(res,400,{error:'需要 resume=true'});
+          resumeXhsTraffic();
+          return json(res,200,xhsTrafficStatus());
+        }
+        return json(res,405,{error:'只支持 GET / POST'});
       }
       // 通用收藏夹写操作：平台差异收敛在服务端契约层，前端只发这一个端点。
       if(req.method==='POST'&&u.pathname==='/api/xhs/note-collection'){
@@ -945,7 +977,16 @@ export function createLibraryServer({scan=scanPage,search=searchPage,open=openPu
               chunks.push(Buffer.from(chunk));
             }
             const raw=Buffer.concat(chunks).toString('utf8');
-            return json(res,200,await canvasBoards.save(JSON.parse(raw)));
+            const saved=await canvasBoards.save(JSON.parse(raw));
+            // 把写后的版本令牌回给客户端。客户端把它当 If-None-Match，下一轮回拉直接 304，
+            // 就不必再解析一遍 900KB 文档、也不必再给画布下发一次 restore-document
+            // （实测一次回拉通知在宿主页面造成 250~330ms 主线程阻塞，等于卡一下）。
+            try{
+              const token=await canvasBoards.revision();
+              res.setHeader('ETag',token);
+              res.setHeader('Cache-Control','no-cache');
+            }catch{/* 版本表不可用时只是丢掉这次优化，不影响存档结果 */}
+            return json(res,200,saved);
           }catch(error){
             return json(res,400,{error:'画板存档写入失败：'+error.message});
           }
@@ -1031,7 +1072,7 @@ export function createLibraryServer({scan=scanPage,search=searchPage,open=openPu
         if(req.headers['x-sfx-local']!=='1')return json(res,403,{error:'缺少本地请求标识'});
         try{
           const input=await body(req);
-          const items=await relatedPinterest(input.pin_ids,Number(input.count)||24);
+          const items=await relatedPinterest(input.pin_ids,Number(input.count)||24,{preview:input.preview===true});
           return json(res,200,{items});
         }catch(e){return json(res,400,{error:e.message||'相似推荐失败'});}
       }
@@ -1671,13 +1712,30 @@ export function createLibraryServer({scan=scanPage,search=searchPage,open=openPu
       // 编码也不认才重编码。没有 ffmpeg 就明确回 501，让前端能说出「装个 ffmpeg」而不是空屏。
       // 浏览器显示不了的图片格式（PSD）在这里转成 PNG 再发：素材包里常是几十张 2048 的
       // .psd，让前端逐张下载再解码等于搬几百 MB，缩略图这一层就转了才合理。其它格式原样透传。
+      if((u.pathname==='/api/local/detail-info'||u.pathname==='/api/local/detail-tile')&&req.method==='GET'){
+        const root=u.searchParams.get('root');
+        if(!isLocalRootAllowed(root))return json(res,403,{error:'请先索引这个文件夹'});
+        try{
+          const target=resolveLocalFile({root,rel:u.searchParams.get('rel')});
+          if(u.pathname.endsWith('detail-info'))return json(res,200,await imageDetailInfo(target.file,{root,prepare:true}));
+          const buffer=await imageDetailTile(target.file,{root,version:u.searchParams.get('v'),
+            level:Number(u.searchParams.get('level')),x:Number(u.searchParams.get('x')),y:Number(u.searchParams.get('y'))});
+          res.writeHead(200,{'Content-Type':'image/webp','Cache-Control':'private,max-age=86400','Content-Length':buffer.length});return res.end(buffer);
+        }catch(error){return json(res,415,{error:error.message});}
+      }
       if(u.pathname==='/api/local/thumb'&&req.method==='GET'){
         const root=u.searchParams.get('root');
         if(!isLocalRootAllowed(root))return json(res,403,{error:'请先索引这个文件夹，再预览里面的文件'});
         let target=null;
         try{target=resolveLocalFile({root,rel:u.searchParams.get('rel')});}
         catch(e){return json(res,400,{error:e.message});}
-        const width=u.searchParams.get('purpose')==='tags'?1536:LIST_THUMB_SIZE;
+        // 画布档位用独立参数 pw（preview width）：w 在本地端点里是历史遗留、故意忽略的，
+        // 列表卡片固定 384 是内存预算的一部分，不能被任意调用方拉大。
+        // pw 只服务画布 LOD，夹在 128–2048，并按宽度分 key 缓存。
+        const requested=Number.parseInt(u.searchParams.get('pw')||'',10);
+        const width=u.searchParams.get('purpose')==='tags'
+          ?1536
+          :(Number.isFinite(requested)&&requested>0?Math.max(128,Math.min(2048,requested)):LIST_THUMB_SIZE);
         try{
           const original=u.searchParams.get('full')==='1';
           const out=await thumbFor(target.file,{width,format:original?'png':'webp',root,original});
@@ -2235,20 +2293,25 @@ export function createLibraryServer({scan=scanPage,search=searchPage,open=openPu
         // 缩略图缓存（一张十几 MB，缓存目录会迅速膨胀），所以 full 请求既不读缓存也不写缓存。
         const full=image&&u.searchParams.get('full')==='1';
         const preview=image&&u.searchParams.get('preview')==='1';
-        const card=image&&!full&&u.searchParams.get('card')==='1';
+        // pw=任意宽度（画布 LOD 档位）：与 card 互斥 —— card 是 384 的专用快捷路径，
+        // 它的价值在 CDN 直出；要别的宽度只能回源后自己在服务端缩。
+        const requestedWidth=image&&!full?Number.parseInt(u.searchParams.get('pw')||'',10):0;
+        const sizedWidth=Number.isFinite(requestedWidth)&&requestedWidth>0
+          ?Math.max(128,Math.min(2048,requestedWidth)):0;
+        const card=image&&!full&&!sizedWidth&&u.searchParams.get('card')==='1';
         // 卡片缩略图 CDN 直出（规则表在 picture-sites.mjs 的 CARD_THUMB_RULES）：
         // 命中规则时让 CDN 直接出小图，省掉整张原图下载（小红书实测 171KB→33KB）。
         // 只作用于回源 URL；缓存 key 仍用原始 wanted（已有缓存不失效），sharp 二次缩放和
         // stale 兜底保留——某子域不支持参数退回原图时仍能缩到 384。
         const cdnCardUrl=card?cardThumbUrl(target.href)||null:null;
-        const imageKey=image&&(!full||preview)?`${wanted}|${rendition}${card?'|card384-v1':''}${preview?'|preview-webp-v1':''}`:'';
+        const imageKey=image&&(!full||preview)?`${wanted}|${rendition}${card?'|card384-v1':''}${sizedWidth?`|pw${sizedWidth}`:''}${preview?'|preview-webp-v1':''}`:'';
         // ETag：图片响应没有验证器时，浏览器 F5 会把它当成「不确定是否最新」整张重下；
         // 带上 ETag 后同一张图只换一次 304，刷新不再重复传输几 MB 的图片。
         const etag=imageKey?`W/"${createHash('sha1').update(imageKey).digest('hex').slice(0,20)}"`:'';
         // 卡片封面走 ETag 复验，不套一周的 max-age：封面尺寸属于可调的内存预算（512→384），
         // 长缓存会让浏览器一直用旧尺寸的封面，改了等于没改，而且下次调更小的尺寸又会卡住一周。
         // 复验命中的是本地服务，只回一条 304，代价远小于重新下一张图。
-        const imageCacheControl=card?'private, max-age=86400':'private, max-age=604800';
+        const imageCacheControl=card||sizedWidth?'private, max-age=86400':'private, max-age=604800';
         // 远程地址过期 / 限流 / 临时故障时，回退到磁盘缓存里的旧缩略图（忽略 max-age）。
         // 预热过的图集缩略图正是靠这条兜底：地址挂了也至少显示缩略图，而不是整片裂图。
         // full=1（原图）imageKey 为空，不兜底——原图本就不缓存，前端有 thumbUrl 降级钩子切到缩略图。
@@ -2283,15 +2346,23 @@ export function createLibraryServer({scan=scanPage,search=searchPage,open=openPu
           return json(res,502,{error:'缩略图不可用'});
         }
         if(image){
-          const chunks=[];let bytes=0;const cap=full?REMOTE_CAP:8*1024*1024;
+          // 要缩放到 256–2048 时源图可能远超 8MB（4K PNG 常 15MB+），截断的字节 sharp 直接解不开，
+          // 所以给缩放请求放宽到 24MB；卡片缩略图仍守 8MB。
+          const chunks=[];let bytes=0;const cap=full?REMOTE_CAP:(sizedWidth?24*1024*1024:8*1024*1024);
           for await(const chunk of remote.stream){bytes+=chunk.length;if(bytes>cap)break;chunks.push(chunk);}
           let bodyBytes=Buffer.concat(chunks);
-          if(heic&&(!full||preview)&&remote.status>=200&&remote.status<300){
+          const remoteOk=remote.status>=200&&remote.status<300;
+          if(heic&&(!full||preview)&&remoteOk){
             try{const converted=await heicPreview(bodyBytes,{card});bodyBytes=converted.bytes;mime=converted.mime;}
             catch{return json(res,502,{error:'HEIC 图片解码失败，请查看原网页或下载原文件'});}
-          }else if(card&&remote.status>=200&&remote.status<300){
+          }else if(card&&remoteOk){
             try{const thumbnail=await cardThumbnail(bodyBytes);bodyBytes=thumbnail.bytes;mime=thumbnail.mime;}
             catch{return json(res,502,{error:'无法生成卡片缩略图'});}
+          }
+          // 画布档位：回源一次、按宽度缩一次，结果按 imageKey（含 w）进磁盘缓存，后续请求不再回源。
+          if(sizedWidth&&remoteOk){
+            try{const sized=await imageThumbnail(bodyBytes,sizedWidth);bodyBytes=sized.bytes;mime=sized.mime;}
+            catch{return json(res,502,{error:'无法生成该尺寸的预览图'});}
           }
           if(imageKey&&remote.status>=200&&remote.status<300)await httpCache.saveImage(imageKey,bodyBytes,mime).catch(()=>{});
           // 只有 2xx 才配长缓存。以前这里不分状态码一律 max-age=604800，一次临时的 404/403

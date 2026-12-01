@@ -25,6 +25,7 @@ import {promisify} from 'node:util';
 import {psdToPng, encodePng, downscale} from './psd-preview.mjs';
 import {FORMATS, extensionOf} from '../src/library/format-registry.js';
 import {thumbSourceStat} from './model-dependencies.mjs';
+import {clearImageDetails} from './image-detail.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -440,6 +441,90 @@ function scheduleTrim() {
 }
 
 /**
+ * 主档宽度：不小于它就直接按原图解一次，比它小的一律从主档缩。
+ *
+ * 定在 1024 而不是 2048，是因为画布最高只到 standard 档（pw=1024）：主档 2048 会比
+ * 直接出 1024 还贵一倍（实测 4000×3000 PNG：1024 档 346ms → 主档 780ms），
+ * 而省下来的只是两次很小的缩放，冷启动总时间反而更长。
+ */
+const MASTER_WIDTH = 1024;
+/** 源文件小于这个体积（未压缩点阵也不算大）就没必要为主档多存一份缓存。 */
+const MASTER_MIN_SOURCE_BYTES = 512 * 1024;
+/** 只有能从原图解得动、且解码成本随尺寸线性上涨的格式才走主档派生。 */
+const fullDecode = (file, name, sniffed) => !PSD_EXT.test(name) && !VIDEO_EXT.test(name)
+  && !TONEMAP_EXT.test(name) && (sniffed || PNG_EXT.test(name) || SHARP_EXT.test(name));
+
+/** 把一行点阵缩到目标宽度以内的 PNG。原图与主档共用这一条。 */
+function pngBufferToSize(buffer, size) {
+  const decoded = decodePng(buffer);
+  const scale = size ? Math.min(1, size / Math.max(decoded.width, decoded.height)) : 1;
+  const outW = Math.max(1, Math.round(decoded.width * scale));
+  const outH = Math.max(1, Math.round(decoded.height * scale));
+  const planes = decoded.planes.map(plane => downscale(plane, decoded.width, decoded.height, outW, outH));
+  const colorType = decoded.kind === 'gray' ? 0 : decoded.kind === 'rgb' ? 2 : 6;
+  return encodePng(outW, outH, colorType, planes);
+}
+
+/** 直接从源文件解到目标宽度（每档各解一次原图，只有主档/原尺寸才该走这里）。 */
+async function decodeToSize(file, size, format, name, sniffed) {
+  if (format === 'webp' && (sniffed || PNG_EXT.test(name) || SHARP_EXT.test(name))) {
+    try { return await sharpThumb(file, size, 'webp'); }
+    catch { return ffmpegThumb(file, size); }
+  }
+  if (sniffed) {
+    // 扩展名是我们补的，内置 PNG 解码器未必吃得住这类来路不明的文件：直接交给 sharp（自带格式探测）。
+    try { return await sharpThumb(file, size); }
+    catch { return ffmpegThumb(file, size); }
+  }
+  if (PSD_EXT.test(name)) return (await psdToPng(file, { maxSize: size })).buffer;
+  if (PNG_EXT.test(name)) {
+    // 和其它光栅共用 libvips 异步解码，避免巨图 inflateSync / 逐像素循环
+    // 阻塞整个服务端（包括其它档位、画布存档及资产请求）。
+    try { return await sharpThumb(file, size); }
+    catch { return pngBufferToSize(await fsp.readFile(file), size); }
+  }
+  if (SHARP_EXT.test(name)) {
+    // 常见光栅格式走 sharp：原生插件，零子进程，不再弹命令窗。
+    // sharp 没装 / 加载失败 → 回落 ffmpeg 兜底（已带 windowsHide），预览不中断。
+    try { return await sharpThumb(file, size); }
+    catch { return ffmpegThumb(file, size); }
+  }
+  // tga/exr/hdr 与 RAW/HEIC/DDS/AI 等异类：ffmpeg 兜底（带 windowsHide）。
+  return ffmpegThumb(file, size);
+}
+
+/**
+ * 读主档；没有就在当前解码槽里生成一次。
+ *
+ * 主档就是「1024 宽的 PNG 缓存条目」——与直接请求 1024 的缓存完全同一份文件，
+ * 所以画布 standard 档和这里的派生共用一次解码。
+ */
+async function readOrBuildMaster(file, stat, size, name, sniffed, root) {
+  const masterPath = path.join(CACHE_DIR, cacheFile(file, stat, MASTER_WIDTH, 'png'));
+  const hit = await fsp.readFile(masterPath).catch(() => null);
+  if (hit) { touchCache(masterPath); return hit; }
+  const buffer = await decodeToSize(file, MASTER_WIDTH, 'png', name, sniffed);
+  const tmp = `${masterPath}.${process.pid}.${crypto.randomBytes(6).toString('hex')}.tmp`;
+  await fsp.writeFile(tmp, buffer);
+  await fsp.rename(tmp, masterPath).catch(async () => { await fsp.unlink(tmp).catch(() => {}); });
+  touchCache(masterPath);
+  return buffer;
+}
+
+/** 从主档缩到目标档。PNG 优先问 sharp（libvips 比纯 JS 缩得快），不可用时回落到内置解码器。 */
+async function resizeFromMaster(master, size, format, definitelyPng) {
+  if (format === 'webp') {
+    return (await getSharp())(master).rotate().resize(size, size, { fit: 'inside', withoutEnlargement: true })
+      .webp({ quality: 78, alphaQuality: 100 }).toBuffer();
+  }
+  if (definitelyPng) {
+    try { return await (await getSharp())(master).rotate().resize(size, size, { fit: 'inside', withoutEnlargement: true }).png().toBuffer(); }
+    catch { return pngBufferToSize(master, size); }
+  }
+  return pngBufferToSize(master, size);
+}
+
+/**
  * 拿一张缩略图。返回 {buffer} 直接发，或者抛错让调用方回落到原文件。
  * 同一个 key 并发请求只会算一次（缩略图墙一次会发几十个请求）。
  */
@@ -484,35 +569,16 @@ export async function thumbFor(file, { width = 512, format = 'png',root,original
   if (!canThumb(label)) throw Error('这个格式不生成缩略图，等待前端渲染 3D 封面');
   if (inFlight.has(key)) return inFlight.get(key);
   const task = withDecodeSlot(async () => {
+    // 大图按「主档」派生：同一张 16000×12000 的图会被画布同时要 256 / 512 / 1024 三个宽度，
+    // 每档各解一次原图就是三次全量解码（PNG 一次 700MB+ 点阵）。这里先出 1024 主档存盘，
+    // 再让所有更小的档从主档缩，第 2 档起只解几 MB。
     let buffer;
-    if(format==='webp'&&(sniffed||PNG_EXT.test(name)||SHARP_EXT.test(name))) {
-      try { buffer=await sharpThumb(file,size,'webp'); }
-      catch { buffer=await ffmpegThumb(file,size); }
-    } else if (sniffed) {
-      // 扩展名是我们补的，内置 PNG 解码器未必吃得住这类来路不明的文件：直接交给 sharp（自带格式探测）。
-      try { buffer = await sharpThumb(file, size); }
-      catch (err) {
-        buffer = await ffmpegThumb(file, size);
-      }
-    } else if (PSD_EXT.test(name)) buffer = (await psdToPng(file, { maxSize: size })).buffer;
-    else if (PNG_EXT.test(name)) {
-      const decoded = decodePng(await fsp.readFile(file));
-      const scale = size ? Math.min(1, size / Math.max(decoded.width, decoded.height)) : 1;
-      const outW = Math.max(1, Math.round(decoded.width * scale));
-      const outH = Math.max(1, Math.round(decoded.height * scale));
-      const planes = decoded.planes.map(plane => downscale(plane, decoded.width, decoded.height, outW, outH));
-      const colorType = decoded.kind === 'gray' ? 0 : decoded.kind === 'rgb' ? 2 : 6;
-      buffer = encodePng(outW, outH, colorType, planes);
-    } else if (SHARP_EXT.test(name)) {
-      // 常见光栅格式走 sharp：原生插件，零子进程，不再弹命令窗。
-      // sharp 没装 / 加载失败 → 回落 ffmpeg 兜底（已带 windowsHide），预览不中断。
-      try { buffer = await sharpThumb(file, size); }
-      catch (err) {
-        buffer = await ffmpegThumb(file, size);
-      }
+    // 小文件（图标/贴纸）解码本来就快，多存一份主档只是白占缓存，直接解。
+    if (!original && stat.size >= MASTER_MIN_SOURCE_BYTES && size < MASTER_WIDTH && fullDecode(file, name, sniffed)) {
+      const master = await readOrBuildMaster(file, stat, size, name, sniffed, root);
+      buffer = await resizeFromMaster(master, size, format, sniffed || PNG_EXT.test(name));
     } else {
-      // tga/exr/hdr 与 RAW/HEIC/DDS/AI 等异类：ffmpeg 兜底（带 windowsHide）。
-      buffer = await ffmpegThumb(file, size);
+      buffer = await decodeToSize(file, size, format, name, sniffed);
     }
     // 先写临时文件再 rename：半截 PNG 被写进缓存，以后每次都读到一个坏图。
     if(format==='webp'&&!(buffer.subarray(0,4).toString()==='RIFF'&&buffer.subarray(8,12).toString()==='WEBP')) {
@@ -625,7 +691,7 @@ export async function clearCache() {
     if(!stat?.isFile()||stat.isSymbolicLink())continue;
     await fsp.unlink(target);recentAccess.delete(target);removed++;
   }
-  return removed;
+  return removed+await clearImageDetails();
 }
 
 export const LIST_THUMB_SIZE=384;

@@ -35,7 +35,7 @@ const keyOf = (platform, url) => `${platform}|${url}`;
 
 // 只搬运「这一批图共有的信息」，不搬 items / boards / truncated ——
 // 那三个跟着窗口走，把某一批的截断标记存进清单，翻到底之后还会残留成「还有更多」。
-const META_KEYS = ['title', 'author', 'authorUrl', 'cover', 'source', 'platform', 'client', 'label', 'rendition', 'tags', 'user', 'assetType', 'albums', 'boardId', 'collectionPlatform', 'collectionLabel', 'collectionOps', 'collectionHomeUrl', 'collectionCollectUrl', 'collectionCollectDetect','personalPaging','order'];
+const META_KEYS = ['title', 'author', 'authorUrl', 'cover', 'source', 'platform', 'client', 'label', 'rendition', 'tags', 'user', 'assetType', 'albums', 'boardId', 'collectionPlatform', 'collectionLabel', 'collectionOps', 'collectionHomeUrl', 'collectionCollectUrl', 'collectionCollectDetect','personalPaging','order','threejsFilters'];
 const metaOf = plan => {
   const meta = {};
   for (const key of META_KEYS) {
@@ -96,7 +96,7 @@ function merge(entry, plan) {
 }
 
 /** 后台把整块画板翻完。永不 reject：失败只记在 entry.error，调用方按「有没有货」决定报不报错。 */
-async function fill(entry, platform, url, limit, { collect, open, progressive }) {
+async function fill(entry, platform, url, limit, { collect, open, progressive, firstBatchOnly }) {
   entry.error = null;
   entry.controller = new AbortController();
   const signal = AbortSignal.any([entry.controller.signal, AbortSignal.timeout(FILL_TIMEOUT_MS)]);
@@ -107,7 +107,7 @@ async function fill(entry, platform, url, limit, { collect, open, progressive })
       entry.complete = true;
       return;
     }
-    const first = await collect(platform, { url }, { open, signal, maxItems: Math.max(limit, platform === 'xiaohongshu' ? 24 : FIRST_BATCH) });
+    const first = await collect(platform, { url }, { open, signal, maxItems: firstBatchOnly ? limit : Math.max(limit, platform === 'xiaohongshu' ? 24 : FIRST_BATCH) });
     merge(entry, first);
     // Personal browser lists continue on demand; don't monopolize the shared login browser
     // crawling thousands of users before the viewer requests the next window.
@@ -119,6 +119,7 @@ async function fill(entry, platform, url, limit, { collect, open, progressive })
       entry.complete = true;
       return;
     }
+    if(firstBatchOnly)return;
     const full = await collect(platform, { url }, { open, signal, maxItems: MAX_ITEMS });
     merge(entry, full);
     entry.complete = true;
@@ -167,7 +168,7 @@ function viewOf(entry, limit) {
  * 取第 limit 张之前的那一屏。
  * collect(platform, {url}, {open, signal, maxItems}) 由调用方注入（图站 / ArtStation 各一套）。
  */
-export async function pictureWindow(platform, url, limit, { collect, open, progressive = false, signal } = {}) {
+export async function pictureWindow(platform, url, limit, { collect, open, progressive = false, signal, firstBatchOnly = false } = {}) {
   const key = keyOf(platform, url);
   let entry = entries.get(key);
   if (entry && Date.now() - entry.usedAt > TTL_MS&&!(entry.complete&&albumPage(platform,url))) {
@@ -182,8 +183,8 @@ export async function pictureWindow(platform, url, limit, { collect, open, progr
   }
   signal?.throwIfAborted();
   touch(key, entry);
-  if (!entry.promise && !entry.complete && (!personalList(platform,url)||sizeOf(entry)<limit)) {
-    entry.promise = fill(entry, platform, url, limit, { collect, open, progressive });
+  if (!entry.promise && !entry.complete && (!(firstBatchOnly||personalList(platform,url))||sizeOf(entry)<limit)) {
+    entry.promise = fill(entry, platform, url, limit, { collect, open, progressive, firstBatchOnly });
   }
   entry.waiters++;
   try {

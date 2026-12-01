@@ -26,11 +26,14 @@ import {
   describeLongFrame,
   formatPerfLog,
   getInteractionRanking,
+  getJankFrames,
+  getJankSummary,
   getLongFrames,
   getModuleShare,
   getRenderRanking,
   getScriptRanking,
   recordInteraction,
+  recordJankFrame,
   recordLongFrame,
 } from '../../utils/perfTelemetry';
 import { createPreferenceStorage } from '../../plugin-runtime/preference-storage';
@@ -154,6 +157,55 @@ const hudButtonStyle: React.CSSProperties = {
   padding: '0 3px',
 };
 
+/**
+ * 掉帧判定的门槛系数。取 1.6 是因为：144Hz（vsync≈6.9ms）下单帧 11ms 就代表
+ * 有一次真实的 1 帧丢失，体感上是"顿一下"；而 LoAF 的 50ms 门槛对这种顿挫完全沉默。
+ * 60Hz 屏上 1.6×16.7≈26.7ms，同样只抓到实际丢帧，不会把正常的合成抖动算进来。
+ */
+const JANK_VSYNC_RATIO = 1.6;
+
+/**
+ * 从画布结构读当前相机缩放：相机 transform 由 imperative 层写在最外层 g 的 CSS transform 上
+ * （见 MainCanvas viewportGroupRef）。这里只做只读估算，用于给掉帧记录标上下文。
+ */
+const estimateViewportZoom = (): number | undefined => {
+  try {
+    const card = document.querySelector('svg g[data-id]');
+    const svg = card instanceof SVGElement ? card.ownerSVGElement : null;
+    if (!svg) return undefined;
+    const camera = Array.prototype.find.call(svg.children, (el: Element) => el.tagName === 'g') as Element | undefined;
+    if (!camera) return undefined;
+    const t = getComputedStyle(camera).transform;
+    if (!t || t === 'none') return 1;
+    const m = t.match(/matrix\(([^)]+)\)/);
+    if (!m) return undefined;
+    const parts = m[1].split(',').map(Number);
+    if (parts.length < 4 || !Number.isFinite(parts[0]) || !Number.isFinite(parts[1])) return undefined;
+    const scale = Math.hypot(parts[0], parts[1]);
+    return scale > 0 ? scale : undefined;
+  } catch {
+    return undefined;
+  }
+};
+
+/**
+ * 画布纹理换档时间戳（`<image href>` 被改写即算一次换档）。
+ * 掉帧记录要回答的核心问题是"这一下顿挫是不是换档引起的"，
+ * 所以把换档与掉帧放在同一个时间轴上比较，而不是靠猜。
+ */
+const tierSwitchStamps: number[] = [];
+const TIER_SWITCH_RING = 200;
+
+const countTierSwitchesInWindow = (ts: number, windowMs = 400): number => {
+  let count = 0;
+  for (let i = tierSwitchStamps.length - 1; i >= 0; i -= 1) {
+    const diff = ts - tierSwitchStamps[i];
+    if (diff >= 0 && diff <= windowMs) count += 1;
+    else if (diff > windowMs) break;
+  }
+  return count;
+};
+
 const PerfHudWidget: React.FC<WorkspaceWidgetProps> = ({ kernel }) => {
   const [visible, setVisible] = useState(() => readFlag(VISIBLE_KEY, true));
   const [expanded, setExpanded] = useState(() => readFlag(EXPANDED_KEY, false));
@@ -181,15 +233,57 @@ const PerfHudWidget: React.FC<WorkspaceWidgetProps> = ({ kernel }) => {
     });
   }), [kernel]);
 
-  // FPS：rAF 计帧；1Hz 更新 state，滚动 5s 窗口取最低值。
+  // FPS + 掉帧：rAF 计帧；1Hz 更新 state，滚动 5s 窗口取最低值。
+  //
+  // 掉帧为什么要在这里自己算：LoAF / longtask 的门槛是 50ms，
+  // 而 144Hz 屏上一帧只要 6.9ms —— 一次 3 帧的停顿（~21ms）体感上就是明显顿挫，
+  // 却永远不会进"日志"Tab。所以每帧额外算一次 rAF 间隔，与本机 vsync 比：
+  // 超过 1.6×vsync 就记一条（带缩放与换档上下文），限流 5 条/秒防刷屏。
   useEffect(() => {
     if (!visible || typeof requestAnimationFrame !== 'function') return;
     let frames = 0;
     let last = performance.now();
     let raf = 0;
+    let prevFrame = 0;
+    let jankBudget = 5;
+    let budgetWindowStart = performance.now();
     const samples: number[] = [];
+    /** 近 90 帧的间隔，用于估本机 vsync（取最低 1/3 的中位数，异常慢帧不抬高基准）。 */
+    const deltas: number[] = [];
+    const estimateVsync = (): number => {
+      if (deltas.length < 8) return 16.7;
+      const sorted = deltas.slice().sort((a, b) => a - b);
+      const idx = Math.min(sorted.length - 1, Math.floor(sorted.length / 3));
+      return sorted[idx] > 0 ? sorted[idx] : 16.7;
+    };
     const tick = (now: number) => {
       frames += 1;
+      const delta = prevFrame ? now - prevFrame : 0;
+      prevFrame = now;
+      if (delta > 0) {
+        deltas.push(delta);
+        if (deltas.length > 90) deltas.shift();
+        const vsync = estimateVsync();
+        if (delta > vsync * JANK_VSYNC_RATIO && delta > 8) {
+          if (now - budgetWindowStart >= 1000) {
+            jankBudget = 5;
+            budgetWindowStart = now;
+          }
+          if (jankBudget > 0) {
+            jankBudget -= 1;
+            const ts = performance.timeOrigin + now;
+            recordJankFrame({
+              ts,
+              frameMs: delta,
+              vsyncMs: vsync,
+              // 折合丢帧：11ms/vsync 6.9 → 1 帧；13.8 → 1；20 → 2
+              dropped: Math.max(1, Math.round(delta / vsync) - 1),
+              zoom: estimateViewportZoom(),
+              tierSwitches: countTierSwitchesInWindow(Date.now()),
+            });
+          }
+        }
+      }
       const elapsed = now - last;
       if (elapsed >= 1000) {
         const value = Math.round((frames * 1000) / elapsed);
@@ -204,6 +298,32 @@ const PerfHudWidget: React.FC<WorkspaceWidgetProps> = ({ kernel }) => {
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
+  }, [visible]);
+
+  // 换档时间轴：只盯 `<image>` 的 href 改写（画布换纹理档位就是这个动作）。
+  // attributeFilter 让浏览器侧先过滤，回调里再按 tagName 判一次，开销可忽略。
+  useEffect(() => {
+    if (!visible || typeof MutationObserver !== 'function') return;
+    const observer = new MutationObserver(records => {
+      for (const record of records) {
+        const target = record.target;
+        if (!(target instanceof Element) || target.tagName.toLowerCase() !== 'image') continue;
+        if (record.oldValue === target.getAttribute('href')) continue;
+        tierSwitchStamps.push(Date.now());
+        if (tierSwitchStamps.length > TIER_SWITCH_RING) tierSwitchStamps.splice(0, tierSwitchStamps.length - TIER_SWITCH_RING);
+      }
+    });
+    try {
+      observer.observe(document.documentElement, {
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['href'],
+        attributeOldValue: true,
+      });
+    } catch {
+      return;
+    }
+    return () => observer.disconnect();
   }, [visible]);
 
   // JS 堆：1Hz（performance.memory 本身就是量化/限频的，再快无意义）。
@@ -642,8 +762,21 @@ const PerfHudWidget: React.FC<WorkspaceWidgetProps> = ({ kernel }) => {
   );
 
   // —— 概览 Tab ——
+  const jank = getJankSummary();
+  const recentSwitches = countTierSwitchesInWindow(Date.now(), 5000);
   const overviewRows: Array<{ label: string; value: string; tone?: 'ok' | 'warn' | 'bad' }> = [
     { label: 'FPS 当前 / 5s最低', value: `${fps || '—'} / ${minFps || '—'}`, tone },
+    // 这一行才是"有没有卡顿"的真正答案：LoAF 看不到 10~40ms 的顿挫。
+    {
+      label: '掉帧（>vsync×1.6）',
+      value: jank.count > 0 ? `${jank.count} 次 / 最差 ${fmtMs(jank.worstMs)}ms（丢 ${jank.totalDropped} 帧）` : '0 次',
+      tone: jank.count === 0 ? 'ok' : jank.worstMs > 60 ? 'bad' : 'warn',
+    },
+    {
+      label: '纹理换档（近 5s）',
+      value: `${recentSwitches} 次`,
+      tone: recentSwitches > 0 ? 'warn' : undefined,
+    },
     heap
       ? { label: 'JS 堆', value: `${heap.usedMB.toFixed(1)} / ${heap.limitMB.toFixed(0)} MB`, tone: heap.usedMB > heap.limitMB * 0.85 ? 'warn' : undefined }
       : { label: 'JS 堆', value: '—' },
@@ -770,6 +903,7 @@ const PerfHudWidget: React.FC<WorkspaceWidgetProps> = ({ kernel }) => {
 
   // —— 日志 Tab ——
   const frames = getLongFrames().slice().reverse();
+  const jankFrames = getJankFrames().slice().reverse();
   const copyLog = async () => {
     const text = formatPerfLog({
       fps: fps || undefined,
@@ -797,8 +931,38 @@ const PerfHudWidget: React.FC<WorkspaceWidgetProps> = ({ kernel }) => {
           onClick={copyLog}
           style={{ background: 'rgba(168,85,247,0.25)', border: 'none', borderRadius: 6, color: '#e5e5e5', cursor: 'pointer', font: 'inherit', padding: '3px 10px' }}
         >{copied ? '已复制 ✓' : '复制性能日志（Markdown）'}</button>
-        <span style={{ color: '#737373' }}>共 {frames.length} 条长帧</span>
+        <span style={{ color: '#737373' }}>掉帧 {jankFrames.length} 条 · 长帧 {frames.length} 条</span>
       </div>
+
+      {/* 掉帧流水放在最上面：这是"体感卡顿"的直接证据，长帧（>50ms）是另一回事。 */}
+      <div style={{ color: '#a3a3a3', marginTop: 2 }}>
+        掉帧（单帧 &gt; vsync×1.6，即真的丢了帧）
+      </div>
+      {jankFrames.length === 0 && (
+        <div style={{ color: '#737373' }}>
+          采集期间没有超过 vsync×1.6 的单帧 —— 这一项为 0 就说明画布真的没有可感知顿挫
+        </div>
+      )}
+      {jankFrames.slice(0, 10).map((j, index) => (
+        <div key={`jank-${j.ts}-${index}`} style={{ borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 3 }}>
+          <span style={{ color: TONE_COLOR[j.frameMs > 60 ? 'bad' : 'warn'] }}>
+            [{fmtClock(j.ts)}] {fmtMs(j.frameMs)}ms
+          </span>
+          <span style={{ color: '#737373' }}>
+            {' '}· vsync {fmtMs(j.vsyncMs)} · 丢 {j.dropped} 帧
+            {j.zoom !== undefined ? ` · 缩放 ${j.zoom.toFixed(2)}` : ''}
+            {j.tierSwitches !== undefined ? (j.tierSwitches > 0 ? ` · 窗内换档 ${j.tierSwitches} 次` : ' · 窗内无换档') : ''}
+          </span>
+        </div>
+      ))}
+
+      <div style={{ color: '#a3a3a3', marginTop: 6 }}>长帧（&gt;50ms，含脚本归因）</div>
+      {frames.length === 0 && jankFrames.length > 0 && (
+        <div style={{ color: '#fbbf24', opacity: 0.9 }}>
+          画布内没有 &gt;50ms 长帧，却有掉帧：阻塞不在画布自己的脚本里。
+          优先看下面长帧的「来源」（宿主库页面同根主线程），没有来源则多半在合成/GPU 侧。
+        </div>
+      )}
       {frames.length === 0 && <div style={{ color: '#737373' }}>采集期间未捕获到超过 50ms 的长帧</div>}
       {frames.slice(0, 10).map((f, index) => (
         <div key={`${f.ts}-${index}`} style={{ borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 3 }}>
@@ -815,6 +979,9 @@ const PerfHudWidget: React.FC<WorkspaceWidgetProps> = ({ kernel }) => {
           </div>
           {f.recentControl && (
             <div style={{ color: '#fbbf24', opacity: 0.85 }}>↳ 疑似相关控件：{f.recentControl}（前后 500ms 内有交互，仅供线索）</div>
+          )}
+          {f.note && (
+            <div style={{ color: '#38bdf8', opacity: 0.9 }}>↳ 来源：{f.note}</div>
           )}
         </div>
       ))}

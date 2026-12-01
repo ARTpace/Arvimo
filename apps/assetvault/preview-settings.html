@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>设置页 · 预览</title>
+<link rel="stylesheet" href="./src/library/app.css">
+<link rel="stylesheet" href="./src/library/settings-controls.css">
+<style>
+html,body{background:var(--av-bg-color,#0b1118);min-height:100%}
+.wrap{max-width:560px;margin:32px auto;padding:0 16px;display:flex;flex-direction:column;gap:14px}
+.demo{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.demo .secondary{padding:7px 12px;border:1px solid var(--av-line);background:var(--av-field);color:var(--av-text);font-size:12px}
+.demo .icon-button{width:26px;height:26px;padding:6px;border:0;background:var(--av-panel-raised);color:var(--av-muted)}
+</style>
+</head>
+<body>
+<div class="wrap settings-pages"><div id="slot"></div>
+  <div class="demo" id="buttons"><button class="secondary" type="button">次要按钮</button><button class="icon-button" type="button" aria-label="图标按钮">×</button></div>
+</div>
+<script type="module">
+  const { createAppearanceCard } = await import('./src/library/appearance.js');
+  const dark = new URLSearchParams(location.search).get('theme') !== 'light';
+  const { card } = createAppearanceCard({ toast(){}, storage: localStorage });
+  document.getElementById('slot').append(card);
+  if (!dark) {
+    document.querySelector('[data-appearance-mode="light"]').click();
+    await new Promise(resolve => setTimeout(resolve, 400));
+  }
+</script>
+</body></html>

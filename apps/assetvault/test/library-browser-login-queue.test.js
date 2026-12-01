@@ -2,6 +2,29 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import {readFileSync} from 'node:fs';
+import path from 'node:path';
+
+test('Edge 提前退出后，等待 Chrome 的调试页面就绪才返回',async()=>{
+ const source=readFileSync(new URL('../server/cdp.mjs',import.meta.url),'utf8');
+ const launch=source.match(/export async function launchBrowser\([\s\S]*?\n\}/)[0].replace('export ','');
+ const attempts=[];
+ let connected=false;
+ const context=vm.createContext({
+  path,Date,Promise,setTimeout,clearTimeout,
+  browserExe:()=>({path:'edge'}),
+  systemBrowser:excluded=>{assert.equal(excluded,'edge');return {found:true,path:'chrome'};},
+  fs:{mkdirSync(){},unlinkSync(){},existsSync:()=>attempts.at(-1)==='chrome',readFileSync:()=>'9222'},
+  spawn:exe=>{attempts.push(exe);return {exitCode:exe==='edge'?0:null,once(){},kill(){}};},
+  fetch:async()=>({json:async()=>[{type:'page',webSocketDebuggerUrl:'ws://127.0.0.1:9222/devtools/page/test'}]}),
+  WebSocket:class{addEventListener(event,cb){if(event==='open'){connected=true;cb();}}},
+  CdpPage:class{async send(){assert.equal(connected,true);}},
+ });
+ vm.runInContext(launch+';this.launch=launchBrowser;',context);
+ const result=await context.launch({mode:'headed',profileDir:'profile'});
+ assert.deepEqual(attempts,['edge','chrome']);
+ assert.equal(result.exe.path,'chrome');
+ assert.equal(result.port,9222);
+});
 
 test('前台操作使后台同步协作让出队列，但不会并发操作同一profile',async()=>{
  const source=readFileSync(new URL('../server/browser-session.mjs',import.meta.url),'utf8');

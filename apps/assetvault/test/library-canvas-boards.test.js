@@ -117,12 +117,18 @@ test('旧存档迁移：同ID画板、图片真实入库、原档保留，重启
  const doc=await f.service.read(),uid=doc.nodes[0].assetId;
  assert.match(uid,/^[a-f0-9]{32}$/);
  assert.equal(doc.boards[0].id,'canvas-one');assert.equal(doc.nodes[0].x,10);
- assert.match(doc.assets[0].locator.previewRef,/^\/api\/local\/file/);
+ assert.match(doc.assets[0].locator.originalRef,/^\/api\/local\/file/);
+ for(const [field,width] of [['previewRef',1024],['mediumRef',512],['thumbnailRef',256]]){
+  const url=new URL(doc.assets[0].locator[field],'http://local');
+  assert.equal(url.pathname,'/api/local/thumb');assert.equal(url.searchParams.get('pw'),String(width));
+ }
  assert.deepEqual(await f.storage.withDb(conn=>[...collectionUids(conn,'canvas-one')]),[uid]);
  const model=await f.storage.withDb(conn=>JSON.parse(conn.all('SELECT payload FROM assets WHERE uid=?',[uid])[0].payload));
  assert.ok((await fs.stat(model.filePath)).size>0);
  assert.deepEqual(JSON.parse(await fs.readFile(path.join(f.dataDir,'artflow-board.json'),'utf8')),original);
- await f.service.read();assert.equal(await f.storage.withDb(conn=>conn.all('SELECT count(*) AS n FROM assets',[])[0].n),1);
+ const reread=await f.service.read();
+ assert.equal(reread.assets[0].locator.previewRef,doc.assets[0].locator.previewRef,'库侧重新协调不能把标准档覆盖回原图');
+ assert.equal(await f.storage.withDb(conn=>conn.all('SELECT count(*) AS n FROM assets',[])[0].n),1);
 });
 test('旧音视频 blob 失效不阻塞迁移与新建画布，保留旧节点但不伪造库内资产',async t=>{
  const original=project();

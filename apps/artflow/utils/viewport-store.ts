@@ -12,7 +12,7 @@
  *
  * 本模块不持有持久化、不碰 Board、不做撤销记录；写入动作由调用方的 onCommit 决定。
  */
-import { useCallback, useSyncExternalStore } from 'react';
+import { useCallback, useDeferredValue, useSyncExternalStore } from 'react';
 import type { Point } from '../types';
 
 export interface CanvasViewport {
@@ -65,10 +65,12 @@ export const RENDER_PUBLISH_MIN_MS = 40;
  * 都是一次 150 张卡的全量 React 提交 = "图片一多滚动缩放就卡"的主因，2026-09-24 trace）。
  * 比例阈值管不住连续缩放，能管住频率的只有时间下限本身。
  *
- * 取 250ms（≈4 次/秒，与放大方向的"时间上限"设计一致）：两次发布之间平滑追随已跑完
- * 接近一整格（99%+），缩小时可见半径最多扩大 25%，由 overscan 富余（26.7%）兜住露白。
+ * 放大保留 250ms 下限；缩小另取 80ms，并结合目标视口查询和更宽的屏外预备区。
+ * 旧的对称 250ms 在连续快速缩小时会一次暴露多圈尚未挂载的卡片。
  */
 export const RENDER_PUBLISH_ZOOM_MIN_MS = 250;
+/** Shrinking exposes new cards; publish early enough for offscreen decode. */
+export const RENDER_PUBLISH_ZOOM_SHRINK_MIN_MS = 80;
 
 /**
  * 滚轮缩放的平滑追随（PureRef 式手感）。
@@ -176,6 +178,7 @@ export const createCanvasViewportStore = ({
   };
 
   let renderTimer: number | null = null;
+  let renderDeadline = Infinity;
   let liveFrame: number | null = null;
   let smoothFrame: number | null = null;
   /** 平滑追随的目标值；空闲时与 live 同值（由 setTransient/syncDocument 对齐）。 */
@@ -195,6 +198,7 @@ export const createCanvasViewportStore = ({
       cancelTimeout(renderTimer);
       renderTimer = null;
     }
+    renderDeadline = Infinity;
     lastRenderPublishAt = now();
     if (
       renderState.zoom === live.zoom
@@ -209,9 +213,15 @@ export const createCanvasViewportStore = ({
   };
 
   const armRenderTimer = (delayMs: number) => {
-    if (renderTimer !== null) return;
+    const deadline = now() + Math.max(1, delayMs);
+    if (renderTimer !== null) {
+      if (deadline >= renderDeadline) return;
+      cancelTimeout(renderTimer);
+    }
+    renderDeadline = deadline;
     renderTimer = scheduleTimeout(() => {
       renderTimer = null;
+      renderDeadline = Infinity;
       publishRender();
     }, Math.max(1, delayMs));
   };
@@ -225,7 +235,7 @@ export const createCanvasViewportStore = ({
     const elapsed = now() - lastRenderPublishAt;
     // 缩放手势（live.zoom 已偏离基准）用专用下限；平移保持 40ms 的低延迟。
     const zooming = live.zoom !== renderState.zoom;
-    const minMs = zooming ? RENDER_PUBLISH_ZOOM_MIN_MS : RENDER_PUBLISH_MIN_MS;
+    const minMs = zooming ? (live.zoom < renderState.zoom ? RENDER_PUBLISH_ZOOM_SHRINK_MIN_MS : RENDER_PUBLISH_ZOOM_MIN_MS) : RENDER_PUBLISH_MIN_MS;
     if (elapsed < minMs) {
       armRenderTimer(minMs - elapsed);
       return;
@@ -408,7 +418,11 @@ export const useCanvasViewportRenderState = (
     [store],
   );
   const getSnapshot = useCallback(() => (store ? store.getRenderState() : fallback), [store, fallback]);
-  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  const snapshot=useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  // External-store notifications force synchronous React work even inside
+  // startTransition. Defer only culling/LOD; the live camera still moves each
+  // frame and overscan covers the short concurrent-render delay.
+  return useDeferredValue(snapshot);
 };
 
 /** 即时通道订阅：导航器小地图这类"每帧都要跟手"的消费者用。 */

@@ -13,7 +13,7 @@ const COLLECT_TIMEOUT = 90_000;
 const STATUS_POLL_INTERVAL = 250;
 const COLLECT_RPC_TIMEOUT = 12_000;
 // pin-grabber 单次上限。关键词一页就能拿满；链接预览按调用方要的张数截断，下载再要全量。
-const KEYWORD_CAP = 80;
+const KEYWORD_CAP = 250;
 const LINK_CAP = 250;
 
 let chain = Promise.resolve();
@@ -133,7 +133,6 @@ export async function resolvePinterest({ url }, { signal, maxItems = Infinity, o
   // 预览缓存张数不够时不能拿来当全量，否则下载会被截成首屏。
   const cached = pinCache.get(key);
   if (maxItems === Infinity && cached && cached.items.length >= cap) return cached;
-  // 首屏窗口要 72 张，和关键词上限 80 差一页。直接要满 80，一次请求就够，索引不会再补抓一轮。
   let count = preview ? Math.max(1, Math.min(cap, maxItems)) : cap;
   if (mode === 'keyword' && preview && cap - count <= 30) count = cap;
   await ensurePinGrabber();
@@ -177,10 +176,20 @@ export async function resolvePinterest({ url }, { signal, maxItems = Infinity, o
  * 它从 STATE.images 里取原图、采「更多类似图案」推荐流并追加进 STATE.images。返回新增的 items。
  * 需要 STATE.images 已有内容（即用户先做过一次搜索），否则 pin-grabber 会拒绝。
  */
-export async function relatedPinterest(pinIds, count = 24) {
+export async function relatedPinterest(pinIds, count = 24, {preview = false} = {}) {
   const ids = (pinIds || []).filter(Boolean);
   if (!ids.length) throw new Error('没有选中任何图片');
   await ensurePinGrabber();
+  if(preview){
+    const response=await fetch(`${PIN_GRABBER_URL}/api/related`,{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({pin_ids:ids,count,preview:true}),
+      signal:AbortSignal.timeout(COLLECT_TIMEOUT),
+    });
+    const result=await response.json();
+    if(!response.ok||!result.ok||!Array.isArray(result.images))throw Error(result.error||'Pinterest 相似图读取失败');
+    return toItems(result.images).filter(item=>!ids.includes(String(item.pid)));
+  }
   return enqueue(async () => {
     const base = (await getStatus())?.images || [];
     const r = await fetch(`${PIN_GRABBER_URL}/api/related`, {

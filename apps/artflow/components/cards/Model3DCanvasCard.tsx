@@ -96,7 +96,7 @@ const StandaloneModel3DCanvasCard: React.FC<Model3DCanvasCardProps> = React.memo
 
         // Renderer
         const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
         renderer.setSize(width, height, false);
         renderer.domElement.style.width = '100%';
         renderer.domElement.style.height = '100%';
@@ -154,6 +154,8 @@ const StandaloneModel3DCanvasCard: React.FC<Model3DCanvasCardProps> = React.memo
             continuous: () => (!!model && controls.autoRotate) || !!mixer,
             active: () => !fullscreenRef.current,
             visibilityTarget: container,
+            // 自动旋转/蒙皮封顶 30fps：画布上多张模型卡同时 60fps 重绘会把 GPU 吃满。
+            frameIntervalMs: 33,
         });
         invalidateRef.current = loop.invalidate;
         controls.addEventListener('change', loop.invalidate);
@@ -552,7 +554,7 @@ const ModalViewer: React.FC<{
         camera.position.set(0, 1.5, 4.5);
 
         const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
         renderer.setSize(width, height, false);
         renderer.domElement.style.width = '100%';
         renderer.domElement.style.height = '100%';
@@ -590,6 +592,8 @@ const ModalViewer: React.FC<{
             render: () => renderer.render(scene, camera),
             continuous: () => (!!modelRef.current && controls.autoRotate) || !!mixer,
             visibilityTarget: container,
+            // 自动旋转/蒙皮封顶 30fps：画布上多张模型卡同时 60fps 重绘会把 GPU 吃满。
+            frameIntervalMs: 33,
         });
         invalidateRef.current = loop.invalidate;
         controls.addEventListener('change', loop.invalidate);
@@ -685,3 +689,4 @@ export const Model3DCanvasCard: React.FC<Model3DCanvasCardProps> = React.memo(pr
         </div>
     </div>;
 });
+

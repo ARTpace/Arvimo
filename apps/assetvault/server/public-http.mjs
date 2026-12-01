@@ -311,7 +311,7 @@ async function openViaImpersonate(u,{signal,timeout,proxy,browserPrint}){
 const CROSS_ORIGIN_HEADERS=new Set(['accept','accept-language','accept-encoding','user-agent','content-type']);
 function followRedirect(u,response,options){
   const next=validateUrl(new URL(response.headers.location,u).href,options);
-  if(u.protocol==='https:'&&next.protocol==='http:')throw new Error('已阻止 HTTPS 降级重定向到 HTTP');
+  if(u.protocol==='https:'&&next.protocol==='http:')throw Object.assign(new Error('已阻止 HTTPS 降级重定向到 HTTP'),{code:'HTTPS_DOWNGRADE_REDIRECT'});
   const keepBody=[307,308].includes(response.statusCode);
   const headers=Object.fromEntries(Object.entries(options.headers||{}).filter(([name])=>{
     const key=name.toLowerCase();

@@ -39,6 +39,16 @@ test('同次同步续页复用游标，不从第一页重复抓取',async()=>{
  assert.deepEqual(cursors,['','30','60','90']);assert.equal(result.items.length,95);assert.equal(result.truncated,false);
 });
 
+test('恢复整理找到本批全部目标后首屏结束，不冒充完整专辑',async()=>{
+ let reads=0;const read=boardReader(async()=>{reads++;return {notes:[{noteId:'one'},{noteId:'two'}],has_more:true,cursor:'next'};});
+ const result=await read(6000,{includeAlbums:false,stopWhenIds:['one','two']});assert.equal(reads,1);assert.equal(result.items.length,2);assert.equal(result.truncated,true);
+});
+
+test('恢复整理缺少目标时继续分页，不能以首屏已命中部分当全部成功',async()=>{
+ let reads=0;const read=boardReader(async()=>++reads===1?{notes:[{noteId:'one'}],has_more:true,cursor:'next'}:{notes:[{noteId:'two'}],has_more:false});
+ const result=await read(6000,{includeAlbums:false,stopWhenIds:['one','two']});assert.equal(reads,2);assert.equal(result.items.length,2);assert.equal(result.truncated,false);
+});
+
 test('专辑页携带实际账号，跨页账号变化立即拒绝，不混合数据',async()=>{
  let calls=0;
  const read=boardReader(async(_,{params},options)=>{assert.equal(options.verifyAccount,true);return {accountId:++calls===1?'a':'b',data:{notes:[{noteId:'one'}],has_more:true,cursor:'next'}};});
@@ -52,4 +62,38 @@ test('搜索透传请求窗口，SSR不足时继续浏览器读取并保留分�
  vm.runInContext(code+';this.read=xhsSearch;',context);
  const result=await context.read('test',{limit:260});
  assert.equal(requested,260);assert.equal(result.items.length,260);assert.equal(result.truncated,true);
+});
+
+test('搜索遇到 HTTPS 降级时用浏览器重试原 HTTPS 地址',async()=>{
+ const code=source.match(/async function xhsSearch\([\s\S]*?\n\}/)[0];
+ const context=vm.createContext({
+  XHS_ORIGIN:'https://www.xiaohongshu.com',
+  xhsPage:async()=>{throw Object.assign(Error('downgrade'),{code:'HTTPS_DOWNGRADE_REDIRECT'});},
+  xhsBrowserCapture:async({url,httpsOnly})=>{
+   assert.equal(new URL(url).protocol,'https:');
+   assert.equal(httpsOnly,true);
+   return {notes:[{noteId:'result'}],hasMore:false};
+  },
+  xhsListResult:items=>({items}),
+ });
+ vm.runInContext(code+';this.read=xhsSearch;',context);
+ const result=await context.read('ThreeJS',{limit:1});
+ assert.equal(result.items[0].noteId,'result');
+});
+
+test('搜索页首次未返回卡片时重新加载一次',async()=>{
+ const code=source.match(/async function xhsSearch\([\s\S]*?\n\}/)[0];
+ const attempts=[];
+ const context=vm.createContext({
+  XHS_ORIGIN:'https://www.xiaohongshu.com',xhsPage:async()=>({}),isXhsGuest:()=>false,
+  xhsBrowserCapture:async({refresh})=>{
+   attempts.push(refresh);
+   return {notes:refresh?[{noteId:'result'}]:[],hasMore:false};
+  },
+  xhsListResult:items=>({items}),
+ });
+ vm.runInContext(code+';this.read=xhsSearch;',context);
+ const result=await context.read('Three',{limit:96});
+ assert.deepEqual(attempts,[false,true]);
+ assert.equal(result.items[0].noteId,'result');
 });

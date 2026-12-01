@@ -8,27 +8,49 @@ export function createModel3DRenderLoop(options: {
     continuous: () => boolean;
     active?: () => boolean;
     visibilityTarget?: Element;
+    /**
+     * 连续动画（自动旋转 / 蒙皮）的最小帧间隔。
+     * 画布上同时挂着几张模型卡时，每张都在 60fps 重绘等于给 GPU 叠 N 份负载；
+     * 30fps（33ms）对慢速自转肉眼看不出差别，开销直接减半。
+     */
+    frameIntervalMs?: number;
 }) {
+    const interval = Math.max(0, options.frameIntervalMs ?? 0);
     let frame: number | null = null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let lastRender = 0;
     let disposed = false;
     let previous: number | null = null;
     // Wait for the first intersection result: offscreen viewers must not start
     // their default auto-rotation loop merely because their model finished loading.
     let intersecting = !options.visibilityTarget || typeof IntersectionObserver === 'undefined';
     const visible = () => !document.hidden && intersecting && (options.active?.() ?? true);
+    const schedule = () => {
+        if (disposed || frame !== null || timer !== null) return;
+        if (interval > 0) {
+            const wait = lastRender + interval - performance.now();
+            if (wait > 1) {
+                timer = setTimeout(() => { timer = null; frame = requestAnimationFrame(tick); }, wait);
+                return;
+            }
+        }
+        frame = requestAnimationFrame(tick);
+    };
     const invalidate = () => {
         if (disposed) return;
         if (!visible()) {
             previous = null;
             if (frame !== null) cancelAnimationFrame(frame);
-            frame = null;
-        } else if (frame === null) frame = requestAnimationFrame(tick);
+            if (timer !== null) clearTimeout(timer);
+            frame = null; timer = null;
+        } else schedule();
     };
     const tick = (time: number) => {
         frame = null;
         if (disposed || !visible()) { previous = null; return; }
         const delta = previous === null ? 0 : (time - previous) / 1000;
         previous = time;
+        lastRender = time;
         const changed = options.update(delta);
         options.render();
         if (changed || options.continuous()) invalidate();
@@ -55,7 +77,8 @@ export function createModel3DRenderLoop(options: {
         dispose() {
             disposed = true;
             if (frame !== null) cancelAnimationFrame(frame);
-            frame = null;
+            if (timer !== null) clearTimeout(timer);
+            frame = null; timer = null;
             document.removeEventListener('visibilitychange', onVisibility);
             intersectionObserver?.disconnect();
         },

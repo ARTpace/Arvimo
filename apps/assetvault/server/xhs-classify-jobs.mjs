@@ -43,7 +43,8 @@ export function createXhsClassifyJobs({apply,load,save,verify,resumeTraffic=()=>
    while(job.status==='running'){
     const done=new Set(job.done),pending=job.queue.filter(item=>!done.has(item.noteId));
     if(!pending.length){job.status='completed';break;}
-    const batch=pending.slice(0,5);
+    const target=item=>item.albumId?'id:'+item.albumId:'name:'+String(item.albumName||'').trim();
+    const batch=pending.filter(item=>target(item)===target(pending[0])).slice(0,5);
     job.inflight=batch;save(job);
     emit({stage:'add',done:job.done.length,total:job.queue.length,jobId:job.id,text:`正在整理 ${job.done.length}/${job.queue.length} 条（每批最多5条）`});
     try{

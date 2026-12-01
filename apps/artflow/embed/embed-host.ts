@@ -12,7 +12,7 @@
  *   { type: 'assetvault:import', files: File[], dropPoint?: {x,y} }
  *   { type: 'assetvault:import-refs', refs: AssetReference[], dropPoint?: {x,y} } → 回 assetvault:import-result
  *   { type: 'assetvault:snapshot' }            → 回 assetvault:snapshot-result
- *   { type: 'assetvault:command', command: 'fit' | 'arrange' | 'snapshot' | 'export-document' }
+ *   { type: 'assetvault:command', command: 'fit' | 'arrange' | 'snapshot' | 'export-document' | 'toggle-hud' }
  *   { type: 'assetvault:command', command: 'restore-document', document }
  * 画布 → 宿主：
  *   { type: 'assetvault:ready' }
@@ -20,6 +20,9 @@
  *   { type: 'assetvault:snapshot-result', elements }
  *   { type: 'assetvault:document-result', document }
  *   { type: 'assetvault:restore-result', ok }
+ * 宿主 → 画布（诊断）：
+ *   { type: 'assetvault:host-long-frame', durationMs, blockingMs, ts } —— 宿主页面自己的长帧
+ *   （iframe 与父页面同根主线程，画布内 LoAF 看不到父页面的阻塞）
  *
  * 之所以走 File[] 而不是传 URL：宿主侧可能拿的是本地文件、远程图、缩略图代理，
  * 统一成 File 后只由本体决定怎么解码，宿主不需要知道 artflow 的元素模型。
@@ -43,8 +46,17 @@ export interface EmbedSnapshotElement {
 export interface AssetReference {
     /** 资产库稳定身份（uid），用于跨应用溯源，可选。 */
     uid?: string;
-    /** 图片真实地址（AssetVault 本地资产端点或远程 CDN）。画布 img.src 直接用它。 */
+    /** 标准档地址（≤1024）。画布用它当 href，也是没给档位时的唯一来源。 */
     src: string;
+    /** 缩略档（≤256）：远景、拖动中占屏很小的时候用，纹理只有标准档的 1/16。 */
+    thumbnailSrc?: string;
+    /** 中档（≤512）：一屏几百张时的主力档。 */
+    mediumSrc?: string;
+    /** 原图档：只在缩放到 1:1 以上、且准入预算允许时换，平时不加载。 */
+    originalSrc?: string;
+    /** 原图的真实像素宽高。原图准入按它算解码预算，缺失就不启用原图档。 */
+    pixelWidth?: number;
+    pixelHeight?: number;
     name?: string;
     /** 资源种类，目前只支持 image。 */
     kind?: 'image';
@@ -63,6 +75,17 @@ export interface EmbedHostCallbacks {
     fit?: () => void;
     /** 把画布上的图片/视频/形状按本体自带的瀑布流排列重排。 */
     arrange?: () => void;
+    /** 开关性能监测 HUD。嵌入模式没有命令面板，宿主用快捷键转发到这里。 */
+    toggleHud?: () => void;
+    /**
+     * 宿主页面自己观测到的长帧。
+     *
+     * 为什么必须由宿主上报：iframe 与父页面**同源 → 同一个渲染进程、同一根主线程**。
+     * 父页面被一段长任务占住时，画布的 rAF 一样停摆，但 LoAF 只会记在"发生阻塞的那个文档"上 ——
+     * 画布自己的 HUD 拿到的永远是 0 条。于是用户看到"掉帧几十上百、日志里长帧 0 条"。
+     * 宿主把这条上报过来，HUD 才能把"卡在画布里 / 卡在库页面里"分开。
+     */
+    onHostStall?: (frame: { durationMs: number; blockingMs?: number; ts: number }) => void;
     /** 导出整份工程文档（图片默认 data URL 内嵌；引用图除外，只存 URL）。宿主用它存档，刷新后原样恢复。 */
     exportDocument?: () => unknown;
     /** 用工程文档恢复画板。返回是否恢复成功。 */
@@ -161,11 +184,26 @@ export const installEmbedHost = (next: EmbedHostCallbacks): void => {
             return;
         }
 
+        // 宿主页面自己测到的长帧（同一主线程，见 EmbedHostCallbacks.onHostStall 的注释）。
+        if (data.type === `${EMBED_TARGET}:host-long-frame`) {
+            const frame = data as unknown as { durationMs?: number; blockingMs?: number; ts?: number };
+            const durationMs = Number(frame.durationMs) || 0;
+            if (durationMs > 0) {
+                api.onHostStall?.({
+                    durationMs,
+                    blockingMs: Number(frame.blockingMs) || durationMs,
+                    ts: Number(frame.ts) || Date.now(),
+                });
+            }
+            return;
+        }
+
         // 命令：宿主只发意图，具体怎么做全部走本体现成的能力（适应 / 排列 / 存档）。
         if (data.type === `${EMBED_TARGET}:command`) {
             const command = (data as { command?: string }).command;
             if (command === 'fit') api.fit?.();
             else if (command === 'arrange') api.arrange?.();
+            else if (command === 'toggle-hud') api.toggleHud?.();
             else if (command === 'snapshot') post({ type: 'assetvault:snapshot-result', elements: api.snapshot() });
             else if (command === 'export-document') post({ type: 'assetvault:document-result', document: api.exportDocument?.() ?? null });
             else if (command === 'select-board') api.selectBoard?.((data as { boardId?: string }).boardId || '');

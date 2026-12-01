@@ -7,6 +7,7 @@
   "license": "GPL-3.0-only",
   "scripts": {
     "selfcheck": "node scripts/self-check.mjs",
+    "audit:motion": "node scripts/audit-motion.mjs",
     "clean:build": "node sketchfab-exporter-tauri/scripts/clean-build-cache.mjs",
     "migrate:data": "node scripts/migrate-project-data.mjs",
     "patches": "node scripts/apply-patches.mjs",

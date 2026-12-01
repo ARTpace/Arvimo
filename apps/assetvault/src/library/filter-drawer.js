@@ -75,6 +75,15 @@ export function setupFilterDrawer() {
   document.addEventListener('pointerdown', (e) => {
     if (!open) return;
     if (drawer.contains(e.target) || trigger.contains(e.target)) return;
+    const chrome = document.getElementById('arvimo-window-chrome');
+    if (chrome) {
+      if (e.composedPath().includes(chrome)) return;
+      // Native window dragging also starts on blank sidebar and search header space.
+      const target = e.target;
+      const header = target.closest('.search-sticky');
+      if (!target.closest('button,a,input,select,textarea,label,[role],[contenteditable],[draggable="true"],#side-filters,#search-panel,#history-pop,[data-picker-menu]') &&
+          (sidebar.contains(target) || (header && e.clientY <= Math.min(header.getBoundingClientRect().bottom, 140)))) return;
+    }
     closeDrawer();
   }, true);
 

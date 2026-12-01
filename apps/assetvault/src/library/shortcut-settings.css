@@ -18,7 +18,7 @@
 .shortcut-message:not([hidden]){display:block;margin:0 0 10px}
 .shortcut-empty{padding:24px;color:#82909d;text-align:center}
 .shortcut-row>span:first-child{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;line-height:1.5}
-.shortcut-settings button.shortcut-key{display:block;justify-self:start;width:auto;max-width:100%;min-height:28px;padding:3px 10px;text-align:left;font-family:ui-monospace,Consolas,monospace;font-size:12px;line-height:20px;color:#d2d8df;background:#ffffff0c;border:1px solid transparent;border-radius:8px;cursor:pointer;transition:color .15s,background .15s}
+.shortcut-settings button.shortcut-key{display:block;justify-self:start;width:auto;max-width:100%;min-height:28px;padding:3px 10px;text-align:left;font-family:ui-monospace,Consolas,monospace;font-size:12px;line-height:20px;color:#d2d8df;background:#ffffff0c;border:1px solid transparent;border-radius:8px;cursor:pointer;transition:var(--t-hover)}
 .shortcut-key:hover,.shortcut-key[aria-pressed=true]{color:var(--accent,#c9f581);border-color:#b7d38c66;background:#b7d38c08}
 .shortcut-key:focus-visible,.shortcut-reset:focus-visible{outline:1px solid var(--accent,#c9f581);outline-offset:2px}
 .shortcut-reset{justify-self:center;width:30px;height:30px;padding:3px;font-size:17px;line-height:24px}

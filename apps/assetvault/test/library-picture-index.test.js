@@ -10,6 +10,22 @@ import {pictureWindow, forgetPictureIndex, pictureIndexStats} from '../server/pi
 const BOARD = 'https://huaban.com/boards/1001';
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
+test('话题推荐只读首批且随后仍能正常搜索更多',async()=>{
+ const calls=[];
+ const collect=async(_platform,_input,{maxItems})=>{
+  calls.push(maxItems);
+  return {items:Array.from({length:Math.min(24,maxItems)},(_,i)=>({url:'https://example.com/'+i})),truncated:maxItems<24};
+ };
+ const topic='投资';
+ forgetPictureIndex('xiaohongshu',topic);
+ const first=await pictureWindow('xiaohongshu',topic,12,{collect,firstBatchOnly:true});
+ assert.equal(first.items.length,12);
+ assert.deepEqual(calls,[12]);
+ const next=await pictureWindow('xiaohongshu',topic,24,{collect});
+ assert.equal(next.items.length,24);
+ assert.deepEqual(calls,[12,24]);
+});
+
 test('全部收藏按需跨过200条，不后台全量抓取或提前标记到底',async()=>{
  const url='https://www.xiaohongshu.com/user/collect?tab=note';
  forgetPictureIndex('xiaohongshu',url);

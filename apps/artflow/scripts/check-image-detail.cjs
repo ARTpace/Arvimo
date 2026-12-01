@@ -1,0 +1,20 @@
+require('./register-typescript.cjs');
+const assert=require('node:assert/strict');
+const {detailBase,fitDetailRect,planDetailTiles,overviewSource}=require('../utils/image-detail.ts');
+assert.equal(overviewSource('/api/local/thumb?root=R&rel=huge.png&pw=256',30),'/api/local/thumb?root=R&rel=huge.png&pw=128');
+assert.equal(overviewSource('/api/local/thumb?root=R&rel=huge.png&pw=256',129),'/api/local/thumb?root=R&rel=huge.png&pw=256');
+assert.equal(overviewSource('https://remote.test/a.png',30),'https://remote.test/a.png');
+assert.equal(overviewSource('/api/local/file?root=R&rel=huge.png',30),'/api/local/file?root=R&rel=huge.png');
+assert.equal(detailBase('data:image/png;base64,aaaa'),null);
+assert.equal(detailBase('https://remote.test/a.jpg'),null);
+assert.match(detailBase('/api/local/file?root=R&rel=huge.png'),/^\/api\/local\/detail-INFO/);
+const info={width:16000,height:12000,tileSize:512,maxLevel:14,version:'v'};
+assert.deepEqual(fitDetailRect({x:10,y:20,width:400,height:400},info),{x:10,y:70,width:400,height:300},'高清必须与原预览的留白和纵横比一致');
+assert.deepEqual(planDetailTiles(info,800,{left:0,top:0,right:1,bottom:1}),[]);
+const visible={left:.45,top:.45,right:.55,bottom:.55};
+const tiles=planDetailTiles(info,4096,visible);
+assert.ok(tiles.length>0&&tiles.length<20,'局部视口不请求整图');
+for(const tile of tiles){assert.ok(tile.left+tile.width>visible.left&&tile.left<visible.right);assert.ok(tile.level>10);}
+assert.ok(planDetailTiles(info,16000,{left:0,top:0,right:1,bottom:1}).length<=48,'每个可见图保留有界纹理');
+assert.deepEqual(planDetailTiles(info,4096,{left:2,top:2,right:3,bottom:3}),[]);
+console.log('image detail geometry checks: ok');

@@ -2,7 +2,7 @@
 require('./register-typescript.cjs');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const { captureViewportCullEntries, cullViewportEntries } = require('../utils/viewport-culling.ts');
+const { captureViewportCullEntries, cullViewportEntries, CULL_SHOW_SCREEN, CULL_HIDE_SCREEN, viewportQueryRect } = require('../utils/viewport-culling.ts');
 let reads = 0, writes = 0, queries = 0;
 const makeNode = (x, y, w = 20, h = 20, dx = 0, dy = 0) => {
   const raw = { cullX: String(x), cullY: String(y), cullW: String(w), cullH: String(h) };
@@ -32,7 +32,7 @@ const legacyStep = (zoom, panX, panY, width, height) => {
     const x = Number(node.raw.cullX) + node.dx, y = Number(node.raw.cullY) + node.dy;
     const w = Number(node.raw.cullW), h = Number(node.raw.cullH);
     if (![x, y, w, h].every(Number.isFinite)) return;
-    const pad = (hidden[n] ? 96 : 240) / zoom;
+    const pad = (hidden[n] ? CULL_SHOW_SCREEN : CULL_HIDE_SCREEN) / zoom;
     hidden[n] = x + w < -panX / zoom - pad || y + h < -panY / zoom - pad
       || x > (width - panX) / zoom + pad || y > (height - panY) / zoom + pad;
   });
@@ -62,6 +62,16 @@ cullViewportEntries(entries, 0, 0, 0, 1000, 700);
 cullViewportEntries(entries, 1, 0, 0, 0, 700);
 assert.equal(writes, invalidWrites, 'invalid viewport must not change culling');
 const main = fs.readFileSync(require('node:path').join(__dirname, '../components/MainCanvas.tsx'), 'utf8');
+const incoming=makeNode(1200,50);incoming.raw.cullState='out';incoming.styles.display='none';
+const ahead=captureViewportCullEntries({querySelectorAll:()=>[incoming]});
+cullViewportEntries(ahead,1,0,0,1000,700);
+assert.equal(incoming.styles.display,'','a card 200px outside the viewport must be prepared before entry');
+cullViewportEntries(ahead,1,-100,0,1000,700);
+assert.equal(incoming.styles.display,'','small camera reversals must not toggle the card');
+assert.deepEqual(viewportQueryRect({zoom:2,panOffset:{x:-100,y:0}},{zoom:.5,panOffset:{x:0,y:0}},1000,700),
+ {x:-0,y:-0,width:2000,height:1400},'query must cover the zoom-out destination before it reaches the screen');
+assert.deepEqual(viewportQueryRect({zoom:1,panOffset:{x:0,y:0}},{zoom:2,panOffset:{x:0,y:0}},1000,700),
+ {x:-0,y:-0,width:1000,height:700},'zoom-in prediction must not remove still-visible cards');
 assert.match(main, /cullEntriesRef\.current = captureViewportCullEntries\(viewportGroupRef\.current\)/);
 assert.match(main, /cullViewportEntries\(\s*cullEntriesRef\.current/);
 assert.match(main, /'video', 'audio', 'code', 'markdown', 'model3d', 'file', 'bookmark', 'plugin-node'/, 'preserve preexisting HTML-card translate path');

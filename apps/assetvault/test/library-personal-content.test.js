@@ -9,6 +9,45 @@ import {createPersonalContentSync} from '../server/personal-content-sync.mjs';
 const note=i=>({pid:String(i),title:`笔记 ${i}`,author:'作者',tags:['图标'],url:'https://example.com/'+i});
 const store=()=>createPersonalContentDb({Database,file:':memory:'});
 
+test('单条确认取消收藏后首批即移除，未确认的收藏继续保留',async()=>{
+ const d=store(),a=d.bind('u','a');
+ const old=Array.from({length:12},(_,i)=>note(i));
+ d.savePage(a.id,'collect',{items:old,checkpoint:{complete:true}});
+ const s=createPersonalContentSync({store:d,identify:async()=>'a',
+  read:async()=>({items:old.slice(1,11),platformTotal:11}),
+  verifyRemoval:async(item,account)=>account==='a'&&item.pid==='0',
+ });
+ try{
+  await s.start('u',{scope:'collect',mode:'incremental'});await s.wait('u');
+  assert.equal(s.status('u').job.timings.pages,1);
+  assert.equal(s.status('u').saved,11);
+  assert.ok(d.list(a,'collect').items.some(item=>item.pid==='11'));
+  assert.ok(!d.list(a,'collect').items.some(item=>item.pid==='0'));
+ }finally{d.close();}
+});
+
+test('手动刷新让后台校对交出读取权，并从列表开头保存新增',async()=>{
+ const d=store(),a=d.bind('u','a'),calls=[];
+ const old=Array.from({length:10},(_,i)=>note(i));
+ d.savePage(a.id,'collect',{items:old,checkpoint:{complete:false}});
+ let release;
+ const firstPage=new Promise(resolve=>{release=resolve;});
+ const s=createPersonalContentSync({store:d,identify:async()=>'a',read:async({mode,scope,offset})=>{
+  calls.push([mode,scope,offset]);
+  if(mode==='full')return firstPage;
+  return {items:[note(20),...old.slice(0,9)],platformTotal:11};
+ }});
+ try{
+  await s.start('u',{scope:'collect',mode:'full',background:true});
+  const refresh=s.start('u',{scope:'collect',mode:'incremental'});
+  release({items:old});
+  await refresh;await s.wait('u');
+  assert.deepEqual(calls,[['full','collect',0],['incremental','collect',0]]);
+  assert.equal(s.status('u').job.status,'completed');
+  assert.equal(d.list(a,'collect').items[0].pid,'20');
+ }finally{await s.close();d.close();}
+});
+
 test('两个新增遇到连续五个已知收藏后单批结束，不扫描专辑，不移除旧收藏',async()=>{
  let time=200000000;const d=createPersonalContentDb({Database,file:':memory:',now:()=>time}),a=d.bind('u','a');
  d.savePage(a.id,'collect',{items:Array.from({length:20},(_,i)=>note(i)),checkpoint:{complete:true,lastReconciledAt:1}});
@@ -16,11 +55,11 @@ test('两个新增遇到连续五个已知收藏后单批结束，不扫描专�
  try{await s.start('u',{scope:'collect'});await s.wait('u');assert.equal(calls,1);assert.equal(s.status('u').job.status,'completed');assert.equal(d.list(a,'collect').total,22);assert.equal(d.state(a.id,'collect').lastReconciledAt,1);assert.ok(d.job(a.id,'settings').reconcileAfter>time);}finally{d.close();}
 });
 
-test('后台完整校对两批让出并保留进度，手动暂停撤销自动继续',async()=>{
+test('后台完整校对六页让出并保留进度，手动暂停撤销自动继续',async()=>{
  const d=store();let calls=0;const s=createPersonalContentSync({store:d,identify:async()=>'a',read:async({offset,limit})=>{calls++;return {items:Array.from({length:limit},(_,i)=>note(offset+i)),complete:false};}});
- try{await s.start('u',{scope:'collect',mode:'full',background:true});await s.wait('u');let j=s.status('u').job;assert.equal(calls,2);assert.equal(j.status,'paused');assert.equal(j.backgroundWaiting,true);assert.equal(j.offset,70);assert.ok(j.continueAt>0);
+ try{await s.start('u',{scope:'collect',mode:'full',background:true});await s.wait('u');let j=s.status('u').job;assert.equal(calls,6);assert.equal(j.status,'paused');assert.equal(j.backgroundWaiting,true);assert.equal(j.offset,310);assert.ok(j.continueAt>0);
   s.pause('u');assert.equal(s.status('u').job.backgroundWaiting,false);
-  await s.start('u',{scope:'collect',mode:'full',resume:true,background:true});await s.wait('u');j=s.status('u').job;assert.equal(calls,4);assert.equal(j.offset,190);
+  await s.start('u',{scope:'collect',mode:'full',resume:true,background:true});await s.wait('u');j=s.status('u').job;assert.equal(calls,12);assert.equal(j.offset,670);
  }finally{await s.close();d.close();}
 });
 
@@ -28,7 +67,7 @@ test('平台数量减少自动转为收藏核验，读完前不删除，完成�
  const d=store(),a=d.bind('u','a');d.savePage(a.id,'collect',{items:Array.from({length:12},(_,i)=>note(i)),generation:1,checkpoint:{complete:true}});
  d.putAlbums(a.id,[{id:'b',title:'专辑'}]);d.savePage(a.id,'album:b',{items:[note(11)],generation:1});
  d.saveJob(a.id,'settings',{paused:true,error:'小红书网页尚未确认登录状态，请检查登录窗口；不会自动清除本地收藏'});
- let calls=0;const s=createPersonalContentSync({store:d,identify:async()=>'a',read:async({scope,offset})=>{calls++;assert.equal(scope,'collect');if(!offset)return {items:Array.from({length:10},(_,i)=>note(i)),platformTotal:11,complete:false};assert.equal(d.list(a,'collect').total,12);return {items:[note(10)],platformTotal:11,complete:true};}});
+ let calls=0;const s=createPersonalContentSync({store:d,identify:async()=>'a',read:async({scope,offset,limit})=>{calls++;assert.equal(scope,'collect');if(!offset){assert.equal(limit,10);return {items:Array.from({length:10},(_,i)=>note(i)),platformTotal:11,complete:false};}assert.equal(limit,180);assert.equal(d.list(a,'collect').total,12);return {items:[note(10)],platformTotal:11,complete:true};}});
  try{await s.start('u',{scope:'collect'});await s.wait('u');assert.equal(calls,2);assert.equal(s.status('u').job.mode,'full');assert.equal(d.list(a,'collect').total,11);assert.equal(d.list(a,'album:b').total,0);assert.equal(d.list(a,'albums').albums[0].localCount,0);assert.equal(d.job(a.id,'settings').paused,false);assert.equal(d.db.prepare('SELECT count(*) AS n FROM personal_notes').get().n,12);}finally{d.close();}
 });
 
@@ -173,4 +212,41 @@ test('新增增量按多个重叠锚点结束，旧顺序和原有完整度保�
  const d=store(),a=d.bind('u','a');d.savePage(a.id,'collect',{items:Array.from({length:100},(_,i)=>note(i)),checkpoint:{status:'complete',complete:true},generation:1});let calls=0;
  const s=createPersonalContentSync({store:d,identify:async()=>'a',pageSize:20,read:async()=>{calls++;return {items:[note(100),note(101),...Array.from({length:18},(_,i)=>note(i))],complete:false};}});
  try{await s.start('u',{scope:'collect'});await s.wait('u');const page=d.list(a,'collect');assert.equal(calls,1);assert.equal(page.total,102);assert.deepEqual(page.items.slice(0,4).map(n=>n.pid),['100','101','0','1']);assert.equal(d.state(a.id,'collect').complete,true);}finally{d.close();}
+});
+
+test('完整校对续页锚点失效后回到首页，保留原有收藏',async()=>{
+ const d=store(),a=d.bind('u','a');
+ d.savePage(a.id,'collect',{items:[note(99)],generation:1});
+ d.saveJob(a.id,'sync',{status:'paused',mode:'full',requestedScope:'collect',scopes:['collect'],index:0,offset:10,anchors:['old'],generation:2,watermark:0});
+ const offsets=[];
+ const s=createPersonalContentSync({store:d,identify:async()=>'a',read:async({offset,refresh})=>{
+  offsets.push(offset);
+  if(offset)throw Object.assign(Error('续页锚点已失效'),{code:'PERSONAL_ANCHOR_EXPIRED'});
+  assert.equal(refresh,true);
+  return {items:[note(100)],complete:true};
+ }});
+ try{
+  await s.start('u',{scope:'collect',mode:'full',resume:true});await s.wait('u');
+  assert.deepEqual(offsets,[10,0]);
+  assert.equal(s.status('u').job.status,'completed');
+  assert.equal(s.status('u').saved,2);
+ }finally{d.close();}
+});
+
+test('继续增量刷新从列表开头读取，数量有缺口时越过旧卡片继续查找',async()=>{
+ const d=store(),a=d.bind('u','a');
+ const old=Array.from({length:10},(_,i)=>note(i));
+ d.savePage(a.id,'collect',{items:old,checkpoint:{status:'complete',complete:true},generation:1});
+ d.saveJob(a.id,'sync',{status:'paused',mode:'incremental',requestedScope:'collect',scopes:['collect'],index:0,offset:9});
+ const offsets=[];
+ const s=createPersonalContentSync({store:d,identify:async()=>'a',read:async({offset})=>{
+  offsets.push(offset);
+  return offset===0?{items:old,platformTotal:11}:{items:[note(10)],platformTotal:11,complete:true};
+ }});
+ try{
+  await s.start('u',{scope:'collect',resume:true});await s.wait('u');
+  assert.deepEqual(offsets,[0,10]);
+  assert.equal(s.status('u').saved,11);
+  assert.equal(d.list(a,'collect').items[0].pid,'10');
+ }finally{d.close();}
 });

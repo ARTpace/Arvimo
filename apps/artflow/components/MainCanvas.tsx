@@ -41,24 +41,12 @@ import { SelectionPreviewOverlay } from './SelectionPreviewOverlay';
 import { applyDragPreview } from '../utils/drag-offset';
 import { applyGesturePreview } from '../utils/gesture-transform';
 import { recordProfilerRender } from '../utils/perfTelemetry';
-import { captureViewportCullEntries, cullViewportEntries, CULL_HIDE_SCREEN } from '../utils/viewport-culling';
+import { captureViewportCullEntries, cullViewportEntries, CULL_HIDE_SCREEN, viewportQueryRect } from '../utils/viewport-culling';
+import { paintScreenLayer } from '../utils/canvas-screen-layer';
 import { createImportRevealController, type ImportRevealRequest } from '../utils/importReveal';
 
 /** 点阵间距（世界单位）。与旧 SVG pattern 的 20×20 一致。 */
 const BACKDROP_DOT_WORLD = 20;
-
-const paintScreenLayer = (
-    node: HTMLDivElement | null,
-    worldStep: number,
-    zoom: number,
-    panX: number,
-    panY: number,
-) => {
-    if (!node || !(worldStep > 0) || !(zoom > 0)) return;
-    const step = worldStep * zoom;
-    node.style.backgroundSize = `${step}px ${step}px`;
-    node.style.backgroundPosition = `${panX}px ${panY}px`;
-};
 
 /**
  * 大跳变阈值：可见查询范围的**面积**一次涨到这么多倍才算"跳变"。
@@ -462,8 +450,9 @@ const MainCanvasBase: React.FC<MainCanvasProps> = ({
             const live = viewportStore.getLive();
             group.style.transform = `translate3d(${live.panOffset.x}px, ${live.panOffset.y}px, 0) scale(${live.zoom})`;
             runLiveCullRef.current();
-            paintScreenLayer(backdropRef.current, BACKDROP_DOT_WORLD, live.zoom, live.panOffset.x, live.panOffset.y);
-            paintScreenLayer(screenGridRef.current, gridSize, live.zoom, live.panOffset.x, live.panOffset.y);
+            const size = canvasSizeRef.current;
+            paintScreenLayer(backdropRef.current, BACKDROP_DOT_WORLD, live.zoom, live.panOffset.x, live.panOffset.y, size.width, size.height);
+            paintScreenLayer(screenGridRef.current, gridSize, live.zoom, live.panOffset.x, live.panOffset.y, size.width, size.height);
         };
         const scheduleTransform = () => {
             if (frame !== null) return;
@@ -489,9 +478,10 @@ const MainCanvasBase: React.FC<MainCanvasProps> = ({
 
     useLayoutEffect(() => {
         if (viewportStore) return;
-        paintScreenLayer(backdropRef.current, BACKDROP_DOT_WORLD, viewportZoom, viewportPan.x, viewportPan.y);
-        paintScreenLayer(screenGridRef.current, gridSize, viewportZoom, viewportPan.x, viewportPan.y);
-    }, [viewportStore, viewportZoom, viewportPan.x, viewportPan.y, gridSize, isActivePresentation, gridVisible]);
+        const size = canvasSizeRef.current;
+        paintScreenLayer(backdropRef.current, BACKDROP_DOT_WORLD, viewportZoom, viewportPan.x, viewportPan.y, size.width, size.height);
+        paintScreenLayer(screenGridRef.current, gridSize, viewportZoom, viewportPan.x, viewportPan.y, size.width, size.height);
+    }, [viewportStore, viewportZoom, viewportPan.x, viewportPan.y, gridSize, isActivePresentation, gridVisible, canvasSize.width, canvasSize.height]);
 
     const viewportRect = useMemo(() => {
         // 尺寸未测到前退回旧的固定视口，避免首帧裁剪为空。
@@ -499,13 +489,8 @@ const MainCanvasBase: React.FC<MainCanvasProps> = ({
         const width = queryCanvasSize.width > 0 ? queryCanvasSize.width : 2000;
         const height = queryCanvasSize.height > 0 ? queryCanvasSize.height : 2000;
         // 计算当前视口在 Canvas 坐标系下的范围
-        return {
-            x: -viewportPan.x / viewportZoom,
-            y: -viewportPan.y / viewportZoom,
-            width: width / viewportZoom,
-            height: height / viewportZoom,
-        };
-    }, [queryCanvasSize.height, queryCanvasSize.width, viewportPan, viewportZoom]);
+        return viewportQueryRect(viewport,viewportStore?.getTarget(),width,height);
+    }, [queryCanvasSize.height, queryCanvasSize.width, viewport, viewportStore]);
 
     // 裁剪 overscan：**恒定**，不跟随"手势中"标记开关。
     //
@@ -516,14 +501,11 @@ const MainCanvasBase: React.FC<MainCanvasProps> = ({
     // 恒定 overscan 让可见集只随相机连续变化（缩放本来就会改变可见范围），
     // 不再因为手势开关而跳变。
     //
-    // 取值为发布阈值的 1.6 倍：平移时渲染态最多滞后 RENDER_PUBLISH_MOVE_PX，1.25 就够；
-    // 但缩小的可见半径扩大由 zoom 阈值（RENDER_PUBLISH_ZOOM_SHRINK_RATIO=22%）管辖，
-    // 两次发布之间可见半径最多扩大约 25%，overscan 必须按"屏幕半径的富余"兜住它：
-    // 120 × 1.6 = 192px ≈ 屏幕半径 720 的 26.7% > 25%，露白风险归零。
-    // 对比原来的"屏幕短边 30%"（1440×900 下约 270px），稳态挂载量仍更小，抖动归零。
+    // 挂载缓冲区包住 live 剔除的回收区；缩小时按目标缩放计算，
+    // 让即将出现的卡片在进入屏幕前完成准备。边缘回收不跟手势开关跳变。
     const viewportQueryPadding = useMemo(
-        () => (RENDER_PUBLISH_MOVE_PX * 1.6 + CULL_HIDE_SCREEN) / viewportZoom,
-        [viewportZoom],
+        () => (RENDER_PUBLISH_MOVE_PX * 1.6 + CULL_HIDE_SCREEN) / Math.min(viewportZoom,viewportStore?.getTarget().zoom??viewportZoom),
+        [viewportZoom,viewportStore],
     );
 
     // ponytail: flat immutable edits update changed cells only; group/structural changes conservatively rebuild.
@@ -789,6 +771,8 @@ const MainCanvasBase: React.FC<MainCanvasProps> = ({
                                     data-bp-drag-y={movesByTransform ? dragOffset.y : undefined}
                                 >
                                     <CanvasElement
+                                        viewportStore={viewportStore}
+                                        detailZoom={viewportZoom}
                                         element={el}
                                         onSetElementColor={onSetElementColor}
                                         elements={el.type === 'group' ? presentElements : elements}

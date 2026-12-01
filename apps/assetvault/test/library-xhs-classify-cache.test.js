@@ -4,6 +4,15 @@ import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import {buildClassifyPlan,refinePlan} from '../server/xhs-classify.mjs';
 
+test('恢复核验只查所需笔记，不附带专辑清单；缺失且未读完仍暂停',async()=>{
+ const source=readFileSync(new URL('../server/xhs-classify-service.mjs',import.meta.url),'utf8');
+ const fn=source.match(/export async function verifyXhsClassifyItems\([\s\S]*?\n\}/)[0].replace('export ','');let complete=true;
+ const context=vm.createContext({xhsBoard:async(_,options)=>{assert.equal(options.includeAlbums,false);assert.deepEqual(Array.from(options.stopWhenIds),['one','two']);return {items:complete?[{pid:'one'},{pid:'two'}]:[{pid:'one'}],truncated:true};}});
+ vm.runInContext(fn+';this.verify=verifyXhsClassifyItems;',context);
+ const items=[{noteId:'one',albumId:'b'},{noteId:'two',albumId:'b'}];assert.deepEqual(Array.from(await context.verify(items,{ledger:{}})),['one','two']);
+ complete=false;await assert.rejects(context.verify(items,{ledger:{}}),/尚未完整读到/);
+});
+
 test('本地收藏空库生成方案不会回退访问网页或使用其它账号台账',async()=>{
  const source=readFileSync(new URL('../server/xhs-classify-service.mjs',import.meta.url),'utf8');
  const fn=source.match(/export async function xhsClassifyPlan\([\s\S]*?\n\}/)[0].replace('export ','');

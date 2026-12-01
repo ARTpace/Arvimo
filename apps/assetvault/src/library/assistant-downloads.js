@@ -21,7 +21,7 @@ export function createAssistantDownloads(notify){
    if(started)notify({type:'download',phase:'started',count:active||started});
    completedTotal+=completed;failedTotal+=failed;
    if(completed)notify({type:'download',phase:'completed',count:completedTotal});
-   if(failed)notify({type:'download',phase:'failed',count:failedTotal});
+   if(failed)notify({type:'download',phase:'failed',count:failedTotal},jobs.filter(job=>job.state==='failed'&&previous.get(job.id)&&previous.get(job.id)!=='failed').map(job=>job.id));
   }
   previous=next;
  };

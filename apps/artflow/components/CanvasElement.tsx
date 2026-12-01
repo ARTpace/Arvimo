@@ -11,8 +11,13 @@ import { useImageLOD, resolveImageRenderRequirement, isSameImageRenderRequiremen
 import { usePreparedImageSource } from '../utils/usePreparedImageSource';
 import { isImageSourceReady, warmImageSources } from '../utils/imageWarmCache';
 import { recordProfilerRender } from '../utils/perfTelemetry';
+import type { CanvasViewportStore } from '../utils/viewport-store';
+import { detailBase, overviewSource } from '../utils/image-detail';
+import { ImageDetailLayer } from './ImageDetailLayer';
 
 interface ImageCanvasElementProps {
+  viewportStore?: CanvasViewportStore;
+  detailZoom?: number;
   element: ImageElement;
   zoom: number;
   isInteracting?: boolean;
@@ -20,12 +25,16 @@ interface ImageCanvasElementProps {
 }
 
 const ImageCanvasElement: React.FC<ImageCanvasElementProps> = ({
+  viewportStore,
+  detailZoom,
   element,
   zoom,
   isInteracting = false,
   croppingState,
 }) => {
   const clipPath = element.borderRadius && element.borderRadius > 0 ? `url(#clip-${element.id})` : undefined;
+  const screenLongest=Math.max(element.width,element.height)*zoom*(typeof window==='undefined'?1:window.devicePixelRatio||1);
+  const thumbnailHref=element.thumbnailHref?overviewSource(element.thumbnailHref,screenLongest):undefined;
   const desiredImage = useImageLOD(element.id, {
     zoom,
     // 原图准入按"屏幕像素"判定，所以必须把世界尺寸交给 LOD 层。
@@ -33,9 +42,9 @@ const ImageCanvasElement: React.FC<ImageCanvasElementProps> = ({
     height: element.height,
     isInteracting,
     href: element.href,
-    thumbnailHref: element.thumbnailHref,
+    thumbnailHref,
     mediumHref: element.mediumHref,
-    originalHref: element.originalHref,
+    originalHref: detailBase(element.originalHref || element.href) ? undefined : element.originalHref,
     originalPixelWidth: element.originalPixelWidth,
     originalPixelHeight: element.originalPixelHeight,
   });
@@ -45,8 +54,8 @@ const ImageCanvasElement: React.FC<ImageCanvasElementProps> = ({
     elementId: element.id,
     baseSrc: element.href,
     desired: desiredImage,
-    fallback: element.thumbnailHref
-      ? { src: element.thumbnailHref, tier: 'thumbnail' }
+    fallback: thumbnailHref
+      ? { src: thumbnailHref, tier: 'thumbnail' }
       : { src: element.href, tier: 'standard' },
   });
   // 采样模式来自与 memo 共用的判定（见 resolveImageRenderRequirement），
@@ -90,7 +99,7 @@ const ImageCanvasElement: React.FC<ImageCanvasElementProps> = ({
     };
   }, [imageSource, revealed]);
 
-  return (
+  const image = (
     <image
       ref={imageNodeRef}
       x={element.x}
@@ -109,9 +118,15 @@ const ImageCanvasElement: React.FC<ImageCanvasElementProps> = ({
       }}
     />
   );
+  const detailEnabled=Math.max(element.width,element.height)*(detailZoom??zoom)*(typeof window==='undefined'?1:Math.min(2,window.devicePixelRatio||1))>512;
+  return detailBase(element.originalHref || element.href)
+    ? <React.Fragment key={element.originalHref||element.href}><ImageDetailLayer element={element} imageRef={imageNodeRef} viewportStore={viewportStore} zoom={zoom} enabled={detailEnabled} disabled={isInteracting||Boolean(croppingState)}>{image}</ImageDetailLayer></React.Fragment>
+    : image;
 };
 
 interface CanvasElementProps {
+  viewportStore?: CanvasViewportStore;
+  detailZoom?: number;
   element: Element;
   onSetElementColor?: (id: string, color: string) => void;
   elements: Element[];
@@ -125,6 +140,8 @@ interface CanvasElementProps {
 }
 
 const CanvasElementBase: React.FC<CanvasElementProps> = ({
+  viewportStore,
+  detailZoom,
   element,
   onSetElementColor,
   elements,
@@ -221,6 +238,8 @@ const CanvasElementBase: React.FC<CanvasElementProps> = ({
       case 'image': {
         return (
           <ImageCanvasElement
+            viewportStore={viewportStore}
+            detailZoom={detailZoom}
             element={element}
             zoom={zoom}
             isInteracting={isInteracting}
@@ -363,6 +382,16 @@ const CanvasElementBase: React.FC<CanvasElementProps> = ({
 };
 
 export const CanvasElement = React.memo(CanvasElementBase, (prev, next) => {
+    if(prev.viewportStore!==next.viewportStore)return false;
+    if(prev.element.type==='image'&&prev.element.thumbnailHref){
+        const edge=Math.max(prev.element.width,prev.element.height)*(typeof window==='undefined'?1:window.devicePixelRatio||1);
+        if(overviewSource(prev.element.thumbnailHref,edge*prev.zoom)!==overviewSource(prev.element.thumbnailHref,edge*next.zoom))return false;
+    }
+    if(prev.element.type==='image' && detailBase(prev.element.originalHref||prev.element.href)){
+        const dpr=typeof window==='undefined'?1:Math.min(2,window.devicePixelRatio||1);
+        const edge=Math.max(prev.element.width,prev.element.height)*dpr;
+        if((edge*(prev.detailZoom??prev.zoom)>512)!==(edge*(next.detailZoom??next.zoom)>512))return false;
+    }
     // 性能优化核心：
     // 1. 绝对不比较 elements 数组。拖动 A 元素导致 elements 数组引用变化，不应触发 B 元素的重绘。
     // 2. 仅比较与当前 element 相关的核心属性。

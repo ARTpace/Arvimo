@@ -18,6 +18,7 @@
 // 所以取状态的是**页面内的一段小程序**：自己解包、只挑我们解析器认得的字段、压成扁平 JSON 再吐出来。
 // 这样既躲开循环引用，也只传几百字节回来。
 import { watchPage } from './xhs-session.mjs';
+import { recordPlatformLogin } from './cookie-jar.mjs';
 import { parseXhsApiItems, parseXhsDomCards, parseXhsFeed, parseXhsUser, parseXhsNote } from './xhs-state.mjs';
 
 const HIT_CAP = 3;
@@ -32,7 +33,7 @@ let collectionCount={userId:'',count:null,at:0};
 const knownCollectionCount=userId=>collectionCount.userId===userId&&Date.now()-collectionCount.at<45000?collectionCount.count:null;
 
 /** 页面已经在小红书并且脚本就绪时不再整页重载。重载会一直等图片，收藏页会因此卡很久。 */
-async function pageReady(page) {
+async function pageReady(page, { stayOnPage = false } = {}) {
   const ready = async () => {
     const probe = await page.send('Runtime.evaluate', {
       expression: '!!(location.hostname.endsWith("xiaohongshu.com") && window.webpackChunkxhs_pc_web)',
@@ -41,7 +42,7 @@ async function pageReady(page) {
     return !!probe?.result?.value;
   };
   if (await ready()) return;
-  await page.send('Page.navigate', { url: 'https://www.xiaohongshu.com/explore' }, 8000).catch(() => {});
+  if(!stayOnPage)await page.send('Page.navigate', { url: 'https://www.xiaohongshu.com/explore' }, 8000).catch(() => {});
   const start = Date.now();
   while (Date.now() - start < 8000) {
     if (await ready()) return;
@@ -59,17 +60,18 @@ const readAccount = function () {
   const userId=info.userId||info.user_id||(self?.getAttribute('href')?.match(/\/user\/profile\/([a-z0-9]{16,32})/i)||[])[1]||'';
   return JSON.stringify({userId,guest:!self&&(user.loggedIn===false||info.guest===true)});
 };
-async function currentAccount(page) {
-  await pageReady(page);
+async function currentAccount(page, options) {
+  await pageReady(page, options);
   const deadline=Date.now()+4000;
   let guest=false;
   do{
     const me=await evaluate(page,`(${readAccount.toString()})()`,'account');
     guest=me?.guest===true;
-    if(!guest&&me?.userId){cachedUserId=me.userId;return me.userId;}
+    if(!guest&&me?.userId){recordPlatformLogin('xiaohongshu.com',true);cachedUserId=me.userId;return me.userId;}
     await sleep(200);
   }while(Date.now()<deadline);
   cachedUserId='';
+  if(guest)recordPlatformLogin('xiaohongshu.com',false);
   throw Error(guest?'小红书网页尚未确认登录状态，请检查登录窗口；不会自动清除本地收藏':'小红书页面已打开，但未读到当前账号标识；请在登录窗口打开「我」后重试');
 }
 
@@ -355,9 +357,10 @@ function collectionBuffer(page){
  * @param {{url:string, kind?:'list'|'profile'|'home'|'note', noteId?:string, apiMatch?:RegExp, cardLimit?:number, waitMs?:number}} options
  * @returns {Promise<{notes:object[], note:object|null, source:'state'|'api'|'dom', payload:object|null}>}
  */
-export async function xhsBrowserCapture({ url, kind = 'list', noteId = '', apiMatch = /\/api\/sns\/web\//, cardLimit = 60, waitMs = CARD_WAIT_MS, refresh=false,background=false,expectedAccount='' } = {}) {
+export async function xhsBrowserCapture({ url, kind = 'list', noteId = '', apiMatch = /\/api\/sns\/web\//, cardLimit = 60, waitMs = CARD_WAIT_MS, refresh=false,background=false,expectedAccount='',httpsOnly=false } = {}) {
   if (!url) throw new Error('缺少要打开的小红书地址');
   return watchPage(async (page,_instance,check=()=>{}) => {
+    if(httpsOnly)await page.send('Network.setBlockedURLs',{urls:['http://*']});
     const buffered=kind==='collect'?collectionBuffer(page):null;
     const hits = buffered?.hits||[];
     const listDiagnostics=[],responsePaths=new Set(),bodyErrors=[];
@@ -410,9 +413,18 @@ export async function xhsBrowserCapture({ url, kind = 'list', noteId = '', apiMa
       // 状态里的 imageList 一出现就可以收工。列表页仍走原来的安静等待。
       const fast = kind === 'note';
       if (kind === 'collect' || kind === 'likes' || kind === 'history') {
-        const directProfile=kind==='collect'&&refresh&&/^[a-f\d]{16,32}$/i.test(expectedAccount);
+        let directProfile=(refresh||!personalPages.has(page))&&/^[a-f\d]{16,32}$/i.test(expectedAccount);
         if(directProfile)await page.goto(`https://www.xiaohongshu.com/user/profile/${expectedAccount}`, { timeout: 15000, loadTimeout: 2000, waitForQuiet: 0 });
-        const userId=await currentAccount(page);
+        let userId;
+        try{
+          userId=await currentAccount(page,{stayOnPage:kind==='collect'&&directProfile});
+        }catch(error){
+          if(kind!=='collect'||!directProfile||!/尚未确认登录状态|未读到当前账号标识|页面加载超时/.test(error.message))throw error;
+          check();
+          await page.goto('https://www.xiaohongshu.com/explore',{timeout:15000,loadTimeout:2000,waitForQuiet:0});
+          userId=await currentAccount(page);
+          directProfile=false;
+        }
         if(expectedAccount&&userId!==expectedAccount)throw Error('小红书账号已切换，已停止读取原账号收藏');
         personalUserId=userId;
         const cached=personalPages.get(page);
@@ -423,11 +435,14 @@ export async function xhsBrowserCapture({ url, kind = 'list', noteId = '', apiMa
         if(kind!=='collect')hits.length=0;
         let selected=false;
         const labels=kind==='likes'?['点赞','赞过']:kind==='history'?['浏览记录','浏览历史','最近浏览','足迹']:['收藏'];
-        const tabDeadline=Date.now()+8000;
-        while(!selected&&Date.now()<tabDeadline){
-        // 点击前丢弃主页响应，保留点击后立即返回的个人列表首批数据。
-        if(kind!=='collect')hits.length=0;
-        selected=await evaluate(page, `(() => {
+        let clicked=false;
+        for(let attempt=0;!selected&&attempt<(kind==='collect'?2:1);attempt++){
+        if(attempt){
+          check();
+          await page.goto(`https://www.xiaohongshu.com/user/profile/${userId}`,{timeout:15000,loadTimeout:2000,waitForQuiet:0});
+          if(await currentAccount(page,{stayOnPage:true})!==userId)throw Error('小红书账号已切换，已停止读取原账号收藏');
+        }
+        const clickTab=`(() => {
           const labels=${JSON.stringify(labels)};
           const nodes=[...document.querySelectorAll('div,span,a,button')].filter(node=>node.getClientRects().length);
           const matches=node=>{
@@ -435,18 +450,28 @@ export async function xhsBrowserCapture({ url, kind = 'list', noteId = '', apiMa
             return labels.some(label=>(text===label||text.startsWith(label))&&text.length<=label.length+6);
           };
           const tab=nodes.filter(matches).find(node=>![...node.children].some(matches));
-          const target=tab?.closest('[role="tab"],.reds-tab-item,.tab-item,button,a')||tab;
+          const profileTab=nodes.find(node=>node.matches('[role="tab"],.reds-tab-item,.tab-item')&&matches(node));
+          const target=profileTab||tab?.closest('[role="tab"],.reds-tab-item,.tab-item,button,a')||tab;
           if(target){target.click();return true;}
           return false;
-        })()`, 'fav-tab');
+        })()`;
+        const tabDeadline=Date.now()+8000;
+        while(!selected&&Date.now()<tabDeadline){
+        check();
+        // 点击前丢弃主页响应，保留点击后立即返回的个人列表首批数据。
+        if(kind!=='collect')hits.length=0;
+        selected=await evaluate(page,clickTab,'fav-tab');
         if(!selected)await sleep(POLL_MS);
         }
-        if(!selected)throw Error(kind==='history'?'当前小红书网页版没有可用的浏览记录入口，无法读取手机端浏览历史；不会用推荐或本地预览记录代替。':`没有找到小红书「${labels[0]}」入口，请先登录或稍后重试。`);
-        await sleep(500);
+        if(!selected)continue;
+        clicked=true;
+        if(kind!=='collect')await sleep(500);
         if(kind==='collect'){
           const deadline=Date.now()+4000;
+          let nextClick=Date.now()+600;
           let active=false;
           do{
+            check();
             active=await evaluate(page,`(() => {
               const unwrap=v=>v&&typeof v==='object'&&('_value' in v||'_rawValue' in v)?unwrap(v._value??v._rawValue):v;
               const tabState=unwrap(unwrap(window.__INITIAL_STATE__?.user)?.activeTab);
@@ -454,10 +479,20 @@ export async function xhsBrowserCapture({ url, kind = 'list', noteId = '', apiMa
               const tabs=[...document.querySelectorAll('[role="tab"],.reds-tab-item,.tab-item,button,a')];
               return tabs.some(tab=>tab.getClientRects().length&&/^收藏(?:\\s*\\d+)?$/.test(tab.textContent.trim())&&(tab.getAttribute('aria-selected')==='true'||tab.classList.contains('active')||tab.classList.contains('selected')));
             })()`,'collect-active');
-            if(!active)await sleep(200);
+            if(!active){
+              // The tab can render before its click handler is attached.
+              if(Date.now()>=nextClick&&!hits.length){
+                await evaluate(page,clickTab,'fav-tab');
+                nextClick=Date.now()+1000;
+              }
+              await sleep(200);
+            }
           }while(!active&&Date.now()<deadline);
-          if(!active)throw Error('小红书收藏标签未成功切换，已停止读取，避免显示自己发布的笔记');
+          selected=active;
         }
+        }
+        if(!selected&&clicked)throw Error('小红书收藏标签未成功切换，已停止读取，避免显示自己发布的笔记');
+        if(!selected)throw Error(kind==='history'?'当前小红书网页版没有可用的浏览记录入口，无法读取手机端浏览历史；不会用推荐或本地预览记录代替。':`小红书个人页未显示「${labels[0]}」入口，已保留同步进度，请稍后重试。`);
         }
       } else if(['home','profile','list'].includes(kind)){
         const cached=personalPages.get(page);
@@ -472,6 +507,23 @@ export async function xhsBrowserCapture({ url, kind = 'list', noteId = '', apiMa
       }
       const deadline = Date.now() + (fast ? Math.min(waitMs, 12000) : ['collect','likes','history'].includes(kind)?Math.min(waitMs,6000):waitMs);
       let state = null;
+      // 视频笔记的直链只能从真实 mp4 请求里认出来，而页面不点播放就不发这个请求 ——
+      // 之前只能干等到 12 秒上限，用户看到的就是「封面已经到了，视频迟迟不来」。
+      // 轮询里每 700ms 轻推一次播放器：静音 + preload=auto + play()，还是暂停就点一下封面容器。
+      let lastKickAt = 0;
+      const kickNoteVideo = async () => {
+        lastKickAt = Date.now();
+        try {
+          return await evaluate(page, `(() => {
+            const node=[...document.querySelectorAll('video')].find(n=>n.getClientRects().length);
+            if(!node)return 'no-video';
+            try{node.muted=true;if(node.preload!=='auto')node.preload='auto';}catch{}
+            if(node.paused){const started=node.play?.();if(started&&started.catch)started.catch(()=>{});}
+            if(node.paused){const box=node.closest('.note-video-container,.video-container,.media-container,figure')||node.parentElement;try{box.click();}catch{}}
+            return node.paused?'paused':'playing';
+          })()`, 'kick-video');
+        } catch { return ''; }
+      };
       // 状态是客户端渲染后才写进去的：轮询到有数据为止（笔记详情与列表页都在这一档）。
       while (Date.now() < deadline) {
         check();
@@ -482,6 +534,7 @@ export async function xhsBrowserCapture({ url, kind = 'list', noteId = '', apiMa
           await sleep(200);continue;
         }
         state = await evaluate(page, `(${readState.toString()})(${JSON.stringify(kind)},${JSON.stringify(noteId)})`, 'state');
+        if(kind==='note'&&!state?.ok&&!videoRequests.length&&Date.now()-lastKickAt>700)await kickNoteVideo();
         if ((kind!=='collect'&&state?.ok) || (fast&&videoRequests.length)) break;
         if(!fast){
           const cards=await evaluate(page,`(${readCards.toString()})(${cardLimit},true)`,'personal-cards');
@@ -518,6 +571,18 @@ export async function xhsBrowserCapture({ url, kind = 'list', noteId = '', apiMa
 
       if (kind === 'note') {
         let note = state?.payload ? parseXhsNote(state.payload, noteId) : null;
+        if(expectedAccount){
+          if(note?.collected!==false)return {note:null};
+          let accountId;
+          try{
+            accountId=await currentAccount(page,{stayOnPage:true});
+          }catch(error){
+            if(!/尚未确认登录状态|未读到当前账号标识|页面加载超时/.test(error.message))throw error;
+            return {note:null};
+          }
+          if(accountId!==expectedAccount)throw Error('小红书账号已切换，已停止核对收藏');
+          return {note,accountId};
+        }
         if(videoRequests.length){
           // The current website plays a blob-backed video; the real MP4 request is
           // authoritative even when its reactive store no longer exposes media.stream.
@@ -602,12 +667,13 @@ export async function xhsBrowserCapture({ url, kind = 'list', noteId = '', apiMa
         if(complete&&apiTotal!==null&&all.length<apiTotal)paging.warning=`平台显示 ${apiTotal} 条收藏，当前可解析 ${all.length} 条，尚未确认完整；已保存本地内容`;
         if(buffered?.overflow){paging.hasMore=true;paging.warning='收藏分页响应超过临时缓冲上限，已保留本地数据，请重新完整校对';}
       }
-      if(['collect','likes','home','profile','list'].includes(kind))personalPages.set(page,{kind,url,userId:personalUserId,notes:paging.allNotes||notes,hasMore:paging.sourceHasMore??initialApi.hasMore});
+      if(['collect','likes','history','home','profile','list'].includes(kind))personalPages.set(page,{kind,url,userId:personalUserId,notes:paging.allNotes||notes,hasMore:paging.sourceHasMore??initialApi.hasMore});
       return { notes, note: null, source, payload: state?.payload || null, profile,hasMore:paging.hasMore,warning:paging.warning,...(kind==='collect'?{total:knownCollectionCount(personalUserId),accountId:personalUserId,readDiagnostics:listDiagnostics}:{}) };
     } finally {
       off();
+      if(httpsOnly)await page.send('Network.setBlockedURLs',{urls:[]}).catch(()=>{});
     }
-  },{background,sessionKey:kind==='collect'?'xhs-collect':kind==='likes'?'xhs-likes':kind==='home'?'xhs-home':['profile','list'].includes(kind)?'xhs-list':''});
+  },{background,sessionKey:kind==='collect'?'xhs-collect':kind==='likes'?'xhs-likes':kind==='history'?'xhs-history':kind==='home'?'xhs-home':['profile','list'].includes(kind)?'xhs-list':''});
 }
 
 export function xhsMe() {
@@ -648,9 +714,12 @@ export function xhsReadCapabilities({pageSize=0}={}){
 }
 
 /** Read every page emitted by the real following dialog; no signed endpoint is fabricated. */
-export function xhsFollowings({limit=25,refresh=false}={}) {
+export function xhsFollowings({limit=25,refresh=false,expectedAccount=''}={}) {
   return watchPage(async page=>{
+    const directProfile=(refresh||!personalPages.has(page))&&/^[a-f\d]{16,32}$/i.test(expectedAccount);
+    if(directProfile)await page.goto(`https://www.xiaohongshu.com/user/profile/${expectedAccount}`,{timeout:15000,loadTimeout:2000,waitForQuiet:0});
     const userId=await currentAccount(page),hits=[];
+    if(expectedAccount&&userId!==expectedAccount)throw Error('小红书账号已切换，已停止读取原账号关注');
     const cached=personalPages.get(page);
     const previous=!refresh&&cached?.kind==='following'&&cached.userId===userId?cached:null;
     const users=previous?.users||[],seen=new Set(users.map(user=>user.id));
@@ -659,7 +728,7 @@ export function xhsFollowings({limit=25,refresh=false}={}) {
     });
     try{
       if(!previous){
-      await page.goto(`https://www.xiaohongshu.com/user/profile/${userId}`,{timeout:15000,loadTimeout:2000,waitForQuiet:0});
+      if(!directProfile)await page.goto(`https://www.xiaohongshu.com/user/profile/${userId}`,{timeout:15000,loadTimeout:2000,waitForQuiet:0});
       let opened=false;
       const deadline=Date.now()+6000;
       while(Date.now()<deadline&&!opened){

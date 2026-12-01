@@ -29,6 +29,22 @@ const LINES = [
   `linear-gradient(to bottom, var(--bp-canvas-grid, rgba(255,255,255,0.09)) ${GRID_WIDTH}, transparent ${GRID_WIDTH})`,
 ].join(',');
 
+/**
+ * 屏幕层的几何：比视口大一圈（-20% 起，140% 宽高）。
+ * 原因：图案尺寸只在少数几档量化（见 MainCanvas 的 paintScreenLayer），其余时间靠
+ * transform 缩放这一层。缩放小于 1 时层会缩，留出 40% 余量保证任何一档都盖满视口。
+ * transform-origin 固定左上角，图案原点才能和世界原点对齐。
+ */
+const SCREEN_LAYER_STYLE: React.CSSProperties = {
+  left: '-20%',
+  top: '-20%',
+  width: '140%',
+  height: '140%',
+  transformOrigin: '0 0',
+  willChange: 'transform',
+  backgroundRepeat: 'repeat',
+};
+
 export const CanvasBackdrop = React.forwardRef<HTMLDivElement, { active: boolean }>(
   function CanvasBackdrop({ active }, ref) {
     if (!active) return null;
@@ -36,8 +52,8 @@ export const CanvasBackdrop = React.forwardRef<HTMLDivElement, { active: boolean
       <div
         ref={ref}
         data-canvas-backdrop=""
-        className="absolute inset-0 pointer-events-none"
-        style={{ backgroundImage: `var(--bp-canvas-dot-image, ${DOTS_FALLBACK})`, backgroundRepeat: 'repeat' }}
+        className="absolute pointer-events-none"
+        style={{ ...SCREEN_LAYER_STYLE, backgroundImage: `var(--bp-canvas-dot-image, ${DOTS_FALLBACK})` }}
       />
     );
   },
@@ -50,8 +66,8 @@ export const CanvasScreenGrid = React.forwardRef<HTMLDivElement, { active: boole
       <div
         ref={ref}
         data-canvas-screen-grid=""
-        className="absolute inset-0 pointer-events-none"
-        style={{ backgroundImage: LINES, backgroundRepeat: 'repeat' }}
+        className="absolute pointer-events-none"
+        style={{ ...SCREEN_LAYER_STYLE, backgroundImage: LINES }}
       />
     );
   },

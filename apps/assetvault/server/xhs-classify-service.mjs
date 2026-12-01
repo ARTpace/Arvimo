@@ -74,7 +74,7 @@ export async function verifyXhsClassifyItems(items,{ledger=null}={}){
   if(!groups.has(item.albumId))groups.set(item.albumId,[]);groups.get(item.albumId).push(item.noteId);
  }
  for(const [albumId,ids]of groups){
-  const result=await xhsBoard({boardId:albumId},{limit:6000});
+  const result=await xhsBoard({boardId:albumId},{limit:6000,includeAlbums:false,stopWhenIds:ids});
   const found=new Set((result.items||[]).map(item=>item.pid||item.key));
   const confirmed=ids.filter(id=>found.has(id));
   if(confirmed.length){if(!ledger)recordXhsAlbumMembership(confirmed,albumId);verified.push(...confirmed);}
@@ -293,7 +293,7 @@ export async function xhsClassifyApply({ items = [], planId = '', onProgress = n
 
   let added = 0;
   emit({ stage: 'add', done: 0, total: totalNotes, text: `正在归入 0/${totalNotes} 条…` });
-  for (const add of adds) {
+  for (const [addIndex,add] of adds.entries()) {
     if(halted)break;
     let albumId = add.albumId;
     if (!albumId) albumId = nameToId.get(albumKeyOf(add.albumName)) || '';
@@ -315,7 +315,7 @@ export async function xhsClassifyApply({ items = [], planId = '', onProgress = n
     }
     const done = Math.min(added, totalNotes);
     emit({ stage: 'add', done, total: totalNotes, albumName: add.albumName || '', text: `正在归入 ${done}/${totalNotes} 条${add.albumName ? `（${add.albumName}）` : ''}` });
-    await sleep(WRITE_GAP_MS);
+    if(addIndex<adds.length-1&&!halted)await sleep(WRITE_GAP_MS);
   }
   emit({ stage: 'done', done: added, total: totalNotes, text: '正在记账…' });
 

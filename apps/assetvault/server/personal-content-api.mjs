@@ -4,7 +4,7 @@ import {createHash} from 'node:crypto';
 import {openPersonalContentDb,personalScope} from './personal-content-db.mjs';
 import {createPersonalContentSync} from './personal-content-sync.mjs';
 import {resolveUserPaths} from './data-dir.mjs';
-import {xhsMe,xhsReadCapabilities} from './xhs-browser.mjs';
+import {xhsMe,xhsReadCapabilities,xhsBrowserCapture} from './xhs-browser.mjs';
 import {xhsAlbums,xhsCollectNotes,xhsBoard} from './picture-sites.mjs';
 import {xhsTrafficStatus} from './xhs-traffic.mjs';
 import {createPersonalMedia} from './personal-content-media.mjs';
@@ -15,13 +15,20 @@ export function createPersonalContentApi({auth,onChanged=()=>{},file=path.join(r
  const media=fetchImage?createPersonalMedia({dir:path.join(path.dirname(file),'personal-thumbnails'),fetchImage}):null;
  const owner=req=>{if(req.lanVisitor)throw Error('个人收藏仅当前本地用户可访问');return auth?.requestOwner?auth.requestOwner(req):auth?(()=>{throw Error('无法确认当前用户');})():'internal';};
  async function get(){return ready??=openDb({file}).then(db=>{
-  store=db;service=createPersonalContentSync({store,identify,readVerifiesAccount:true,traffic:xhsTrafficStatus,onChanged,read:async({scope,offset,limit,refresh,anchors=[],pageState,expectedAccount})=>{
+  store=db;service=createPersonalContentSync({store,identify,readVerifiesAccount:true,traffic:xhsTrafficStatus,onChanged,verifyRemoval:async(note,expectedAccount)=>{
+   const noteId=note.pid;
+   if(!/^[a-f\d]{24}$/i.test(noteId)||!note.pageUrl)return false;
+   const url=new URL(note.pageUrl);
+   if(url.origin!=='https://www.xiaohongshu.com'||url.pathname!=='/explore/'+noteId)return false;
+   const result=await xhsBrowserCapture({url:url.href,kind:'note',noteId,expectedAccount,background:true,waitMs:5000});
+   return result.accountId===expectedAccount&&result.note?.noteId===noteId&&result.note.collected===false;
+  },read:async({scope,offset,limit,refresh,anchors=[],pageState,expectedAccount,background=true})=>{
    if(scope==='albums'){const result=await readAlbums({refresh});return {boards:result.boards||[],accountId:result.userId,complete:result.complete===true,warning:result.complete===true?'':'专辑列表接口未确认全部读取，保留已有专辑'};}
-   if(offset+limit>6000)throw Error('平台读取窗口达到6000条，本地数据已保留，暂不宣称全量完成');
+   if(limit<=0||offset+limit>6000)throw Error('平台读取窗口达到6000条，本地数据已保留，暂不宣称全量完成');
    if(!pageState.has(scope))pageState.set(scope,{});
-   const data=scope==='collect'?await readCollect({limit:Math.min(6000,offset+limit),includeAlbums:false,refresh,background:true,expectedAccount}):await readAlbum({boardId:scope.slice(6)},{limit:Math.min(6000,offset+limit+20),includeAlbums:false,pagination:pageState.get(scope),verifyAccount:true});
+   const data=scope==='collect'?await readCollect({limit:Math.min(6000,offset+limit),includeAlbums:false,refresh,background,expectedAccount}):await readAlbum({boardId:scope.slice(6)},{limit:Math.min(6000,offset+limit+20),includeAlbums:false,pagination:pageState.get(scope),verifyAccount:true});
    const all=data.items||[];let start=offset;
-   if(offset&&anchors.length){const known=new Set(anchors);let found=-1;for(let i=0;i<all.length;i++)if(known.has(all[i].pid||all[i].noteId||all[i].key))found=i;if(found<0)throw Error('续页锚点已失效，已保留本地数据，请重新完整校对');start=found+1;}
+   if(offset&&anchors.length){const known=new Set(anchors);let found=-1;for(let i=0;i<all.length;i++)if(known.has(all[i].pid||all[i].noteId||all[i].key))found=i;if(found<0)throw Object.assign(Error('续页锚点已失效，已保留本地数据'),{code:'PERSONAL_ANCHOR_EXPIRED'});start=found+1;}
    const items=all.slice(start,start+limit),complete=data.truncated===false&&!data.warning&&start+items.length>=all.length;
    return {items,complete,canContinue:items.length>0&&data.truncated!==false&&/暂未返回后续/.test(data.warning||''),warning:data.warning||'',accountId:data.accountId,nextOffset:start+items.length,shifted:start!==offset,platformTotal:Number.isInteger(data.total)&&data.total>=0?data.total:null,readDiagnostics:data.readDiagnostics};
   }});return service;

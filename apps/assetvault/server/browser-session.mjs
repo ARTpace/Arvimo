@@ -36,6 +36,7 @@ async function release() {
   if (!active) return;
   const cur = active;
   active = null;
+  await cur.page?.send('Browser.close', {}, 1500).catch(() => {});
   cur.page?.close();
   await killBrowser(cur.child, { grace: 2500 });
 }
@@ -59,7 +60,10 @@ async function acquire(mode = 'headless') {
 // 定时回收空闲的 headless 实例（登录窗口不回收，那是用户在用的）
 const sweeper = setInterval(() => {
   if (!active || active.mode !== 'headless') return;
-  if (Date.now() - active.lastUsed > IDLE_MS) release().catch(() => {});
+  if (Date.now() - active.lastUsed <= IDLE_MS) return;
+  serialize(async () => {
+    if (active?.mode === 'headless' && Date.now() - active.lastUsed > IDLE_MS) await release();
+  }).catch(() => {});
 }, 30 * 1000);
 sweeper.unref?.();
 

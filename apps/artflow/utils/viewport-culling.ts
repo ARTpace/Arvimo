@@ -9,8 +9,18 @@ interface CullEntry {
   clearLegacyStyles: boolean;
 }
 
-export const CULL_SHOW_SCREEN = 96;
-export const CULL_HIDE_SCREEN = 240;
+// Decode/reveal before the viewport reaches a card; retire it farther away.
+export const CULL_SHOW_SCREEN = 320;
+export const CULL_HIDE_SCREEN = 480;
+
+/** Include the camera destination so zooming out can prepare incoming cards early. */
+export function viewportQueryRect(view:{zoom:number;panOffset:{x:number;y:number}},target:typeof view|undefined,width:number,height:number){
+  const a={x:-view.panOffset.x/view.zoom,y:-view.panOffset.y/view.zoom,width:width/view.zoom,height:height/view.zoom};
+  if(!target||!(target.zoom>0))return a;
+  const b={x:-target.panOffset.x/target.zoom,y:-target.panOffset.y/target.zoom,width:width/target.zoom,height:height/target.zoom};
+  const x=Math.min(a.x,b.x),y=Math.min(a.y,b.y);
+  return{x,y,width:Math.max(a.x+a.width,b.x+b.width)-x,height:Math.max(a.y+a.height,b.y+b.height)-y};
+}
 
 export const captureViewportCullEntries = (group: SVGGElement): CullEntry[] => {
   const entries: CullEntry[] = [];

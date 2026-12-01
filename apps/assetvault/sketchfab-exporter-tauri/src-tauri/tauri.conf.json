@@ -20,7 +20,7 @@
         "minWidth": 960,
         "minHeight": 640,
         "url": "waiting.html",
-        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disk-cache-size=268435456"
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disk-cache-size=268435456 --ignore-gpu-blocklist --enable-gpu-rasterization"
       }
     ],
     "security": {

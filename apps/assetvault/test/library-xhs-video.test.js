@@ -73,6 +73,9 @@ test('视频笔记优先返回视频，即使预览只请求一项也不能只�
  const result=context.result(parseXhsNote(note(video),id),'https://www.xiaohongshu.com/explore/'+id,1);
  assert.equal(result.items.length,1);assert.equal(result.items[0].type,'video');assert.equal(result.items[0].url,main);
  assert.equal(result.items[0].alternates[0],backup);
+ // 视频条目必须带正文，否则预览右侧「内容」栏在视频笔记上是空的。
+ const described=context.result({...parseXhsNote(note(video),id),desc:'视频正文'},'https://www.xiaohongshu.com/explore/'+id,1);
+ assert.equal(described.items[0].description,'视频正文');
  const full=context.result(parseXhsNote(note(video),id),'https://www.xiaohongshu.com/explore/'+id,24);
  assert.equal(full.items.length,1,'视频封面只用作poster，不再成为第二个图片条目');
  assert.throws(()=>context.result(parseXhsNote(note({}),id),'https://www.xiaohongshu.com/explore/'+id,24),/未取得有效视频地址/);

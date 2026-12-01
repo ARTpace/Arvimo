@@ -45,6 +45,11 @@ export interface PerfLongFrameRecord {
   renderMs?: number;
   /** 启发式关联：帧发生前后 500ms 内最近交互命中的控件标签（可能与卡顿无关）。 */
   recentControl?: string;
+  /**
+   * 这条长帧在哪个文档里发生的。嵌入模式下画布是 iframe，与宿主库页面同源 →
+   * 同一根主线程，但 LoAF 只记在"被阻塞的那个文档"上，所以宿主要单独上报自己的长帧。
+   */
+  note?: string;
 }
 
 /** LoAF has no frame-level script/style/layout timings. Avoid calling an unmeasured 0ms GPU work. */
@@ -62,6 +67,28 @@ export function describeLongFrame(record: PerfLongFrameRecord): string {
   return '无脚本归因（浏览器未提供足够的耗时构成，需 Performance trace）';
 }
 
+/**
+ * 掉帧记录：**只有这一层能看见"感觉到的卡顿"**。
+ *
+ * LoAF / longtask 的门槛是 >50ms，而 144Hz 屏上一帧应该是 ~7ms；
+ * 一次 3 帧的停顿（~21ms）在体感上就是明显的"顿一下"，
+ * 但它既不进 longtask 也不进 long-animation-frame —— HUD 日志永远是 0 条。
+ * 所以这里按 rAF 间隔自己算：只要比本地 vsync 明显长，就记一条。
+ */
+export interface PerfJankRecord {
+  ts: number;
+  /** 这一帧实际等了多久（rAF 间隔，ms）。 */
+  frameMs: number;
+  /** 当时的 vsync 估计（ms）。 */
+  vsyncMs: number;
+  /** 折合掉了几帧（frameMs / vsyncMs 取整后减 1，至少 1）。 */
+  dropped: number;
+  /** 采集时的上下文：缩放估计 + 是否处于换档窗口内。 */
+  zoom?: number;
+  /** 该时间窗内画布换档（<image> href 变更）次数。 */
+  tierSwitches?: number;
+}
+
 export interface PerfRenderAggregate {
   id: string;
   totalMs: number;
@@ -71,6 +98,7 @@ export interface PerfRenderAggregate {
 }
 
 const MAX_LONG_FRAMES = 60;
+const MAX_JANK_FRAMES = 80;
 const MAX_RENDER_AGG = 1000;
 const MAX_INTERACTION_AGG = 500;
 const MAX_RECENT_INTERACTIONS = 60;
@@ -82,6 +110,7 @@ const interactionAgg = new Map<string, PerfRenderAggregate>();
 const scriptAgg = new Map<string, { url: string; fn: string; totalMs: number; count: number }>();
 const recentInteractions: Array<{ ts: number; label: string; durationMs: number; interactionId: number }> = [];
 let longFrames: PerfLongFrameRecord[] = [];
+let jankFrames: PerfJankRecord[] = [];
 
 /** Map 超上限时淘汰 lastTs 最旧的条目（诊断数据，允许有损）。 */
 const evictOldest = <T extends { lastTs: number }>(map: Map<string, T>, max: number): void => {
@@ -207,6 +236,43 @@ export function getLongFrames(): readonly PerfLongFrameRecord[] {
   return longFrames;
 }
 
+/** 掉帧记录（rAF 间隔超过本地 vsync 门槛的那些帧），最近的在前由调用方决定排序。 */
+export function recordJankFrame(record: PerfJankRecord): void {
+  if (!(record.frameMs > 0)) return;
+  jankFrames.push(record);
+  if (jankFrames.length > MAX_JANK_FRAMES) jankFrames.splice(0, jankFrames.length - MAX_JANK_FRAMES);
+}
+
+export function getJankFrames(): readonly PerfJankRecord[] {
+  return jankFrames;
+}
+
+export interface PerfJankSummary {
+  count: number;
+  /** 最差一帧的时长（ms）。 */
+  worstMs: number;
+  /** 折合丢掉的总帧数。 */
+  totalDropped: number;
+  /** 最近一次掉帧距今（ms）；没有记录时为 null。 */
+  sinceLastMs: number | null;
+}
+
+export function getJankSummary(now: number = Date.now()): PerfJankSummary {
+  let worst = 0;
+  let dropped = 0;
+  for (const item of jankFrames) {
+    worst = Math.max(worst, item.frameMs);
+    dropped += item.dropped;
+  }
+  const last = jankFrames[jankFrames.length - 1];
+  return {
+    count: jankFrames.length,
+    worstMs: worst,
+    totalDropped: dropped,
+    sinceLastMs: last ? Math.max(0, now - last.ts) : null,
+  };
+}
+
 /**
  * 模块归并：取 URL 路径中「已知顶层目录 + 下一级」为模块名
  * （如 components/cards/VideoCanvasCard.tsx → cards/VideoCanvasCard.tsx，
@@ -257,6 +323,7 @@ export function clearPerfTelemetry(): void {
   scriptAgg.clear();
   recentInteractions.length = 0;
   longFrames = [];
+  jankFrames = [];
 }
 
 const fmtMs = (ms: number): string => (ms >= 100 ? ms.toFixed(0) : ms.toFixed(1));
@@ -367,12 +434,29 @@ export function formatPerfLog(overview: PerfOverviewSnapshot): string {
         ? f.scripts.map(s => `${s.fn || '(匿名)'} ${fmtMs(s.ms)}ms`).join(' | ')
         : describeLongFrame(f);
       const suspect = f.recentControl ? `；交互关联控件 ${f.recentControl}` : '';
-      lines.push(`- [${fmtClock(f.ts)}] 帧长 ${fmtMs(f.durationMs)}ms（阻塞 ${fmtMs(f.blockingMs)}ms${breakdown}）— ${top}${suspect}`);
+      const origin = f.note ? `；来源 ${f.note}` : '';
+      lines.push(`- [${fmtClock(f.ts)}] 帧长 ${fmtMs(f.durationMs)}ms（阻塞 ${fmtMs(f.blockingMs)}ms${breakdown}）— ${top}${suspect}${origin}`);
     }
   } else {
     lines.push('');
     lines.push('## 长帧记录');
     lines.push('- 采集期间未捕获到 >50ms 长帧');
+  }
+
+  // 掉帧（体感卡顿）：LoAF 看不见的部分也一并写进报告，否则"日志 0 条 + 明显卡顿"无法自证。
+  const summary = getJankSummary();
+  lines.push('');
+  lines.push(`## 掉帧记录（判定门槛 = 本地 vsync × 1.6，共 ${summary.count} 条）`);
+  if (summary.count === 0) {
+    lines.push('- 采集期间没有单帧超过 vsync × 1.6，即没有可感知的顿挫');
+  } else {
+    lines.push(`- 最差单帧 ${fmtMs(summary.worstMs)}ms | 折合丢帧 ${summary.totalDropped} | 最近一次 ${summary.sinceLastMs === null ? '—' : `${fmtMs(summary.sinceLastMs)}ms 前`}`);
+    for (const j of jankFrames.slice().reverse()) {
+      const ctx: string[] = [];
+      if (j.zoom !== undefined) ctx.push(`缩放 ${j.zoom.toFixed(2)}`);
+      if (j.tierSwitches !== undefined) ctx.push(j.tierSwitches > 0 ? `窗内换档 ${j.tierSwitches} 次` : '窗内无换档');
+      lines.push(`- [${fmtClock(j.ts)}] ${fmtMs(j.frameMs)}ms（vsync ${fmtMs(j.vsyncMs)}ms，丢 ${j.dropped} 帧）${ctx.length ? ` — ${ctx.join(' / ')}` : ''}`);
+    }
   }
 
   return lines.join('\n');

@@ -1,0 +1,551 @@
+{
+  "fixture": {
+    "count": 1000,
+    "uniqueUrls": true,
+    "uniquePixels": "每张图叠加唯一编号，底图来自两张实际巨图；并非1000张不同题材原图",
+    "sources": [
+      {
+        "width": 12580,
+        "height": 12000
+      },
+      {
+        "width": 16000,
+        "height": 12000
+      }
+    ]
+  },
+  "scenarios": [
+    {
+      "name": "1000 张同屏静止",
+      "startedAt": 44324.700000047684,
+      "endedAt": 47182.60000002384,
+      "elapsedMs": 2858,
+      "frames": 402,
+      "averageFps": 140.8,
+      "p95Ms": 7.4,
+      "maxMs": 20.6,
+      "over50ms": 0,
+      "mounted": 1000,
+      "tiers": {
+        "thumbnail": 1000
+      },
+      "pending": 0,
+      "heapMiB": 52
+    },
+    {
+      "name": "1000 张总览连续放大",
+      "startedAt": 47183.30000001192,
+      "endedAt": 48773.80000001192,
+      "elapsedMs": 1591,
+      "frames": 196,
+      "averageFps": 123.8,
+      "p95Ms": 13.9,
+      "maxMs": 62.5,
+      "over50ms": 2,
+      "mounted": 1,
+      "tiers": {
+        "standard": 1
+      },
+      "pending": 0,
+      "heapMiB": 47
+    },
+    {
+      "name": "细节视图连续平移",
+      "startedAt": 50481.30000001192,
+      "endedAt": 54110,
+      "elapsedMs": 3629,
+      "frames": 371,
+      "averageFps": 102.5,
+      "p95Ms": 20.8,
+      "maxMs": 104.3,
+      "over50ms": 7,
+      "mounted": 1,
+      "tiers": {
+        "standard": 1
+      },
+      "pending": 0,
+      "heapMiB": 57
+    },
+    {
+      "name": "细节缩回千图总览",
+      "startedAt": 54321.90000003576,
+      "endedAt": 55906.60000002384,
+      "elapsedMs": 1585,
+      "frames": 185,
+      "averageFps": 117.4,
+      "p95Ms": 14,
+      "maxMs": 76.3,
+      "over50ms": 2,
+      "mounted": 1000,
+      "tiers": {
+        "thumbnail": 901,
+        "standard": 99
+      },
+      "pending": 0,
+      "heapMiB": 69
+    },
+    {
+      "name": "暖缓存往返缩放",
+      "startedAt": 55907.60000002384,
+      "endedAt": 58699.10000002384,
+      "elapsedMs": 2792,
+      "frames": 331,
+      "averageFps": 118.9,
+      "p95Ms": 14,
+      "maxMs": 90.4,
+      "over50ms": 2,
+      "mounted": 1000,
+      "tiers": {
+        "thumbnail": 934,
+        "standard": 66
+      },
+      "pending": 0,
+      "heapMiB": 59
+    },
+    {
+      "name": "16000×12000 PNG 首次补高清（不含整份文档切换）",
+      "startedAt": 58907.90000003576,
+      "endedAt": 60474.200000047684,
+      "elapsedMs": 1566,
+      "frames": 222,
+      "averageFps": 142.1,
+      "p95Ms": 7.4,
+      "maxMs": 14.1,
+      "over50ms": 0,
+      "mounted": 1,
+      "tiers": {
+        "standard": 1
+      },
+      "pending": 0,
+      "heapMiB": 62
+    }
+  ],
+  "errors": [],
+  "hotpaths": {
+    "getBoundingClientRect": {
+      "count": 155,
+      "totalMs": 11.299999952316284,
+      "maxMs": 1.600000023841858,
+      "slow": []
+    },
+    "getScreenCTM": {
+      "count": 6,
+      "totalMs": 0.09999996423721313,
+      "maxMs": 0.09999996423721313,
+      "slow": []
+    },
+    "getContext": {
+      "count": 3,
+      "totalMs": 0.09999996423721313,
+      "maxMs": 0.09999996423721313,
+      "slow": []
+    }
+  },
+  "longTasks": [
+    {
+      "at": 43559.90000003576,
+      "duration": 95
+    },
+    {
+      "at": 43683.5,
+      "duration": 53
+    },
+    {
+      "at": 51938.40000003576,
+      "duration": 61
+    },
+    {
+      "at": 55364.10000002384,
+      "duration": 71
+    },
+    {
+      "at": 58122.5,
+      "duration": 66
+    },
+    {
+      "at": 58647.80000001192,
+      "duration": 71
+    },
+    {
+      "at": 58752.40000003576,
+      "duration": 63
+    },
+    {
+      "at": 60420.19999998808,
+      "duration": 65
+    }
+  ],
+  "longFrames": [
+    {
+      "at": 43613.30000001192,
+      "duration": 118.10000002384186,
+      "renderStart": 43712,
+      "styleAndLayoutStart": 43712.200000047684,
+      "scripts": [
+        {
+          "url": "http://127.0.0.1:6473/assets/index-xBOJL8jl.js",
+          "fn": "",
+          "position": 900507,
+          "invoker": "DOMWindow.onmessage",
+          "duration": 95.5,
+          "forcedLayout": 0
+        }
+      ]
+    },
+    {
+      "at": 43737,
+      "duration": 64.60000002384186,
+      "renderStart": 43796.90000003576,
+      "styleAndLayoutStart": 43799.200000047684,
+      "scripts": [
+        {
+          "url": "http://127.0.0.1:6473/assets/index-xBOJL8jl.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 53.59999996423721,
+          "forcedLayout": 0
+        }
+      ]
+    },
+    {
+      "at": 47303.90000003576,
+      "duration": 59.39999997615814,
+      "renderStart": 47360.80000001192,
+      "styleAndLayoutStart": 47361.200000047684,
+      "scripts": []
+    },
+    {
+      "at": 47410.5,
+      "duration": 84.40000003576279,
+      "renderStart": 47468.5,
+      "styleAndLayoutStart": 47493.200000047684,
+      "scripts": [
+        {
+          "url": "http://127.0.0.1:6473/assets/index-xBOJL8jl.js",
+          "fn": "O",
+          "position": 543166,
+          "invoker": "FrameRequestCallback",
+          "duration": 24,
+          "forcedLayout": 0
+        }
+      ]
+    },
+    {
+      "at": 51246.40000003576,
+      "duration": 55.59999996423721,
+      "renderStart": 51286.5,
+      "styleAndLayoutStart": 51299.700000047684,
+      "scripts": [
+        {
+          "url": "http://127.0.0.1:6473/assets/index-xBOJL8jl.js",
+          "fn": "",
+          "position": 542693,
+          "invoker": "TimerHandler:setTimeout",
+          "duration": 35,
+          "forcedLayout": 0
+        }
+      ]
+    },
+    {
+      "at": 51492.5,
+      "duration": 50.80000001192093,
+      "renderStart": 51495.30000001192,
+      "styleAndLayoutStart": 51532.40000003576,
+      "scripts": [
+        {
+          "url": "http://127.0.0.1:6473/assets/index-xBOJL8jl.js",
+          "fn": "O",
+          "position": 543166,
+          "invoker": "FrameRequestCallback",
+          "duration": 35.39999997615814,
+          "forcedLayout": 0
+        }
+      ]
+    },
+    {
+      "at": 51991.30000001192,
+      "duration": 109.5,
+      "renderStart": 52088.40000003576,
+      "styleAndLayoutStart": 52100.80000001192,
+      "scripts": [
+        {
+          "url": "http://127.0.0.1:6473/assets/index-xBOJL8jl.js",
+          "fn": "",
+          "position": 877563,
+          "invoker": "TimerHandler:setTimeout",
+          "duration": 61.799999952316284,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:6473/assets/index-xBOJL8jl.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 24.80000001192093,
+          "forcedLayout": 0
+        }
+      ]
+    },
+    {
+      "at": 52334.40000003576,
+      "duration": 58.19999998807907,
+      "renderStart": 52390.40000003576,
+      "styleAndLayoutStart": 52391.10000002384,
+      "scripts": []
+    },
+    {
+      "at": 52479.10000002384,
+      "duration": 71.80000001192093,
+      "renderStart": 52548.10000002384,
+      "styleAndLayoutStart": 52548.90000003576,
+      "scripts": [
+        {
+          "url": "http://127.0.0.1:6473/assets/index-xBOJL8jl.js",
+          "fn": "",
+          "position": 542693,
+          "invoker": "TimerHandler:setTimeout",
+          "duration": 21.400000035762787,
+          "forcedLayout": 0
+        }
+      ]
+    },
+    {
+      "at": 52557.10000002384,
+      "duration": 56.10000002384186,
+      "renderStart": 52611.10000002384,
+      "styleAndLayoutStart": 52611.700000047684,
+      "scripts": []
+    },
+    {
+      "at": 52623.200000047684,
+      "duration": 73.59999996423721,
+      "renderStart": 52692.30000001192,
+      "styleAndLayoutStart": 52693.5,
+      "scripts": []
+    },
+    {
+      "at": 52697.80000001192,
+      "duration": 75.40000003576279,
+      "renderStart": 52750.200000047684,
+      "styleAndLayoutStart": 52770.90000003576,
+      "scripts": [
+        {
+          "url": "http://127.0.0.1:6473/assets/index-xBOJL8jl.js",
+          "fn": "O",
+          "position": 543166,
+          "invoker": "FrameRequestCallback",
+          "duration": 20,
+          "forcedLayout": 0
+        }
+      ]
+    },
+    {
+      "at": 52805.30000001192,
+      "duration": 52.80000001192093,
+      "renderStart": 52853.5,
+      "styleAndLayoutStart": 52854.700000047684,
+      "scripts": []
+    },
+    {
+      "at": 55086.30000001192,
+      "duration": 74.40000003576279,
+      "renderStart": 55137.80000001192,
+      "styleAndLayoutStart": 55157.40000003576,
+      "scripts": [
+        {
+          "url": "http://127.0.0.1:6473/assets/index-xBOJL8jl.js",
+          "fn": "",
+          "position": 542693,
+          "invoker": "TimerHandler:setTimeout",
+          "duration": 41.90000003576279,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:6473/assets/index-xBOJL8jl.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 7.800000011920929,
+          "forcedLayout": 0
+        }
+      ]
+    },
+    {
+      "at": 55419,
+      "duration": 84.30000001192093,
+      "renderStart": 55491.700000047684,
+      "styleAndLayoutStart": 55491.700000047684,
+      "scripts": [
+        {
+          "url": "http://127.0.0.1:6473/assets/index-xBOJL8jl.js",
+          "fn": "",
+          "position": 877563,
+          "invoker": "TimerHandler:setTimeout",
+          "duration": 71.09999996423721,
+          "forcedLayout": 0
+        }
+      ]
+    },
+    {
+      "at": 57978.30000001192,
+      "duration": 50.69999998807907,
+      "renderStart": 58017.10000002384,
+      "styleAndLayoutStart": 58027.200000047684,
+      "scripts": [
+        {
+          "url": "http://127.0.0.1:6473/assets/index-xBOJL8jl.js",
+          "fn": "",
+          "position": 542693,
+          "invoker": "TimerHandler:setTimeout",
+          "duration": 35.5,
+          "forcedLayout": 0
+        }
+      ]
+    },
+    {
+      "at": 58047.10000002384,
+      "duration": 77.39999997615814,
+      "renderStart": 58120.10000002384,
+      "styleAndLayoutStart": 58122.700000047684,
+      "scripts": []
+    },
+    {
+      "at": 58162.5,
+      "duration": 98.60000002384186,
+      "renderStart": 58246.10000002384,
+      "styleAndLayoutStart": 58259.80000001192,
+      "scripts": [
+        {
+          "url": "http://127.0.0.1:6473/assets/index-xBOJL8jl.js",
+          "fn": "",
+          "position": 877563,
+          "invoker": "TimerHandler:setTimeout",
+          "duration": 66.5,
+          "forcedLayout": 0
+        }
+      ]
+    },
+    {
+      "at": 58698.90000003576,
+      "duration": 77.5,
+      "renderStart": 58774.30000001192,
+      "styleAndLayoutStart": 58774.5,
+      "scripts": [
+        {
+          "url": "http://127.0.0.1:6473/assets/index-xBOJL8jl.js",
+          "fn": "",
+          "position": 900507,
+          "invoker": "DOMWindow.onmessage",
+          "duration": 71.10000002384186,
+          "forcedLayout": 0
+        }
+      ]
+    },
+    {
+      "at": 58807.700000047684,
+      "duration": 64.5,
+      "renderStart": 58871.60000002384,
+      "styleAndLayoutStart": 58871.700000047684,
+      "scripts": [
+        {
+          "url": "http://127.0.0.1:6473/assets/index-xBOJL8jl.js",
+          "fn": "",
+          "position": 900507,
+          "invoker": "DOMWindow.onmessage",
+          "duration": 63,
+          "forcedLayout": 0
+        }
+      ]
+    },
+    {
+      "at": 60474.10000002384,
+      "duration": 83,
+      "renderStart": 60541.40000003576,
+      "styleAndLayoutStart": 60541.40000003576,
+      "scripts": [
+        {
+          "url": "http://127.0.0.1:6473/assets/index-xBOJL8jl.js",
+          "fn": "",
+          "position": 900507,
+          "invoker": "DOMWindow.onmessage",
+          "duration": 65,
+          "forcedLayout": 0
+        }
+      ]
+    }
+  ],
+  "environment": {
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+    "viewport": [
+      1600,
+      948
+    ],
+    "dpr": 1.0000000298023224,
+    "visibility": "visible"
+  },
+  "coldLoad": {
+    "ms": 710,
+    "mounted": 1000,
+    "tiers": {
+      "thumbnail": 1000
+    },
+    "pending": 0,
+    "heapMiB": 48
+  },
+  "firstDetailMs": 204,
+  "detail": {
+    "mounted": 1,
+    "tiers": {
+      "standard": 1
+    },
+    "pending": 0,
+    "heapMiB": 58,
+    "tileCount": 12,
+    "tileSamples": [
+      {
+        "key": "b41003f0658d7b2bf00fb2a8bd73089c6086560c/12/3/2|b41003f0658d7b2bf00fb2a8bd73089c6086560c/12/2/2|b41003f0658d7b2bf00fb2a8bd73089c6086560c/12/3/3|b41003f0658d7b2bf00fb2a8bd73089c6086560c/12/2/3|b41003f0658d7b2bf00fb2a8bd73089c6086560c/12/4/2|b41003f0658d7b2bf00fb2a8bd73089c6086560c/12/4/3|b41003f0658d7b2bf00fb2a8bd73089c6086560c/12/3/1|b41003f0658d7b2bf00fb2a8bd73089c6086560c/12/2/1|b41003f0658d7b2bf00fb2a8bd73089c6086560c/12/1/2|b41003f0658d7b2bf00fb2a8bd73089c6086560c/12/1/3|b41003f0658d7b2bf00fb2a8bd73089c6086560c/12/4/1|b41003f0658d7b2bf00fb2a8bd73089c6086560c/12/1/1",
+        "screenWidth": 1942
+      }
+    ],
+    "samples": [
+      {
+        "id": "image500",
+        "tier": "standard",
+        "screenLongest": 3792,
+        "src": "/api/local/thumb?root=fixture&rel=500.jpg&pw=1024"
+      }
+    ]
+  },
+  "warmReload": {
+    "ms": 104,
+    "mounted": 1000,
+    "tiers": {
+      "thumbnail": 941,
+      "standard": 59
+    },
+    "pending": 0,
+    "heapMiB": 72
+  },
+  "pngRestoreMs": 101,
+  "pngDetail": {
+    "tileCount": 20,
+    "mounted": 1,
+    "tiers": {
+      "standard": 1
+    },
+    "pending": 0,
+    "heapMiB": 62
+  },
+  "finishedAt": "2026-11-23T22:23:49.176Z",
+  "server": {
+    "requests": 2156,
+    "generated": 2156,
+    "bytes": 78217356,
+    "originalRequests": 0,
+    "maxActive": 2,
+    "detailRequests": 152,
+    "detailBytes": 27853088,
+    "rssMiB": 255
+  }
+}

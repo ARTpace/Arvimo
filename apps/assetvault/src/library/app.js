@@ -15,7 +15,7 @@ import {createResourceUsagePanel} from './resource-usage.js';
 import {compactPreview,setupPreviewSidebarToggle} from './preview-sidebar.js';
 import {createPlatformSettingsCard} from './platform-settings.js';
 import {askText,askConfirm,askNotice,askChoice} from './ask-dialog.js';
-import {thumbSrc,visualTagSrc} from './image-src.js';
+import {visualTagSrc,sizedThumbSrc} from './image-src.js';
 import {enabledPlatform,platformForFeed} from './platforms.js';
 import {createDownloadUI} from './download-ui.js';
 import {isLanVisitor} from './visitor-mode.js';
@@ -99,7 +99,7 @@ import {createBackupPanel} from './backup-panel.js';
 import {createStorePanel} from './store-panel.js';
 import {createSemanticSearch} from './semantic-search.js';
 import {initSearchMotion} from './search-motion.js';
-import {initSearchIsland} from './search-island.js';
+import {initSearchIsland,showIslandNotice} from './search-island.js';
 import {createMascotAssistant} from './mascot-assistant.js';
 import {setupMascotDeveloper} from './mascot-developer.js';
 import {createAssistantDownloads} from './assistant-downloads.js';
@@ -392,7 +392,7 @@ async function scanLibraryFiles(manual=false){
 // 阶段 4：高级检索激活时「加载更多」改走服务端按页取数，回调由 advanced-query.js 挂到 state 上。
 const paging=createLibraryPaging({$,state,onMore:()=>renderGrid(),onRemoteMore:()=>state.onRemoteMore?.(),icon});
 const libraryScope=()=>boardHub?.store.activeId?'board:'+boardHub.store.activeId:cardGroups?.scope()||(localFiles.albumFolderActive()?'folder:'+localFiles.albumFolderScope():'library');
-const view=createLibraryView({libraryScope,activeBoardId:()=>boardHub?.store.activeId,$,icon,esc,fmt,pageRows:rows=>paging.slice(rows,{scope:libraryScope(),local:localFiles.albumFolderActive()&&!state.search&&!boardHub?.store.activeId}),localTags:model=>tagsFor(state,model),localPackages:()=>localFiles.packages(),localEntries:()=>localFiles.entries(),openImageGallery:options=>localFiles.openImageGallery(options),state,onAddCustomCategory:createCustomCategory,onDeleteCustomCategory:deleteCustomCategory,onPickCustomCategory:pickCustomCategory,queuePulse,cardView,composite,filtered,activeModes,galleryActive,categories:CATEGORIES,describeArt:request=>artstation.describe(request),artstationUI:()=>artstation,downloadsUI:()=>downloads,filterTreesUI:()=>filterTrees,mergedFiltersUI:()=>mergedFilters,findModel,sendControl,isVisitor:visitor,imageDownload,gltfPreview,extraCards,toast,openPictureBoard:board=>feed.openPictureBoard(board),openPictureAuthor:(url,platform)=>feed.openPictureAuthor(url,platform),onFabSeller:name=>searchFabSeller(name),backToPictureBoards:()=>feed.backToPictureBoards(),reloadPictureSite:()=>feed.reloadPictureSite(),openPictureUrl:(url,platform)=>feed.openPictureUrl(url,platform),refreshAssets:()=>scanLibraryFiles(true),applyLocalType,notifyCategory:label=>assistant.notify({type:'category',label})});
+const view=createLibraryView({libraryScope,activeBoardId:()=>boardHub?.store.activeId,$,icon,esc,fmt,pageRows:rows=>paging.slice(rows,{scope:libraryScope(),local:localFiles.albumFolderActive()&&!state.search&&!boardHub?.store.activeId}),localTags:model=>tagsFor(state,model),localPackages:()=>localFiles.packages(),localEntries:()=>localFiles.entries(),openImageGallery:options=>localFiles.openImageGallery(options),state,onAddCustomCategory:createCustomCategory,onDeleteCustomCategory:deleteCustomCategory,onPickCustomCategory:pickCustomCategory,queuePulse,cardView,composite,filtered,activeModes,galleryActive,categories:CATEGORIES,describeArt:request=>artstation.describe(request),artstationUI:()=>artstation,downloadsUI:()=>downloads,filterTreesUI:()=>filterTrees,mergedFiltersUI:()=>mergedFilters,findModel,sendControl,isVisitor:visitor,imageDownload,gltfPreview,extraCards,toast,openPictureBoard:board=>feed.openPictureBoard(board),openPictureAuthor:(url,platform)=>feed.openPictureAuthor(url,platform),onFabSeller:name=>searchFabSeller(name),backToPictureBoards:()=>feed.backToPictureBoards(),reloadPictureSite:()=>feed.reloadPictureSite(),openPictureUrl:(url,platform,options)=>feed.openPictureUrl(url,platform,options),refreshAssets:()=>scanLibraryFiles(true),applyLocalType,notifyCategory:label=>assistant.notify({type:'category',label})});
 // 画板视图：Artflow 完整应用以 iframe 装载（见 artflow-embed.js）。
 // 这里只负责「资产 → 画布」的解析与工具条动作；画布上的选择、框选、吸附、编队、
 // 撤销、便签/文字/形状/绘制等全部由 Artflow 自己提供，交互行为与它独立运行时一致。
@@ -408,13 +408,26 @@ function canvasKindOf(model){
  if(/\.(mp4|webm|mov)(\?|$)/i.test(String(model.thumbnail||'')))return 'video';
  return 'image';
 }
-/** 把 uid 解析成画布要的三件事：图、类型、名字。查不到 = 资产已从库里删掉，返回 null 让卡片显示失效。 */
+/** 把 uid 解析成画布要的三件事：图、类型、名字。查不到 = 资产已从库里删掉，返回 null 让卡片显示失效。
+ *  图本身按 LOD 四档给：src=标准档（≤1024，画布把它当 href）、thumbnail/medium/original 各一档。
+ *  服务端 /api/local/thumb 与 /api/image 都支持 w=，档位只是一串参数，不额外解码、不内嵌像素。 */
+const CANVAS_TIERS=raw=>{
+ const base=String(raw||'');
+ if(!base)return null;
+ return {
+  src:sizedThumbSrc(base,1024),
+  thumbnail:sizedThumbSrc(base,256),
+  medium:sizedThumbSrc(base,512),
+  original:sizedThumbSrc(base,256,{full:true}),
+ };
+};
 function resolveCanvasAsset(uid){
  if(!uid)return null;
  if(uid.startsWith('local:')){
   const [root,...rest]=uid.slice(6).split('|');
   const rel=rest.join('|');
-  return {src:`/api/local/thumb?root=${encodeURIComponent(root)}&rel=${encodeURIComponent(rel)}&w=512`,kind:'image',name:rel.split('/').pop()||'本地文件'};
+  const tiers=CANVAS_TIERS(`/api/local/thumb?root=${encodeURIComponent(root)}&rel=${encodeURIComponent(rel)}`);
+  return {...tiers,kind:'image',name:rel.split('/').pop()||'本地文件'};
  }
  // 本地图片序列：封面用首帧缩略图，画布把它当一张图铺进去（序列本身是资产，画板是容器）。
  if(uid.startsWith('seq:')){
@@ -422,12 +435,17 @@ function resolveCanvasAsset(uid){
   if(!seq)return null;
   const cover=seq.cover||seq.frames[0];
   if(!cover)return null;
-  return {src:`/api/local/thumb?root=${encodeURIComponent(cover.root||seq.root)}&rel=${encodeURIComponent(cover.rel)}&w=512`,kind:'image',name:seq.label||'图片序列'};
+  const tiers=CANVAS_TIERS(`/api/local/thumb?root=${encodeURIComponent(cover.root||seq.root)}&rel=${encodeURIComponent(cover.rel)}`);
+  return {...tiers,kind:'image',name:seq.label||'图片序列'};
  }
  const model=findModel(uid);
  if(!model)return null;
  const raw=model.thumbnail||model.thumb||'';
- return {src:thumbSrc(raw),kind:canvasKindOf(model),name:model.name||model.title||'未命名'};
+ const tiers=CANVAS_TIERS(raw);
+ if(!tiers)return null;
+ // 原图档只给 LOD 准入用（放大到 1:1 才换），准入预算按真实像素算，所以宽高必须准。
+ return {...tiers,kind:canvasKindOf(model),name:model.name||model.title||'未命名',
+  pixelWidth:Number(model.width)||0,pixelHeight:Number(model.height)||0};
 }
 let canvasEntry=null;
 function enterCanvas(){
@@ -550,7 +568,21 @@ const {requestFeed,startSearch:runSearch,submitLink}=feed;
 let searchMotionToken=0;
 let localSearch,imageSearch,semanticSearch;
 let expandSearchQuery=async()=>{};
-const assistantDownloads=createAssistantDownloads(event=>assistant?.notify(event));
+const failedIslandDownloads=new Set();
+const assistantDownloads=createAssistantDownloads((event,failedIds=[])=>{
+ if(event.phase==='completed'&&showIslandNotice(`${event.count} 个文件已下载`))return;
+ if(event.phase==='failed'){
+  for(const id of failedIds)failedIslandDownloads.add(id);
+  if(showIslandNotice(`下载失败 · ${failedIslandDownloads.size} 项`,async()=>{
+   for(const id of [...failedIslandDownloads]){
+    if(downloads.jobs.find(job=>job.id===id)?.state==='failed'&&!await downloads.retry(id))continue;
+    failedIslandDownloads.delete(id);
+   }
+   return failedIslandDownloads.size===0;
+  }))return;
+ }
+ assistant?.notify(event);
+});
 async function startSearch(options){
  if(state.route==='library'){localSearch?.search();return;}
  if(pictureLocalSearchable(state.pictureSite)&&!/^https?:\/\//i.test($('#asset-query').value.trim())){
@@ -564,6 +596,10 @@ async function startSearch(options){
  try{if(options?.record)await expandSearchQuery();const result=await runSearch(options);if(token===searchMotionToken&&state.route==='discover'){
   const ok=!activeModes().some(mode=>state.feeds[mode]?.error)&&!state.pictureSite?.error;
   panel?.dispatchEvent(new CustomEvent('search-motion-state',{detail:{busy:false,ok}}));
+  if(ok&&$('#asset-query').value.trim()){
+   const count=state.pictureSite?.total??state.pictureSite?.items?.length??composite().rows.length;
+   showIslandNotice(count?`找到 ${count} 项`:'没有找到匹配项');
+  }
   if(ok&&$('#asset-query').value.trim()&&!state.pictureSite&&!composite().rows.length)assistant?.notify({type:'empty'});
  }return result;}
  catch(error){if(token===searchMotionToken&&state.route==='discover')panel?.dispatchEvent(new CustomEvent('search-motion-state',{detail:{busy:false,ok:false}}));throw error;}
@@ -1031,7 +1067,7 @@ function renderFilters(platform){
  const empty=$('#filters-platform-empty');
  if(empty){
   empty.hidden=filterRows.length>0;
-  empty.textContent=filterRows.length?'':((platform.id==='500px'||platform.id==='flickr')
+  empty.textContent=filterRows.length?'':((['500px','flickr','threejs'].includes(platform.id))
    ?''   // 分类控件已由 library-view 注入到本抽屉（#filters-picture-cats），不要再叠一句提示
    :platform.picture
    ?`${platform.label} 暂未接入原站分类筛选。可在上方粘贴作品页、作者页或标签页链接浏览。`
@@ -1855,6 +1891,7 @@ syncSelectionUI=()=>{
  };
  syncPlatformLogins().catch(()=>{});
  window.addEventListener('focus',()=>{if(Date.now()-loginSyncAt>10000)syncPlatformLogins().catch(()=>{});});
+ setInterval(()=>{if(!document.hidden)syncPlatformLogins().catch(()=>{});},30000);
  contentModes=createContentKindTabs({host:$('#content-kind-tabs'),state,esc,readKind:()=>$('#local-kind')?.value||'',onPick:applyModeTab,onExit:exitContentMode});   // 顶部模式轨：每个模式一枚常驻图标，不显示数量 / 平台，再点当前模式或 Esc 退回全部
  setupCategoryOrder({root:document,state,onChange:()=>{persistNow();contentModes.render();view.refreshCategories();}});
  contentModes.render();
@@ -2071,6 +2108,10 @@ $('#search-platform').onchange=e=>{
 $('#empty-explore').onclick=()=>{const alternative=state.route==='discover'&&platformById(state.platform).searchAlternative;const keyword=$('#asset-query').value.trim();if(alternative&&keyword&&!/^https?:\/\//i.test(keyword))return feed.openPictureUrl(keyword,alternative);if(state.route!=='discover')route('discover');writeSearch({sort:'popular'});refreshTopicStrip();startSearch();};
  localSearch=bindLocalSearch({$,state,renderGrid,parse:parseLocal,inputSelector:'#asset-query',enabled:()=>state.route==='library',onState:detail=>{
   $('#search-panel').dispatchEvent(new CustomEvent('search-motion-state',{detail}));
+  if(detail.ok&&state.route==='library'&&state.search.trim()){
+   const count=filtered().length+extraCards().length;
+   showIslandNotice(count?`找到 ${count} 项`:'没有找到匹配项');
+  }
   if(detail.ok&&state.route==='library'&&state.search.trim()&&!filtered().length&&!extraCards().length)assistant.notify({type:'empty'});
  }});
  imageSearch=bindImageSearch({$,state,renderGrid,writeSearch,startSearch,inputSelector:'#asset-query',onState:detail=>{

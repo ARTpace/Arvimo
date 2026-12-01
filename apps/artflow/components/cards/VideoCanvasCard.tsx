@@ -36,6 +36,26 @@ function moveFromKeyboard(event: React.KeyboardEvent<HTMLDivElement>) {
   svg.dispatchEvent(new MouseEvent('mouseup', { ...options, ...end, buttons: 0 }));
 }
 
+/**
+ * 移出视口（含被视口剔除 display:none）的视频不该继续解码：4K 视频在后台解码会
+ * 一直吃 CPU/GPU，画布拖动缩放就表现为整块发黏。这里只暂停，不自动恢复播放。
+ *
+ * 用 ref 回调而不是 useEffect：这个组件在 SSR / 校验脚本里会被当普通函数调用
+ * （check-media-cards.cjs 直接 render 它的返回值），带 hook 会炸 Invalid hook call。
+ * IntersectionObserver 对 target 是弱引用，元素卸载后自然可回收。
+ */
+const videoObservers = new WeakMap<HTMLVideoElement, IntersectionObserver>();
+const observeVideoVisibility = (video: HTMLVideoElement | null) => {
+  if (!video || typeof IntersectionObserver === 'undefined' || videoObservers.has(video)) return;
+  const observer = new IntersectionObserver(entries => {
+    const entry = entries.find(candidate => candidate.target === video);
+    if (!entry) return;
+    if (!entry.isIntersecting && !video.paused) video.pause();
+  });
+  observer.observe(video);
+  videoObservers.set(video, observer);
+};
+
 /** Native media controls consume gestures; the thin in-content handle remains a canvas drag target. */
 export const VideoCanvasCard: React.FC<{
   element: VideoElement;
@@ -45,6 +65,7 @@ export const VideoCanvasCard: React.FC<{
   <div data-video-player data-selected={isSelected || undefined} className="relative w-full h-full rounded-lg"
     style={{ background: '#000' }}>
     <video
+      ref={observeVideoVisibility}
       src={element.href}
       preload="none"
       controls

@@ -151,49 +151,20 @@ const jwtPayload = (value) => {
   return parts.length === 3 ? base64Json(parts[1]) : null;
 };
 
-const LOGIN_PROBES = Object.freeze({
-  // 站酷：真正的登录凭证是 `.zcool.com.cn` 上的 `zcool_logon_new`，
-  //   格式 `{userId}|||null||null|{yyyyMMddHHmmss}|{签名}` —— 未登录时没有这个 cookie，或首段是 0。
-  //   注意 `www.` 上的 `session` 是 SSR 层的匿名会话，登录后照样是 `{"currentUser":null}`，
-  //   拿它判断会一直显示「未登录」（2026-10-27 实测踩过）。
-  'zcool.com.cn': (cookies) => {
-    const logon = cookies.find((c) => c.name === 'zcool_logon_new');
-    if (logon) {
-      // 值里的分隔符是 URL 编码的 `%7C`，不先解码就切不开（实测：`25162242%7C%7C%7Cnull%7C…`）。
-      let text = String(logon.value || '');
-      try { text = decodeURIComponent(text); } catch { /* 已经是明文就原样用 */ }
-      const uid = Number(text.split('|')[0]);
-      return Number.isFinite(uid) && uid > 0;
-    }
-    const row = cookies.find((c) => c.name === 'session');
-    if (!row) return null;
-    const data = base64Json(row.value);
-    if (!data || !('currentUser' in data)) return null;
-    return Boolean(data.currentUser);
-  },
-  // 500px：`x-500px-access-token-prod` 是 JWT，登录后才带 sub（用户 id）+ iss:"u"。
-  // 匿名访客只有 device-id，没有 access-token。
-  // 小红书：登录后才有 web_session。匿名浏览只有 a1 / webId。
-  'xiaohongshu.com': (cookies) => cookies.some((c) => c.name === 'web_session' && String(c.value || '').length > 8) ? true : null,
-  // Flickr：登录后写 cookie_session。没有这条就还是访客。
-  'flickr.com': (cookies) => cookies.some((c) => c.name === 'cookie_session' && String(c.value || '').length > 8) ? true : null,
-  '500px.com': (cookies) => {
-    const row = cookies.find((c) => c.name === 'x-500px-access-token-prod');
-    if (!row) return null;
-    const payload = jwtPayload(row.value);
-    if (!payload) return null;
-    return Boolean(payload.sub) && Number(payload.exp || 0) * 1000 > Date.now();
-  },
-});
+const verifiedLogin = new Map();
+const LOGIN_VERIFICATION_MS = 5 * 60 * 1000;
 
-/** 按注册域整体判一次登录态：cookie 会分散在 `www.` 和 `.` 两个域上，只看一行会漏。
- *  返回 true=确认已登录 / false=确认未登录 / null=这个站没有判据（前端只敢说「已存 cookie」）。 */
+export function recordPlatformLogin(host, loggedIn) {
+  verifiedLogin.set(siteKey(host), { loggedIn, checkedAt: Date.now() });
+}
+
 function probeLogin(key, all) {
-  const probe = LOGIN_PROBES[key];
-  if (!probe) return null;
-  const list = all.filter((c) => siteKey(c.domain) === key);
-  if (!list.length) return null;
-  try { return probe(list); } catch { return null; }
+  const observed = verifiedLogin.get(key);
+  if (observed && Date.now() - observed.checkedAt < LOGIN_VERIFICATION_MS) return observed.loggedIn;
+  if (key !== '500px.com') return null;
+  const token = all.find(c => siteKey(c.domain) === key && c.name === 'x-500px-access-token-prod');
+  const payload = token && jwtPayload(token.value);
+  return payload?.exp && Number(payload.exp) * 1000 <= Date.now() ? false : null;
 }
 
 /** 某站是不是真的登录了（null = 无法判定）。窗口关闭后、面板染色都用它。 */
@@ -257,6 +228,8 @@ export function cookieExpiresFor(value) {
 }
 
 export function clearCookies(domain = '') {
+  if (domain) verifiedLogin.delete(siteKey(domain));
+  else verifiedLogin.clear();
   if (!domain) { persist([]); return 0; }
   // 按注册域比：清 bing.com 要连带清掉 www.bing.com / .hm.baidu.com 这类子域写入的 cookie。
   const key = siteKey(domain);

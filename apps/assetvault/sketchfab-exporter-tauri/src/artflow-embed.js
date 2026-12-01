@@ -1,384 +1,645 @@
-// artflow-embed.js —— 把 Artflow 完整应用当 iframe 装进画板视图，并接上资产库。
-//
-// 为什么是 iframe，而不是把 Artflow 源码搬进 AssetVault：
-//   Artflow 是独立的 React + TypeScript 应用（自带 Tailwind 编译、插件系统、AI 接入，
-//   无限画布的手势状态机约一万行）。搬源码进来等于把它的构建链也搬进来，两边都维护不动；
-//   作为 iframe 装载则 Artflow 自己构建、自己升级，AssetVault 只负责「资产通道」这一件事。
-//
-// 资产通道（postMessage，同源）：
-//   宿主 → 画布   assetvault:import-refs { refs: {uid,src,name,kind,mimeType}[] }   ← 引用导入（不解码、不内嵌）
-//                assetvault:command     { command: 'fit' | 'arrange' | 'snapshot' }
-//   画布 → 宿主   assetvault:ready
-//                assetvault:import-result  { ok, count, message? }
-//                assetvault:snapshot-result { elements }
-//
-// 为什么传引用（URL）而不是 File：画布只存真实 URL，渲染时按 src 实时取图，
-// 存档（projectDocument v2）对 href 透明，只存 URL —— 画布成为资产库的活视图，
-// 不把像素再烤成 data URL 存第二份。本地资产端点按 root 白名单鉴权、不强制自定义头，
-// iframe 同源直接加载即可。
+// src/library/image-src.js
+var SAME_ORIGIN = /^\/(?!\/)/;
+var INLINE = /^(blob:|data:)/i;
+function thumbSrc(raw, { rendition = "", full = false, card = false, width = 0 } = {}) {
+  const url = String(raw || "").trim();
+  if (!url) return "";
+  if (SAME_ORIGIN.test(url) || INLINE.test(url)) return url;
+  const params = [`url=${encodeURIComponent(url)}`];
+  if (rendition) params.push(`rendition=${encodeURIComponent(rendition)}`);
+  if (full) params.push("full=1");
+  else if (card) params.push("card=1");
+  else if (width > 0) params.push(`pw=${Math.round(width)}`);
+  return `/api/image?${params.join("&")}`;
+}
+function sizedThumbSrc(raw, width, { full = false } = {}) {
+  const url = String(raw || "").trim();
+  if (!url) return "";
+  if (INLINE.test(url)) return url;
+  if (SAME_ORIGIN.test(url)) {
+    try {
+      const u = new URL(url, "http://av.local");
+      if (u.pathname === "/api/local/thumb") {
+        if (full) {
+          u.searchParams.set("full", "1");
+        } else {
+          u.searchParams.delete("full");
+          u.searchParams.delete("purpose");
+          u.searchParams.delete("w");
+          u.searchParams.set("pw", String(Math.round(width)));
+        }
+        return u.pathname + u.search;
+      }
+      if (u.pathname === "/api/image" && u.searchParams.get("url")) {
+        if (full) {
+          u.searchParams.delete("pw");
+          u.searchParams.delete("card");
+          u.searchParams.set("full", "1");
+        } else {
+          u.searchParams.delete("full");
+          u.searchParams.delete("card");
+          u.searchParams.delete("w");
+          u.searchParams.set("pw", String(Math.round(width)));
+        }
+        return u.pathname + u.search;
+      }
+      if (u.pathname === "/api/local/file") {
+        if (full) return url;
+        const root = u.searchParams.get("root");
+        const rel = u.searchParams.get("rel");
+        if (!root || !rel) return url;
+        const query = new URLSearchParams({ root, rel, pw: String(Math.round(width)) });
+        return "/api/local/thumb?" + query.toString();
+      }
+      return url;
+    } catch {
+      return url;
+    }
+  }
+  return full ? thumbSrc(url, { full: true }) : thumbSrc(url, { width });
+}
 
-const LOCAL_HEADERS={'X-SFX-Local':'1'};
-
-/** 桌面宿主统一接管右键拖窗，避免 SVG 内部把同一手势解释为相机或节点操作。 */
-export function bindCanvasWindowDrag(doc,dragWindow){
-  let down=null,suppressUntil=0;
-  const editable=target=>target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"])');
-  const start=event=>{
-    if(event.button!==2||event.buttons&1||editable(event.target))return;
-    suppressUntil=0;down={x:event.screenX,y:event.screenY};
-    // 单击仍由原来的 contextmenu 处理，只阻止画布内部启动另一套拖动。
+// src/library/artflow-embed.js
+var LOCAL_HEADERS = { "X-SFX-Local": "1" };
+var TIERED_LOCAL_PATH = /* @__PURE__ */ new Set(["/api/local/file", "/api/local/thumb", "/api/image"]);
+var tierSrcCache = /* @__PURE__ */ new Map();
+var tiersOf = (base) => {
+  let hit = tierSrcCache.get(base);
+  if (hit) return hit;
+  hit = { standard: sizedThumbSrc(base, 1024), thumbnail: sizedThumbSrc(base, 256), medium: sizedThumbSrc(base, 512) };
+  if (tierSrcCache.size > 4e3) tierSrcCache.clear();
+  tierSrcCache.set(base, hit);
+  return hit;
+};
+function upgradeCanvasRefs(document_) {
+  const assets = document_ && Array.isArray(document_.assets) ? document_.assets : null;
+  if (!assets) return false;
+  let changed = false;
+  for (const asset of assets) {
+    if (!asset || asset.kind !== "image" || !asset.locator) continue;
+    const base = asset.locator.previewRef || asset.locator.originalRef;
+    if (typeof base !== "string" || !base.startsWith("/api/")) continue;
+    let pathname = "";
+    try {
+      pathname = new URL(base, "http://av.local").pathname;
+    } catch {
+      continue;
+    }
+    if (!TIERED_LOCAL_PATH.has(pathname)) continue;
+    const { standard, thumbnail, medium } = tiersOf(base);
+    if (standard && asset.locator.previewRef !== standard) {
+      asset.locator.previewRef = standard;
+      changed = true;
+    }
+    if (thumbnail && asset.locator.thumbnailRef !== thumbnail) {
+      asset.locator.thumbnailRef = thumbnail;
+      changed = true;
+    }
+    if (medium && asset.locator.mediumRef !== medium) {
+      asset.locator.mediumRef = medium;
+      changed = true;
+    }
+  }
+  return changed;
+}
+function bindCanvasWindowDrag(doc, dragWindow) {
+  let down = null, suppressUntil = 0;
+  const editable = (target) => target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"])');
+  const start = (event) => {
+    if (event.button !== 2 || event.buttons & 1 || editable(event.target)) return;
+    suppressUntil = 0;
+    down = { x: event.screenX, y: event.screenY };
     event.stopImmediatePropagation();
   };
-  const move=event=>{
-    if(!down)return;
-    if(!(event.buttons&2)){down=null;return;}
-    if(Math.hypot(event.screenX-down.x,event.screenY-down.y)<6)return;
-    down=null;suppressUntil=Infinity;
-    event.preventDefault();event.stopImmediatePropagation();
-    // ponytail: 复用桌面窗口接口，不建立第二套坐标或窗口尺寸状态。
-    Promise.resolve().then(dragWindow).catch(error=>console.warn('[canvas] 拖动窗口失败',error));
+  const move = (event) => {
+    if (!down) return;
+    if (!(event.buttons & 2)) {
+      down = null;
+      return;
+    }
+    if (Math.hypot(event.screenX - down.x, event.screenY - down.y) < 6) return;
+    down = null;
+    suppressUntil = Infinity;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    Promise.resolve().then(dragWindow).catch((error) => console.warn("[canvas] \u62D6\u52A8\u7A97\u53E3\u5931\u8D25", error));
   };
-  const up=()=>{down=null;if(suppressUntil)suppressUntil=Date.now()+350;};
-  const context=event=>{
-    if(Date.now()>=suppressUntil)return;
-    suppressUntil=Date.now()+350;
-    event.preventDefault();event.stopImmediatePropagation();
+  const up = () => {
+    down = null;
+    if (suppressUntil) suppressUntil = Date.now() + 350;
   };
-  const win=doc.defaultView;
-  doc.addEventListener('mousedown',start,true);
-  win.addEventListener('mousemove',move,true);
-  win.addEventListener('mouseup',up,true);
-  win.addEventListener('blur',up);
-  win.addEventListener('contextmenu',context,true);
-  return ()=>{
-    doc.removeEventListener('mousedown',start,{capture:true});
-    win.removeEventListener('mousemove',move,{capture:true});
-    win.removeEventListener('mouseup',up,{capture:true});
-    win.removeEventListener('blur',up);
-    win.removeEventListener('contextmenu',context,{capture:true});
+  const context = (event) => {
+    if (Date.now() >= suppressUntil) return;
+    suppressUntil = Date.now() + 350;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  };
+  const win = doc.defaultView;
+  doc.addEventListener("mousedown", start, true);
+  win.addEventListener("mousemove", move, true);
+  win.addEventListener("mouseup", up, true);
+  win.addEventListener("blur", up);
+  win.addEventListener("contextmenu", context, true);
+  return () => {
+    doc.removeEventListener("mousedown", start, { capture: true });
+    win.removeEventListener("mousemove", move, { capture: true });
+    win.removeEventListener("mouseup", up, { capture: true });
+    win.removeEventListener("blur", up);
+    win.removeEventListener("contextmenu", context, { capture: true });
   };
 }
-const MAX_IMPORT=200;
-// 仅用于读取旧版浏览器回落存档；新存档由资产库 SQLite 统一管理。
-const BOARD_STORE_KEY='sfx-artflow-board-v1';
-const SAVE_DELAY=800;
-const documentKey=document=>JSON.stringify(document&&{...document,assets:document.assets?.map(asset=>({...asset,metadata:{}}))});
-
-/** 画板视图入口。返回一个和旧画布实现同形状的句柄，app.js 的调用点不用改。 */
-export function mountArtflow(host,{resolve,onCount,onStatus,onSynced,onOpenLibrary,trackLoading=work=>work()}={}){
-  if(!host)return null;
-  host.innerHTML='';
-
-  const frame=document.createElement('iframe');
-  let disposeWindowDrag=()=>{};
-  // 类名必须是 cv-artflow-frame，不能用旧的 .cv-frame：
-  // app.css 里 .cv-frame 是 tldraw 时代的类，带 pointer-events:none，
-  // 同名会命中这个 iframe，鼠标事件全被吞掉 —— 画布完全点不动。
-  frame.className='cv-artflow-frame';
-  frame.title='艺团画布';
-  frame.allow='clipboard-read; clipboard-write';
-  // 相对路径：Web 服务版解析成 /artflow/index.html，Tauri 桌面版解析成 src/artflow/index.html。
-  // 带时间戳：artflow 的 chunk 文件名带内容哈希，浏览器缓存住旧 index.html 就会去请求
-  // 上一版已被清理掉的 chunk → iframe 白屏。入口每次取新的，chunk 照旧走长缓存。
-  frame.src=new URL('artflow/index.html?v='+Date.now(),location.href).href;
-
-  const notice=document.createElement('div');
-  notice.className='cv-frame-notice';
-  notice.hidden=true;
-
+var MAX_IMPORT = 200;
+var BOARD_STORE_KEY = "sfx-artflow-board-v1";
+var SAVE_DELAY = 800;
+var documentKey = (document2) => JSON.stringify(document2 && { ...document2, assets: document2.assets?.map((asset) => ({ ...asset, metadata: {} })) });
+var documentKeyCache = /* @__PURE__ */ new WeakMap();
+var cachedDocumentKey = (document2) => {
+  if (!document2 || typeof document2 !== "object") return documentKey(document2);
+  const hit = documentKeyCache.get(document2);
+  if (hit !== void 0) return hit;
+  const key = documentKey(document2);
+  documentKeyCache.set(document2, key);
+  return key;
+};
+var slimBase = (base) => base ? { ...base, assets: (base.assets || []).map((asset) => ({ id: asset.id })) } : base;
+function mountArtflow(host, { resolve, onCount, onStatus, onSynced, onOpenLibrary, trackLoading = (work) => work() } = {}) {
+  if (!host) return null;
+  host.innerHTML = "";
+  const frame = document.createElement("iframe");
+  let disposeWindowDrag = () => {
+  };
+  frame.className = "cv-artflow-frame";
+  frame.title = "\u827A\u56E2\u753B\u5E03";
+  frame.allow = "clipboard-read; clipboard-write";
+  frame.src = new URL("artflow/index.html?v=" + Date.now(), location.href).href;
+  const notice = document.createElement("div");
+  notice.className = "cv-frame-notice";
+  notice.hidden = true;
   host.appendChild(frame);
   host.appendChild(notice);
-  let activeBoard='';
-  const showBoards=(boards,id=activeBoard)=>{
-    if(!Array.isArray(boards))return;
-    activeBoard=boards.some(board=>board.id===id)?id:boards[0]?.id||'';
+  let activeBoard = "";
+  const showBoards = (boards, id = activeBoard) => {
+    if (!Array.isArray(boards)) return;
+    activeBoard = boards.some((board) => board.id === id) ? id : boards[0]?.id || "";
   };
-  const openLibrary=async()=>{
-    if(dirty){post({type:'assetvault:command',command:'export-document'});if(!await whenSaved())return;}
-    if(activeBoard)onOpenLibrary?.(activeBoard);
+  const openLibrary = async () => {
+    if (dirty) {
+      post({ type: "assetvault:command", command: "export-document" });
+      if (!await whenSaved()) return;
+    }
+    if (activeBoard) onOpenLibrary?.(activeBoard);
   };
-
-  let ready=false;
-  let count=0;
-  let lastSignature='';
-  let saveTimer=0;
-  let initialized=false,dirty=false,busy=false,baseDocument=null,canvasBaseline=null,pendingBoard='';
-  let generation=0;
-  const importedSources=new Map();
-  const unavailableSources=new Set();
-  const waiters=[];
-  const savedWaiters=[];
-  const whenSaved=()=>!dirty&&!busy?Promise.resolve(true):new Promise(resolve=>savedWaiters.push(resolve));
-  const notifyReady=()=>{
-    ready=true;
-    while(waiters.length)waiters.shift()();
+  let ready = false;
+  let count = 0;
+  let lastSignature = "";
+  let saveTimer = 0;
+  let initialized = false, dirty = false, busy = false, baseDocument = null, canvasBaseline = null, pendingBoard = "";
+  let generation = 0;
+  const importedSources = /* @__PURE__ */ new Map();
+  const unavailableSources = /* @__PURE__ */ new Set();
+  const waiters = [];
+  const savedWaiters = [];
+  const whenSaved = () => !dirty && !busy ? Promise.resolve(true) : new Promise((resolve2) => savedWaiters.push(resolve2));
+  const notifyReady = () => {
+    ready = true;
+    while (waiters.length) waiters.shift()();
   };
-  const whenReady=()=>ready?Promise.resolve():new Promise(resolve=>waiters.push(resolve));
-
-  const status=(text,tone)=>onStatus?.(text,tone);
-
-  /** 文件先入库，文档只保存引用；base 用于合并库侧同时发生的成员变更。 */
-  const persist=async document=>{
-    if(!document||!initialized||busy)return;
-    if(documentKey(document)===documentKey(canvasBaseline)){dirty=false;while(savedWaiters.length)savedWaiters.shift()(true);if(pendingBoard)pull();return;}
-    busy=true;const version=generation;
-    try{
-      // Reuse the streaming file importer; project JSON never needs to contain large media bytes.
-      let unavailable=0;
-      for(const asset of document.assets||[]){
-        const source=asset.locator?.originalRef||asset.locator?.fileRef||asset.locator?.previewRef||'';
-        if(!/^(blob:|data:)/.test(source))continue;
-        if(unavailableSources.has(source)){unavailable++;continue;}
-        let uploaded=importedSources.get(source);
-        if(!uploaded){
-          let blob;
-          try{const response=await fetch(source);if(!response.ok)throw Error('画布素材读取失败');blob=await response.blob();}
-          catch(error){if(!source.startsWith('blob:'))throw error;unavailableSources.add(source);unavailable++;continue;}
-          const node=document.nodes?.find(node=>node.assetId===asset.id);
-          const extension=asset.locator.extension||asset.locator.format||blob.type.split('/')[1]?.replace('jpeg','jpg')||'bin';
-          const rawName=node?.properties?.name||`画布素材.${extension}`;
-          const name=/\.[a-z0-9]+$/i.test(rawName)?rawName:`${rawName}.${extension}`;
-          const res=await fetch('/api/library/drop-import',{method:'POST',headers:{...LOCAL_HEADERS,'X-AV-Drop-Name':encodeURIComponent(name),'X-AV-Canvas-Board':encodeURIComponent(node?.boardId||'')},body:blob});
-          const result=await res.json();if(!res.ok||!result.asset)throw Error(result.error||'画布素材入库失败');
-          uploaded={...result.asset,canvasImportBoard:node?.boardId};importedSources.set(source,uploaded);
+  const whenReady = () => ready ? Promise.resolve() : new Promise((resolve2) => waiters.push(resolve2));
+  const status = (text, tone) => onStatus?.(text, tone);
+  const persist = async (document2) => {
+    if (!document2 || !initialized || busy) return;
+    if (cachedDocumentKey(document2) === cachedDocumentKey(canvasBaseline)) {
+      dirty = false;
+      while (savedWaiters.length) savedWaiters.shift()(true);
+      if (pendingBoard) pull();
+      return;
+    }
+    busy = true;
+    const version = generation;
+    try {
+      let unavailable = 0;
+      for (const asset of document2.assets || []) {
+        const source = asset.locator?.originalRef || asset.locator?.fileRef || asset.locator?.previewRef || "";
+        if (!/^(blob:|data:)/.test(source)) continue;
+        if (unavailableSources.has(source)) {
+          unavailable++;
+          continue;
         }
-        asset.metadata={...asset.metadata,libraryUid:uploaded.uid,canvasImportBoard:uploaded.canvasImportBoard};
-        asset.sourceKind='external-reference';
-        asset.locator=asset.kind==='image'
-          ? {previewRef:uploaded.url,originalRef:uploaded.url,thumbnailRef:uploaded.thumbnail,mimeType:asset.locator.mimeType||'image/png',byteSize:uploaded.bytes}
-          : {...asset.locator,fileRef:uploaded.url};
+        let uploaded = importedSources.get(source);
+        if (!uploaded) {
+          let blob;
+          try {
+            const response = await fetch(source);
+            if (!response.ok) throw Error("\u753B\u5E03\u7D20\u6750\u8BFB\u53D6\u5931\u8D25");
+            blob = await response.blob();
+          } catch (error) {
+            if (!source.startsWith("blob:")) throw error;
+            unavailableSources.add(source);
+            unavailable++;
+            continue;
+          }
+          const node = document2.nodes?.find((node2) => node2.assetId === asset.id);
+          const extension = asset.locator.extension || asset.locator.format || blob.type.split("/")[1]?.replace("jpeg", "jpg") || "bin";
+          const rawName = node?.properties?.name || `\u753B\u5E03\u7D20\u6750.${extension}`;
+          const name = /\.[a-z0-9]+$/i.test(rawName) ? rawName : `${rawName}.${extension}`;
+          const res2 = await fetch("/api/library/drop-import", { method: "POST", headers: { ...LOCAL_HEADERS, "X-AV-Drop-Name": encodeURIComponent(name), "X-AV-Canvas-Board": encodeURIComponent(node?.boardId || "") }, body: blob });
+          const result2 = await res2.json();
+          if (!res2.ok || !result2.asset) throw Error(result2.error || "\u753B\u5E03\u7D20\u6750\u5165\u5E93\u5931\u8D25");
+          uploaded = { ...result2.asset, canvasImportBoard: node?.boardId };
+          importedSources.set(source, uploaded);
+        }
+        asset.metadata = { ...asset.metadata, libraryUid: uploaded.uid, canvasImportBoard: uploaded.canvasImportBoard };
+        asset.sourceKind = "external-reference";
+        asset.locator = asset.kind === "image" ? { previewRef: uploaded.url, originalRef: uploaded.url, thumbnailRef: uploaded.thumbnail, mimeType: asset.locator.mimeType || "image/png", byteSize: uploaded.bytes } : { ...asset.locator, fileRef: uploaded.url };
       }
-      const res=await fetch('/api/library/artflow-board',{
-        method:'PUT',headers:{...LOCAL_HEADERS,'Content-Type':'application/json'},body:JSON.stringify({document,base:canvasBaseline}),
+      const res = await fetch("/api/library/artflow-board", {
+        method: "PUT",
+        headers: { ...LOCAL_HEADERS, "Content-Type": "application/json" },
+        body: JSON.stringify({ document: document2, base: slimBase(canvasBaseline) })
       });
-      const result=await res.json();if(!res.ok)throw Error(result.error||'同步画板失败');
-      baseDocument=result.document;canvasBaseline=document;
+      const result = await res.json();
+      if (!res.ok) throw Error(result.error || "\u540C\u6B65\u753B\u677F\u5931\u8D25");
+      baseDocument = result.document;
+      canvasBaseline = document2;
+      const writtenEtag = res.headers.get("ETag");
+      if (writtenEtag) {
+        savedEtag = writtenEtag;
+        savedDocument = result.document;
+      }
       showBoards(baseDocument.boards);
-      if(version===generation){
-        dirty=false;
-        if(documentKey(document)!==documentKey(baseDocument)){canvasBaseline=baseDocument;post({type:'assetvault:command',command:'restore-document',document:baseDocument});}
+      if (version === generation) {
+        dirty = false;
+        if (documentKey(document2) !== cachedDocumentKey(baseDocument)) {
+          canvasBaseline = baseDocument;
+          post({ type: "assetvault:command", command: "restore-document", document: baseDocument });
+        }
       }
       onSynced?.(result);
-      if(unavailable)status(`${unavailable} 个旧临时素材已失效，请重新导入；其他画布与画板已同步`,'error');
-    }catch(error){dirty=true;while(savedWaiters.length)savedWaiters.shift()(false);status(`画板同步未完成：${error.message}`,'error');}
-    finally{busy=false;if(!dirty){while(savedWaiters.length)savedWaiters.shift()(true);}if(dirty&&version!==generation)scheduleSave();else if(!dirty&&pendingBoard)pull();}
-  };
-
-  /**
-   * 读存档：服务端优先，本地回落。
-   *
-   * 打开画布时这一发请求是整个画布里唯一「没人点也必须发」的网络调用，一旦它抛
-   * TypeError（Failed to fetch），画布会空白、只能重开。现实里这种情况多半是瞬时的：
-   * 界面刚重载 / 后台刚重启 / 请求被页面导航打断。之前一次失败就直接 toast
-   * 「网络请求失败，请检查网络、代理及后台服务」并把初始化整个中断 —— 见 2026-11-13 反馈。
-   * 现在：网络层失败先退避重试两次；仍失败才回落到本地副本，并给一句可执行的提示，
-   * 不再把画布留白。
-   */
-  let savedEtag='',savedDocument=null;
-  const fetchSaved=async()=>{
-    try{
-      const res=await fetch('/api/library/artflow-board',{headers:{...LOCAL_HEADERS,...(savedEtag&&savedDocument?{'If-None-Match':savedEtag}:{})},cache:'no-store'});
-      if(res.status===304&&savedDocument)return {saved:savedDocument};
-      if(res.ok){
-        const saved=await res.json();
-        savedEtag=res.headers.get('ETag')||'';savedDocument=saved||null;
-        return {saved:saved||null};
+      if (unavailable) status(`${unavailable} \u4E2A\u65E7\u4E34\u65F6\u7D20\u6750\u5DF2\u5931\u6548\uFF0C\u8BF7\u91CD\u65B0\u5BFC\u5165\uFF1B\u5176\u4ED6\u753B\u5E03\u4E0E\u753B\u677F\u5DF2\u540C\u6B65`, "error");
+    } catch (error) {
+      dirty = true;
+      while (savedWaiters.length) savedWaiters.shift()(false);
+      status(`\u753B\u677F\u540C\u6B65\u672A\u5B8C\u6210\uFF1A${error.message}`, "error");
+    } finally {
+      busy = false;
+      if (!dirty) {
+        while (savedWaiters.length) savedWaiters.shift()(true);
       }
-      if(res.status===404)return {saved:null};
-      return {error:Error('无法读取共享画板，请检查后台服务')};
-    }catch(error){return {network:error};}
-  };
-  const readSaved=async()=>{
-    let last=null;
-    for(const wait of [0,200,600]){
-      if(wait)await new Promise(done=>setTimeout(done,wait));
-      const result=await fetchSaved();
-      if(result.saved!==undefined)return result.saved;
-      if(result.error){status(result.error.message,'error');throw result.error;}
-      last=result.network;
+      if (dirty && version !== generation) scheduleSave();
+      else if (!dirty && pendingBoard) pull();
     }
-    if(last)console.warn('[canvas] 画板存档读取失败：',last.message);
-    let local=null;
-    try{local=JSON.parse(localStorage.getItem(BOARD_STORE_KEY)||'null');}catch{local=null;}
-    if(local){status('画板后台暂时没响应，已用本地副本打开','error');return local;}
-    const error=Error('画板后台暂时没有响应，请稍后重新打开画布');
-    status(error.message,'error');
+  };
+  let savedEtag = "", savedDocument = null;
+  const fetchSaved = async () => {
+    try {
+      const res = await fetch("/api/library/artflow-board", { headers: { ...LOCAL_HEADERS, ...savedEtag && savedDocument ? { "If-None-Match": savedEtag } : {} }, cache: "no-store" });
+      if (res.status === 304 && savedDocument) return { saved: savedDocument };
+      if (res.ok) {
+        const saved = await res.json();
+        savedEtag = res.headers.get("ETag") || "";
+        savedDocument = saved || null;
+        return { saved: saved || null };
+      }
+      if (res.status === 404) return { saved: null };
+      return { error: Error("\u65E0\u6CD5\u8BFB\u53D6\u5171\u4EAB\u753B\u677F\uFF0C\u8BF7\u68C0\u67E5\u540E\u53F0\u670D\u52A1") };
+    } catch (error) {
+      return { network: error };
+    }
+  };
+  const readSaved = async () => {
+    let last = null;
+    for (const wait of [0, 200, 600]) {
+      if (wait) await new Promise((done) => setTimeout(done, wait));
+      const result = await fetchSaved();
+      if (result.saved !== void 0) return result.saved;
+      if (result.error) {
+        status(result.error.message, "error");
+        throw result.error;
+      }
+      last = result.network;
+    }
+    if (last) console.warn("[canvas] \u753B\u677F\u5B58\u6863\u8BFB\u53D6\u5931\u8D25\uFF1A", last.message);
+    let local = null;
+    try {
+      local = JSON.parse(localStorage.getItem(BOARD_STORE_KEY) || "null");
+    } catch {
+      local = null;
+    }
+    if (local) {
+      status("\u753B\u677F\u540E\u53F0\u6682\u65F6\u6CA1\u54CD\u5E94\uFF0C\u5DF2\u7528\u672C\u5730\u526F\u672C\u6253\u5F00", "error");
+      return local;
+    }
+    const error = Error("\u753B\u677F\u540E\u53F0\u6682\u65F6\u6CA1\u6709\u54CD\u5E94\uFF0C\u8BF7\u7A0D\u540E\u91CD\u65B0\u6253\u5F00\u753B\u5E03");
+    status(error.message, "error");
     throw error;
   };
-
-  /** 画布内容变了就存档。合并高频变化（拖拽一次会连着推几十次快照）。 */
-  const scheduleSave=()=>{
-    if(!initialized)return;
-    dirty=true;generation++;
+  const scheduleSave = () => {
+    if (!initialized) return;
+    dirty = true;
+    generation++;
     clearTimeout(saveTimer);
-    saveTimer=setTimeout(()=>{
-      saveTimer=0;
-      post({type:'assetvault:command',command:'export-document'});
-    },SAVE_DELAY);
+    saveTimer = setTimeout(() => {
+      saveTimer = 0;
+      post({ type: "assetvault:command", command: "export-document" });
+    }, SAVE_DELAY);
   };
-  const pull=async()=>{
-    if(!initialized||dirty||busy)return;
-    busy=true;
-    try{
-      const saved=await readSaved();
-      if(!dirty&&saved&&saved!==baseDocument&&JSON.stringify(saved)!==JSON.stringify(baseDocument)){
-        baseDocument=saved;canvasBaseline=saved;
+  const docTextCache = /* @__PURE__ */ new WeakMap();
+  const documentText = (doc) => {
+    if (!doc) return "null";
+    const hit = docTextCache.get(doc);
+    if (hit !== void 0) return hit;
+    const text = JSON.stringify(doc);
+    docTextCache.set(doc, text);
+    return text;
+  };
+  const pull = async () => {
+    if (!initialized || dirty || busy) return;
+    busy = true;
+    try {
+      const saved = await readSaved();
+      if (saved && saved === baseDocument) {
+        if (pendingBoard) {
+          post({ type: "assetvault:command", command: "select-board", boardId: pendingBoard });
+          pendingBoard = "";
+        }
+        return;
+      }
+      upgradeCanvasRefs(saved);
+      if (!dirty && saved && documentText(saved) !== documentText(baseDocument)) {
+        baseDocument = saved;
+        canvasBaseline = saved;
         showBoards(saved.boards);
-        post({type:'assetvault:command',command:'restore-document',document:saved});
+        post({ type: "assetvault:command", command: "restore-document", document: saved });
         onSynced?.();
-      }else if(!dirty&&saved)baseDocument=saved;
-      if(pendingBoard){post({type:'assetvault:command',command:'select-board',boardId:pendingBoard});pendingBoard='';}
-    }catch{}finally{busy=false;if(dirty)scheduleSave();}
+      } else if (!dirty && saved) baseDocument = saved;
+      if (pendingBoard) {
+        post({ type: "assetvault:command", command: "select-board", boardId: pendingBoard });
+        pendingBoard = "";
+      }
+    } catch {
+    } finally {
+      busy = false;
+      if (dirty) scheduleSave();
+    }
   };
-
-  const onMessage=event=>{
-    if(event.source!==frame.contentWindow)return;
-    const data=event.data;
-    if(!data||typeof data.type!=='string')return;
-    if(data.type==='assetvault:ready'){
+  const onMessage = (event) => {
+    if (event.source !== frame.contentWindow) return;
+    const data = event.data;
+    if (!data || typeof data.type !== "string") return;
+    if (data.type === "assetvault:ready") {
       syncAppearance();
       status(null);
-      // 首次就绪：把上次的画板恢复回来（服务端存档优先，本地回落）。
-      readSaved().then(saved=>{
-        baseDocument=saved;canvasBaseline=saved;
+      readSaved().then((saved) => {
+        upgradeCanvasRefs(saved);
+        baseDocument = saved;
+        canvasBaseline = saved;
         showBoards(saved?.boards);
-        initialized=true;
-        if(saved)post({type:'assetvault:command',command:'restore-document',document:saved});
-        else {notifyReady();scheduleSave();}
+        initialized = true;
+        if (saved) post({ type: "assetvault:command", command: "restore-document", document: saved });
+        else {
+          notifyReady();
+          scheduleSave();
+        }
         onSynced?.();
-      }).catch(()=>{});
+      }).catch(() => {
+      });
       return;
     }
-    if(data.type==='assetvault:restore-result'){
-      if(!data.ok){status('画布恢复失败，原存档已保留','error');initialized=false;return;}
-      canvasBaseline=Array.isArray(baseDocument)?null:data.document;
+    if (data.type === "assetvault:restore-result") {
+      if (!data.ok) {
+        status("\u753B\u5E03\u6062\u590D\u5931\u8D25\uFF0C\u539F\u5B58\u6863\u5DF2\u4FDD\u7559", "error");
+        initialized = false;
+        return;
+      }
+      canvasBaseline = Array.isArray(baseDocument) ? null : data.document;
       notifyReady();
-      if(pendingBoard){post({type:'assetvault:command',command:'select-board',boardId:pendingBoard});pendingBoard='';}
-      scheduleSave();return;
-    }
-    if(data.type==='assetvault:document-changed'){showBoards(data.boards,data.activeBoardId);scheduleSave();return;}
-    if(data.type==='assetvault:open-library-board'){if(data.boardId)activeBoard=data.boardId;void openLibrary();return;}
-    if(data.type==='assetvault:import-result'){
-      if(data.ok)status(`已导入 ${data.count} 个资产`);
-      else status(data.message||'导入失败','error');
+      if (pendingBoard) {
+        post({ type: "assetvault:command", command: "select-board", boardId: pendingBoard });
+        pendingBoard = "";
+      }
+      scheduleSave();
       return;
     }
-    if(data.type==='assetvault:document-result'){
+    if (data.type === "assetvault:document-changed") {
+      showBoards(data.boards, data.activeBoardId);
+      scheduleSave();
+      return;
+    }
+    if (data.type === "assetvault:open-library-board") {
+      if (data.boardId) activeBoard = data.boardId;
+      void openLibrary();
+      return;
+    }
+    if (data.type === "assetvault:import-result") {
+      if (data.ok) status(`\u5DF2\u5BFC\u5165 ${data.count} \u4E2A\u8D44\u4EA7`);
+      else status(data.message || "\u5BFC\u5165\u5931\u8D25", "error");
+      return;
+    }
+    if (data.type === "assetvault:document-result") {
       persist(data.document);
       return;
     }
-    if(data.type==='assetvault:snapshot-result'){
-      const list=Array.isArray(data.elements)?data.elements:[];
-      count=list.length;
+    if (data.type === "assetvault:snapshot-result") {
+      const list = Array.isArray(data.elements) ? data.elements : [];
+      count = list.length;
       onCount?.(count);
-      // 快照签名变了才算内容变化，避免只是相机移动就触发一次全量存档。
-      const signature=list.map(el=>`${el.id}:${el.x},${el.y},${el.width},${el.height}`).join('|');
-      if(signature!==lastSignature){
-        lastSignature=signature;
-        // Document changes (including empty boards, names and media) drive persistence.
+      const signature = list.map((el) => `${el.id}:${el.x},${el.y},${el.width},${el.height}`).join("|");
+      if (signature !== lastSignature) {
+        lastSignature = signature;
       }
     }
   };
-  window.addEventListener('message',onMessage);
-  const pollTimer=setInterval(()=>{if(!document.hidden){if(dirty&&!busy&&!saveTimer)scheduleSave();else if(document.body.dataset.route==='canvas')pull();}},3000);
-  window.addEventListener('focus',pull);
-  const onBoardChange=()=>{pull();};
-  window.addEventListener('assetvault:board-changed',onBoardChange);
-
-  // 产物没构建时，服务端会回 404 JSON 而不是应用。同源可读文档正文，据此给出可操作的提示。
-  function syncAppearance(){
-    try{
-      const doc=frame.contentDocument;if(!doc?.head)return;
-      const palette=getComputedStyle(document.documentElement);
-      let style=doc.getElementById('assetvault-theme');
-      if(!style){style=doc.createElement('style');style.id='assetvault-theme';doc.head.append(style);}
-      // Only the workspace default follows the host; personal board backgrounds win.
-      const color=palette.getPropertyValue('--av-bg-color').trim()||'#0d1117';
-      style.textContent=`[data-bp-board-background="theme"]{--bp-canvas-bg:${color}!important;--bp-canvas-bg-image:${palette.getPropertyValue('--av-bg-image')||'none'}!important;background-color:${color}!important}`;
-      const light=document.documentElement.dataset.theme==='light';
-      if(light)style.textContent+=`:root{color-scheme:light;--ui-bg-color:#f7f8fa!important;--ui-text:#26313c!important;--ui-border:#d7dde3!important;--ui-hover:#e4e9ee!important;--button-bg-color:#eef1f4!important;--bp-ui-surface:#f7f8fa!important;--bp-ui-surface-strong:#ffffff!important;--bp-ui-raised:#ffffff!important;--bp-ui-subdued:#edf0f3!important;--bp-ui-text:#26313c!important;--bp-ui-muted:#626e7b!important;--bp-ui-border:#d7dde3!important;--bp-ui-hover:#e4e9ee!important;--bp-accent:#4e751f!important;--bp-accent-soft:#e4ecd9!important}`;
-
-    }catch{/* The frame may still be navigating. */}
+  window.addEventListener("message", onMessage);
+  const pollTimer = setInterval(() => {
+    if (!document.hidden) {
+      if (dirty && !busy && !saveTimer) scheduleSave();
+      else if (document.body.dataset.route === "canvas") pull();
+    }
+  }, 3e3);
+  window.addEventListener("focus", pull);
+  const onBoardChange = () => {
+    pull();
+  };
+  window.addEventListener("assetvault:board-changed", onBoardChange);
+  function syncAppearance() {
+    try {
+      const doc = frame.contentDocument;
+      if (!doc?.head) return;
+      const palette = getComputedStyle(document.documentElement);
+      let style = doc.getElementById("assetvault-theme");
+      if (!style) {
+        style = doc.createElement("style");
+        style.id = "assetvault-theme";
+        doc.head.append(style);
+      }
+      const color = palette.getPropertyValue("--av-bg-color").trim() || "#0d1117";
+      style.textContent = `[data-bp-board-background="theme"]{--bp-canvas-bg:${color}!important;--bp-canvas-bg-image:${palette.getPropertyValue("--av-bg-image") || "none"}!important;background-color:${color}!important}`;
+      const light = document.documentElement.dataset.theme === "light";
+      if (light) style.textContent += `:root{color-scheme:light;--ui-bg-color:#f7f8fa!important;--ui-text:#26313c!important;--ui-border:#d7dde3!important;--ui-hover:#e4e9ee!important;--button-bg-color:#eef1f4!important;--bp-ui-surface:#f7f8fa!important;--bp-ui-surface-strong:#ffffff!important;--bp-ui-raised:#ffffff!important;--bp-ui-subdued:#edf0f3!important;--bp-ui-text:#26313c!important;--bp-ui-muted:#626e7b!important;--bp-ui-border:#d7dde3!important;--bp-ui-hover:#e4e9ee!important;--bp-accent:#4e751f!important;--bp-accent-soft:#e4ecd9!important}`;
+    } catch {
+    }
   }
-  window.addEventListener('assetvault:appearance-changed',syncAppearance);
-  frame.addEventListener('load',()=>{
+  window.addEventListener("assetvault:appearance-changed", syncAppearance);
+  frame.addEventListener("load", () => {
     syncAppearance();
-    let text='';
-    try{text=frame.contentDocument?.body?.textContent||'';}catch{text='';}
-    if(!text.includes('artflow')&&!frame.contentDocument?.querySelector('#root')){
-      notice.hidden=false;
-      notice.innerHTML='<b>画布产物未构建</b><span>请在 apps/artflow 执行 <code>npm run build</code>，再在 apps/assetvault 执行 <code>npm run build:library</code>。</span>';
-      status('画布产物未构建','error');
+    let text = "";
+    try {
+      text = frame.contentDocument?.body?.textContent || "";
+    } catch {
+      text = "";
+    }
+    if (!text.includes("artflow") && !frame.contentDocument?.querySelector("#root")) {
+      notice.hidden = false;
+      notice.innerHTML = "<b>\u753B\u5E03\u4EA7\u7269\u672A\u6784\u5EFA</b><span>\u8BF7\u5728 apps/artflow \u6267\u884C <code>npm run build</code>\uFF0C\u518D\u5728 apps/assetvault \u6267\u884C <code>npm run build:library</code>\u3002</span>";
+      status("\u753B\u5E03\u4EA7\u7269\u672A\u6784\u5EFA", "error");
       return;
     }
     shieldContextMenu();
   });
-
-  /** 画布是独立应用，宿主那条右键拦截管不到它 —— iframe 里的文档空白处右键仍会漏出
-   *  WebView2 原生菜单（返回 / 刷新 / 另存为 / 打印 / 检查）。同源就直接挂到子文档上：
-   *  不用改画布源码，也不影响它单独运行时的手感（只在这个嵌入场景生效）。
-   *  画布自己的节点菜单先 preventDefault 再弹，不受影响；输入框与选中文字仍放行，
-   *  复制粘贴不破。 */
-  const shieldContextMenu=()=>{
-    try{
-      const doc=frame.contentDocument;
-      if(!doc||doc.__avContextShield)return;
-      doc.__avContextShield=true;
-      const invoke=window.__TAURI__?.core?.invoke;
-      if(typeof invoke==='function'){
+  const shieldContextMenu = () => {
+    try {
+      const doc = frame.contentDocument;
+      if (!doc || doc.__avContextShield) return;
+      doc.__avContextShield = true;
+      const invoke = window.__TAURI__?.core?.invoke;
+      if (typeof invoke === "function") {
         disposeWindowDrag();
-        disposeWindowDrag=bindCanvasWindowDrag(doc,()=>invoke('desktop_window_action',{action:'drag-right'}));
+        disposeWindowDrag = bindCanvasWindowDrag(doc, () => invoke("desktop_window_action", { action: "drag-right" }));
       }
-      doc.addEventListener('contextmenu',event=>{
-        const target=event.target;
-        if(target?.closest?.('input,textarea,select,[contenteditable="true"],[contenteditable=""]'))return;
-        if(String(doc.getSelection?.()||'').trim())return;
+      doc.addEventListener("contextmenu", (event) => {
+        const target = event.target;
+        if (target?.closest?.('input,textarea,select,[contenteditable="true"],[contenteditable=""]')) return;
+        if (String(doc.getSelection?.() || "").trim()) return;
         event.preventDefault();
       });
-    }catch{/* 跨域或还没就绪：跳过，不影响画布本身 */}
+    } catch {
+    }
   };
-
-  const post=(message)=>{
-    try{frame.contentWindow?.postMessage(message,'*');}catch{/* iframe 还没起来或已被销毁 */}
+  const post = (message) => {
+    try {
+      frame.contentWindow?.postMessage(message, "*");
+    } catch {
+    }
   };
-
-  const api={
+  let hostStallObserver = null;
+  const watchHostStalls = () => {
+    if (hostStallObserver) return;
+    const PO = window.PerformanceObserver;
+    if (typeof PO !== "function") return;
+    const supported = PO.supportedEntryTypes || [];
+    const type = supported.includes("long-animation-frame") ? "long-animation-frame" : supported.includes("longtask") ? "longtask" : "";
+    if (!type) return;
+    const isLoaf = type === "long-animation-frame";
+    let budget = 3, windowStart = performance.now();
+    try {
+      hostStallObserver = new PO((list) => {
+        for (const entry of list.getEntries()) {
+          const now = performance.now();
+          if (now - windowStart >= 1e3) {
+            budget = 3;
+            windowStart = now;
+          }
+          if (budget <= 0) continue;
+          budget -= 1;
+          const blocking = isLoaf ? Number(entry.blockingDuration ?? entry.duration) : Number(entry.duration);
+          post({
+            type: "assetvault:host-long-frame",
+            durationMs: Number(entry.duration) || 0,
+            blockingMs: Number(blocking) || 0,
+            ts: performance.timeOrigin + entry.startTime
+          });
+        }
+      });
+      hostStallObserver.observe({ type });
+    } catch {
+      hostStallObserver = null;
+    }
+  };
+  watchHostStalls();
+  const onHudKey = (event) => {
+    if (!event.altKey || event.ctrlKey || event.metaKey) return;
+    if (String(event.key || "").toLowerCase() !== "p") return;
+    event.preventDefault();
+    event.stopPropagation();
+    post({ type: "assetvault:command", command: "toggle-hud" });
+  };
+  window.addEventListener("keydown", onHudKey, true);
+  const api = {
     frame,
-    ready:()=>ready,
-    count:()=>count,
-    refresh:pull,
-    openBoard(id){return trackLoading(async()=>{pendingBoard=id;await whenReady();await pull();},'正在加载画布…');},
+    ready: () => ready,
+    count: () => count,
+    refresh: pull,
+    openBoard(id) {
+      return trackLoading(async () => {
+        pendingBoard = id;
+        await whenReady();
+        await pull();
+      }, "\u6B63\u5728\u52A0\u8F7D\u753B\u5E03\u2026");
+    },
     /** 把资产引用铺到画布：只传 {uid,src,...}，画布以 src 为图片源，不解码、不内嵌。 */
-    async addAssets(list){
+    async addAssets(list) {
       await whenReady();
-      const refs=[];
-      for(const item of (list||[]).slice(0,MAX_IMPORT)){
-        const info=item&&item.src?item:(resolve?resolve(item&&item.uid):null);
-        if(info&&info.src)refs.push({uid:item&&item.uid||info.uid||'',src:info.src,name:info.name,kind:info.kind||'image',mimeType:info.mimeType});
+      const refs = [];
+      for (const item of (list || []).slice(0, MAX_IMPORT)) {
+        const info = item && item.src ? item : resolve ? resolve(item && item.uid) : null;
+        if (info && info.src) refs.push({
+          uid: item && item.uid || info.uid || "",
+          src: info.src,
+          thumbnailSrc: info.thumbnail || "",
+          mediumSrc: info.medium || "",
+          originalSrc: info.original || "",
+          pixelWidth: info.pixelWidth || 0,
+          pixelHeight: info.pixelHeight || 0,
+          name: info.name,
+          kind: info.kind || "image",
+          mimeType: info.mimeType
+        });
       }
-      if(!refs.length)return 0;
-      post({type:'assetvault:import-refs',refs});
+      if (!refs.length) return 0;
+      post({ type: "assetvault:import-refs", refs });
       return refs.length;
     },
     /** 缩放到刚好装下全部内容（Artflow 自带的适应算法）。 */
-    fit(){post({type:'assetvault:command',command:'fit'});},
+    fit() {
+      post({ type: "assetvault:command", command: "fit" });
+    },
     /** 用 Artflow 自带的瀑布流排列把画布上的元素重排。 */
-    arrange(){post({type:'assetvault:command',command:'arrange'});},
+    arrange() {
+      post({ type: "assetvault:command", command: "arrange" });
+    },
     /** 读回画布元素快照（调试与外部脚本用）。 */
-    snapshot(){post({type:'assetvault:command',command:'snapshot'});},
-    destroy(){
+    snapshot() {
+      post({ type: "assetvault:command", command: "snapshot" });
+    },
+    /** 显示/隐藏性能监测 HUD（与画布内 Alt+P 同一入口）。 */
+    toggleHud() {
+      post({ type: "assetvault:command", command: "toggle-hud" });
+    },
+    destroy() {
       disposeWindowDrag();
-      window.removeEventListener('assetvault:appearance-changed',syncAppearance);
-      window.removeEventListener('message',onMessage);
-      window.removeEventListener('focus',pull);
-      window.removeEventListener('assetvault:board-changed',onBoardChange);
-      clearInterval(pollTimer);clearTimeout(saveTimer);
+      try {
+        hostStallObserver?.disconnect();
+      } catch {
+      }
+      hostStallObserver = null;
+      window.removeEventListener("keydown", onHudKey, true);
+      window.removeEventListener("assetvault:appearance-changed", syncAppearance);
+      window.removeEventListener("message", onMessage);
+      window.removeEventListener("focus", pull);
+      window.removeEventListener("assetvault:board-changed", onBoardChange);
+      clearInterval(pollTimer);
+      clearTimeout(saveTimer);
       importedSources.clear();
       unavailableSources.clear();
       frame.remove();
       notice.remove();
-    },
+    }
   };
-  window.__avArtflow=api;
+  window.__avArtflow = api;
   return api;
 }
+export {
+  bindCanvasWindowDrag,
+  mountArtflow,
+  upgradeCanvasRefs
+};

@@ -82,8 +82,13 @@ try{
 }catch(error){
   console.warn('[build:library] 未找到 artflow 产物（'+artflowSrc+'），画板视图将显示未构建提示：'+error.message);
 }
+// artflow-embed.js 是 app.js 懒加载的独立模块，以前走「原样拷贝」——它自己不带依赖才成立。
+// 现在它要复用 image-src.js 的档位地址生成，而静态白名单是服务进程启动时固化的常量，
+// /image-src.js 不在白名单里会 404，整块画布就 import 失败打不开。所以单独打成一个 bundle，
+// 把依赖内联进来：产物仍是同名的单文件，app.js 的 external 路径不用改。
+await esbuild.build({entryPoints:[path.join(root,'src/library/artflow-embed.js')],outfile:path.join(output,'artflow-embed.js'),bundle:true,format:'esm',platform:'browser',target:'chrome110',logLevel:'info'});
 await esbuild.build({entryPoints:[path.join(root,'src/library/app.js')],outfile:path.join(output,'app.js'),bundle:true,format:'esm',platform:'browser',target:'chrome110',external:['./image-decoders.js','./engine.js','./gltf-preview.js','./doc-render.js','./model-thumb.js','./artflow-embed.js'],plugins:[threeResolver],logLevel:'info'});
-for(const f of ['index.html','app.css','viewer.css','content-kind-tabs.css','settings-controls.css','favicon.svg','worker.html','splash.html','splash.js','sidebar-boot.js','mascot.png','login.html','login.css','login.js','login-peek.js','login-backdrop.svg','account-chip.js','artflow-embed.js'])await fs.copyFile(path.join(root,'src/library',f),path.join(output,f));
+for(const f of ['index.html','app.css','viewer.css','content-kind-tabs.css','settings-controls.css','favicon.svg','worker.html','splash.html','splash.js','sidebar-boot.js','mascot.png','login.html','login.css','login.js','login-peek.js','login-backdrop.svg','account-chip.js'])await fs.copyFile(path.join(root,'src/library',f),path.join(output,f));
 await fs.writeFile(path.join(output,'app.css'),assembleLibraryStyles());
 // viewer.css 构建时内联进 index.html：静态资源白名单是服务进程启动时固化的常量，
 // 新增的 /viewer.css 在旧进程里会 404 —— app.css 的全局 svg{width:100%} 就会把

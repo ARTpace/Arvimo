@@ -16,8 +16,8 @@ function jsonOpen(payload,{status=200}={}){
 }
 
 test('artstation-search: parameter validation',()=>{
-  // 浏览态（什么都没传）= 编辑精选 + 最新发布，让默认列表跟着平台更新（见 library-daily-featured.test.js）。
-  assert.deepEqual(artSearchParams({}),{q:'',sort:'newest',category:'',picked:true,assetType:'marmoset'});
+  // 浏览态（什么都没传）= 平台 trending（官网首页那条流），让默认列表跟着平台更新（见 library-daily-featured.test.js）。
+  assert.deepEqual(artSearchParams({}),{q:'',sort:'trending',category:'',picked:false,assetType:'marmoset'});
   assert.deepEqual(artSearchParams({q:'  robot  ',sort:'popular',category:'21',picked:true}),{q:'robot',sort:'popular',category:'21',picked:true,assetType:'marmoset'});
   assert.equal(artSearchParams({category:21}).category,'21');
   assert.equal(artSearchParams({assetType:''}).assetType,'','空串表示不限资产类型（全站作品）');

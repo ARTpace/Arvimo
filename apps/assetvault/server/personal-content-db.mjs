@@ -82,7 +82,9 @@ export function createPersonalContentDb({Database,file,now=Date.now}){
    const memberships=all("SELECT m.album,b.title FROM personal_album_notes m JOIN personal_albums b ON b.account=m.account AND b.id=m.album WHERE m.account=? AND m.id=? AND m.state='present' AND b.active=1",a.id,row.id);
    const scopes=info.scopes,allKnown=info.scopes.some(s=>s.scope==='albums'&&s.complete)&&albums.every(b=>scopes.some(s=>s.scope==='album:'+b.id&&s.complete));
    return {...parse(row.payload),collected:true,albumId:memberships[0]?.album||'',albumName:memberships.map(m=>m.title).join('、'),albumMembership:memberships.length?'filed':allKnown?'unfiled':'unknown',albumIds:memberships.map(m=>m.album)};});
-  const sync=state(a.id,scope);return {...base,mode:'images',items,boards:[],albums,boardId:album,total,truncated:offset+items.length<total,query,order:'collected-desc',warning:sync.complete?'':`本地已保存 ${info.saved} 条，平台尚未完整同步`,nextOffset:offset+items.length};
+  const sync=state(a.id,scope);
+  const missingCollections=scope==='collect'&&Number.isInteger(sync.platformTotal)&&sync.platformTotal>info.saved;
+  return {...base,mode:'images',items,boards:[],albums,boardId:album,total,truncated:offset+items.length<total,query,order:'collected-desc',warning:sync.complete&&!missingCollections?'':`本地已保存 ${info.saved} 条，平台尚未完整同步`,nextOffset:offset+items.length};
  }
  function mutate(a,{note,collected,noteIds=[],album,removeAlbum='',targetAlbum='',removeFromAlbum=''}={}){return db.transaction(()=>{
   const v=watermark(a)+1;if(note)putNote(a,note);

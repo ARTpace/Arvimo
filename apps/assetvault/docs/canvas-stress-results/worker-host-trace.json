@@ -1,0 +1,500 @@
+{
+  "fixture": {
+    "count": 1000,
+    "uniqueUrls": true,
+    "uniquePixels": "每张图叠加唯一编号，底图来自两张实际巨图；并非1000张不同题材原图",
+    "sources": [
+      {
+        "width": 12580,
+        "height": 12000
+      },
+      {
+        "width": 16000,
+        "height": 12000
+      }
+    ]
+  },
+  "scenarios": [
+    {
+      "name": "1000 张同屏静止",
+      "startedAt": 19042.19999998808,
+      "endedAt": 21894.399999976158,
+      "elapsedMs": 2852,
+      "frames": 404,
+      "averageFps": 141.9,
+      "p95Ms": 7.3,
+      "maxMs": 14,
+      "over50ms": 0,
+      "mounted": 1000,
+      "tiers": {
+        "thumbnail": 1000
+      },
+      "pending": 0,
+      "heapMiB": 49
+    },
+    {
+      "name": "1000 张总览连续放大",
+      "startedAt": 21895.30000001192,
+      "endedAt": 23497.899999976158,
+      "elapsedMs": 1603,
+      "frames": 195,
+      "averageFps": 122.1,
+      "p95Ms": 14.1,
+      "maxMs": 62.6,
+      "over50ms": 2,
+      "mounted": 1,
+      "tiers": {
+        "standard": 1
+      },
+      "pending": 0,
+      "heapMiB": 43
+    },
+    {
+      "name": "细节视图连续平移",
+      "startedAt": 25203.399999976158,
+      "endedAt": 28912.30000001192,
+      "elapsedMs": 3709,
+      "frames": 384,
+      "averageFps": 103.9,
+      "p95Ms": 20.6,
+      "maxMs": 90.3,
+      "over50ms": 6,
+      "mounted": 1,
+      "tiers": {
+        "standard": 1
+      },
+      "pending": 0,
+      "heapMiB": 63
+    },
+    {
+      "name": "细节缩回千图总览",
+      "startedAt": 29114.30000001192,
+      "endedAt": 30729.899999976158,
+      "elapsedMs": 1616,
+      "frames": 190,
+      "averageFps": 118.5,
+      "p95Ms": 13.9,
+      "maxMs": 90.3,
+      "over50ms": 2,
+      "mounted": 1000,
+      "tiers": {
+        "thumbnail": 935,
+        "standard": 65
+      },
+      "pending": 0,
+      "heapMiB": 58
+    },
+    {
+      "name": "暖缓存往返缩放",
+      "startedAt": 30732.80000001192,
+      "endedAt": 33593.69999998808,
+      "elapsedMs": 2861,
+      "frames": 337,
+      "averageFps": 117.8,
+      "p95Ms": 14,
+      "maxMs": 69.4,
+      "over50ms": 2,
+      "mounted": 1000,
+      "tiers": {
+        "thumbnail": 918,
+        "standard": 82
+      },
+      "pending": 0,
+      "heapMiB": 61
+    },
+    {
+      "name": "16000×12000 PNG 首次补高清（不含整份文档切换）",
+      "startedAt": 33802.80000001192,
+      "endedAt": 35376.69999998808,
+      "elapsedMs": 1574,
+      "frames": 218,
+      "averageFps": 138.9,
+      "p95Ms": 7.5,
+      "maxMs": 20.8,
+      "over50ms": 0,
+      "mounted": 1,
+      "tiers": {
+        "standard": 1
+      },
+      "pending": 0,
+      "heapMiB": 44
+    }
+  ],
+  "errors": [],
+  "hotpaths": {
+    "getBoundingClientRect": {
+      "count": 155,
+      "totalMs": 12.999999940395355,
+      "maxMs": 2.300000011920929,
+      "slow": []
+    },
+    "getScreenCTM": {
+      "count": 6,
+      "totalMs": 0,
+      "maxMs": 0,
+      "slow": []
+    },
+    "getContext": {
+      "count": 3,
+      "totalMs": 0,
+      "maxMs": 0,
+      "slow": []
+    }
+  },
+  "longTasks": [
+    {
+      "at": 18182.19999998808,
+      "duration": 99
+    },
+    {
+      "at": 18317.69999998808,
+      "duration": 54
+    },
+    {
+      "at": 26682.899999976158,
+      "duration": 69
+    },
+    {
+      "at": 29846.80000001192,
+      "duration": 73
+    },
+    {
+      "at": 30202.69999998808,
+      "duration": 63
+    },
+    {
+      "at": 33020.39999997616,
+      "duration": 68
+    },
+    {
+      "at": 33558,
+      "duration": 66
+    },
+    {
+      "at": 33663.5,
+      "duration": 57
+    },
+    {
+      "at": 35340.10000002384,
+      "duration": 76
+    }
+  ],
+  "longFrames": [
+    {
+      "at": 18218.19999998808,
+      "duration": 126.69999998807907,
+      "renderStart": 18320.899999976158,
+      "styleAndLayoutStart": 18321,
+      "scripts": [
+        {
+          "url": "http://127.0.0.1:6473/assets/index-xBOJL8jl.js",
+          "fn": "",
+          "duration": 99.69999998807907,
+          "forcedLayout": 0
+        }
+      ]
+    },
+    {
+      "at": 18353.19999998808,
+      "duration": 68.40000003576279,
+      "renderStart": 18418.399999976158,
+      "styleAndLayoutStart": 18420.19999998808,
+      "scripts": [
+        {
+          "url": "http://127.0.0.1:6473/assets/index-xBOJL8jl.js",
+          "fn": "E",
+          "duration": 54,
+          "forcedLayout": 0
+        }
+      ]
+    },
+    {
+      "at": 22017.600000023842,
+      "duration": 55.799999952316284,
+      "renderStart": 22071,
+      "styleAndLayoutStart": 22071.5,
+      "scripts": []
+    },
+    {
+      "at": 22125,
+      "duration": 52.30000001192093,
+      "renderStart": 22174.80000001192,
+      "styleAndLayoutStart": 22175.30000001192,
+      "scripts": []
+    },
+    {
+      "at": 25968.399999976158,
+      "duration": 65.20000004768372,
+      "renderStart": 25974.80000001192,
+      "styleAndLayoutStart": 26024,
+      "scripts": [
+        {
+          "url": "http://127.0.0.1:6473/assets/index-xBOJL8jl.js",
+          "fn": "O",
+          "duration": 48.69999998807907,
+          "forcedLayout": 0
+        }
+      ]
+    },
+    {
+      "at": 26720.80000001192,
+      "duration": 85.09999996423721,
+      "renderStart": 26797,
+      "styleAndLayoutStart": 26805.80000001192,
+      "scripts": [
+        {
+          "url": "http://127.0.0.1:6473/assets/index-xBOJL8jl.js",
+          "fn": "",
+          "duration": 69.30000001192093,
+          "forcedLayout": 0
+        }
+      ]
+    },
+    {
+      "at": 26957.5,
+      "duration": 50.69999998807907,
+      "renderStart": 27005.100000023842,
+      "styleAndLayoutStart": 27005.899999976158,
+      "scripts": [
+        {
+          "url": "http://127.0.0.1:6473/assets/index-xBOJL8jl.js",
+          "fn": "",
+          "duration": 30.600000023841858,
+          "forcedLayout": 0
+        }
+      ]
+    },
+    {
+      "at": 27055,
+      "duration": 55.10000002384186,
+      "renderStart": 27108.100000023842,
+      "styleAndLayoutStart": 27108.899999976158,
+      "scripts": []
+    },
+    {
+      "at": 27260.600000023842,
+      "duration": 51.299999952316284,
+      "renderStart": 27308.69999998808,
+      "styleAndLayoutStart": 27309.5,
+      "scripts": []
+    },
+    {
+      "at": 27320,
+      "duration": 56.69999998807907,
+      "renderStart": 27365.5,
+      "styleAndLayoutStart": 27368.100000023842,
+      "scripts": []
+    },
+    {
+      "at": 27436.80000001192,
+      "duration": 79,
+      "renderStart": 27512.69999998808,
+      "styleAndLayoutStart": 27514.69999998808,
+      "scripts": [
+        {
+          "url": "http://127.0.0.1:6473/assets/index-xBOJL8jl.js",
+          "fn": "",
+          "duration": 30.69999998807907,
+          "forcedLayout": 0
+        }
+      ]
+    },
+    {
+      "at": 27517.5,
+      "duration": 57.5,
+      "renderStart": 27571.600000023842,
+      "styleAndLayoutStart": 27572.69999998808,
+      "scripts": []
+    },
+    {
+      "at": 29885.30000001192,
+      "duration": 100.5,
+      "renderStart": 29965.80000001192,
+      "styleAndLayoutStart": 29982.19999998808,
+      "scripts": [
+        {
+          "url": "http://127.0.0.1:6473/assets/index-xBOJL8jl.js",
+          "fn": "",
+          "duration": 73,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:6473/assets/index-xBOJL8jl.js",
+          "fn": "E",
+          "duration": 6.900000035762787,
+          "forcedLayout": 0
+        }
+      ]
+    },
+    {
+      "at": 30240.5,
+      "duration": 82.80000001192093,
+      "renderStart": 30312.899999976158,
+      "styleAndLayoutStart": 30323.19999998808,
+      "scripts": [
+        {
+          "url": "http://127.0.0.1:6473/assets/index-xBOJL8jl.js",
+          "fn": "",
+          "duration": 63.60000002384186,
+          "forcedLayout": 0
+        }
+      ]
+    },
+    {
+      "at": 30852,
+      "duration": 62.30000001192093,
+      "renderStart": 30911.100000023842,
+      "styleAndLayoutStart": 30912.100000023842,
+      "scripts": []
+    },
+    {
+      "at": 32871.60000002384,
+      "duration": 51.5,
+      "renderStart": 32908.5,
+      "styleAndLayoutStart": 32921.39999997616,
+      "scripts": [
+        {
+          "url": "http://127.0.0.1:6473/assets/index-xBOJL8jl.js",
+          "fn": "",
+          "duration": 34.09999996423721,
+          "forcedLayout": 0
+        }
+      ]
+    },
+    {
+      "at": 33048.5,
+      "duration": 88.10000002384186,
+      "renderStart": 33128.30000001192,
+      "styleAndLayoutStart": 33136,
+      "scripts": [
+        {
+          "url": "http://127.0.0.1:6473/assets/index-xBOJL8jl.js",
+          "fn": "",
+          "duration": 68.10000002384186,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:6473/assets/index-xBOJL8jl.js",
+          "fn": "re",
+          "duration": 7.699999988079071,
+          "forcedLayout": 7.5
+        }
+      ]
+    },
+    {
+      "at": 33593.60000002384,
+      "duration": 71.29999995231628,
+      "renderStart": 33663.10000002384,
+      "styleAndLayoutStart": 33663.10000002384,
+      "scripts": [
+        {
+          "url": "http://127.0.0.1:6473/assets/index-xBOJL8jl.js",
+          "fn": "",
+          "duration": 66.30000001192093,
+          "forcedLayout": 0
+        }
+      ]
+    },
+    {
+      "at": 33697.69999998808,
+      "duration": 63.19999998807907,
+      "renderStart": 33760.19999998808,
+      "styleAndLayoutStart": 33760.19999998808,
+      "scripts": [
+        {
+          "url": "http://127.0.0.1:6473/assets/index-xBOJL8jl.js",
+          "fn": "",
+          "duration": 57.89999997615814,
+          "forcedLayout": 0
+        }
+      ]
+    },
+    {
+      "at": 35376.5,
+      "duration": 98.10000002384186,
+      "renderStart": 35455.60000002384,
+      "styleAndLayoutStart": 35455.69999998808,
+      "scripts": [
+        {
+          "url": "http://127.0.0.1:6473/assets/index-xBOJL8jl.js",
+          "fn": "",
+          "duration": 76.89999997615814,
+          "forcedLayout": 0
+        }
+      ]
+    }
+  ],
+  "environment": {
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+    "viewport": [
+      1600,
+      948
+    ],
+    "dpr": 1.0000000298023224,
+    "visibility": "visible"
+  },
+  "coldLoad": {
+    "ms": 822,
+    "mounted": 1000,
+    "tiers": {
+      "thumbnail": 1000
+    },
+    "pending": 0,
+    "heapMiB": 46
+  },
+  "firstDetailMs": 205,
+  "detail": {
+    "mounted": 1,
+    "tiers": {
+      "standard": 1
+    },
+    "pending": 0,
+    "heapMiB": 37,
+    "tileCount": 12,
+    "tileSamples": [
+      {
+        "key": "b41003f0658d7b2bf00fb2a8bd73089c6086560c/12/3/2|b41003f0658d7b2bf00fb2a8bd73089c6086560c/12/2/2|b41003f0658d7b2bf00fb2a8bd73089c6086560c/12/3/3|b41003f0658d7b2bf00fb2a8bd73089c6086560c/12/2/3|b41003f0658d7b2bf00fb2a8bd73089c6086560c/12/4/2|b41003f0658d7b2bf00fb2a8bd73089c6086560c/12/4/3|b41003f0658d7b2bf00fb2a8bd73089c6086560c/12/3/1|b41003f0658d7b2bf00fb2a8bd73089c6086560c/12/2/1|b41003f0658d7b2bf00fb2a8bd73089c6086560c/12/1/2|b41003f0658d7b2bf00fb2a8bd73089c6086560c/12/1/3|b41003f0658d7b2bf00fb2a8bd73089c6086560c/12/4/1|b41003f0658d7b2bf00fb2a8bd73089c6086560c/12/1/1",
+        "screenWidth": 1942
+      }
+    ],
+    "samples": [
+      {
+        "id": "image500",
+        "tier": "standard",
+        "screenLongest": 3792,
+        "src": "/api/local/thumb?root=fixture&rel=500.jpg&pw=1024"
+      }
+    ]
+  },
+  "warmReload": {
+    "ms": 104,
+    "mounted": 1000,
+    "tiers": {
+      "thumbnail": 918,
+      "standard": 82
+    },
+    "pending": 0,
+    "heapMiB": 74
+  },
+  "pngRestoreMs": 102,
+  "pngDetail": {
+    "tileCount": 20,
+    "mounted": 1,
+    "tiers": {
+      "standard": 1
+    },
+    "pending": 0,
+    "heapMiB": 44
+  },
+  "finishedAt": "2026-11-23T22:19:23.152Z",
+  "server": {
+    "requests": 2136,
+    "generated": 2136,
+    "bytes": 72834043,
+    "originalRequests": 0,
+    "maxActive": 2,
+    "detailRequests": 108,
+    "detailBytes": 19128528,
+    "rssMiB": 248
+  }
+}

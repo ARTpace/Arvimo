@@ -405,7 +405,8 @@ async function showPictureSite(raw,platform,opts={}){
  const staleCollect=platform==='xiaohongshu'&&/\/user\/collect(?:[/?#]|$)/.test(targetUrl)&&entry?.data.mode!=='boards'&&(entry?.data.order!=='collected-desc'||entry?.data.personalPaging!==2);
  const staleBoard=platform==='xiaohongshu'&&entry?.data.boardId&&entry.data.personalPaging!==2;
  const staleLimited=platform==='xiaohongshu'&&entry?.data.mode!=='boards'&&entry?.data.items?.length===200&&entry.data.personalPaging!==2;
- const cached=staleCollect||staleBoard||staleLimited?null:entry;
+ const staleThreejs=platform==='threejs'&&entry&&!entry.data.threejsFilters;
+ const cached=staleCollect||staleBoard||staleLimited||staleThreejs?null:entry;
  if(cached){
   const age=pictureCacheAge(cached);
   cached.usedAt=Date.now();
@@ -414,7 +415,7 @@ async function showPictureSite(raw,platform,opts={}){
   state.pictureSite=samePage?Object.assign(previousPage,restored):restored;
   renderGrid();
   restorePictureScroll(state.pictureSite,state);
-  const personal=platform==='xiaohongshu'&&/\/user\/(?:likes|following)(?:[/?#]|$)/.test(targetUrl);
+  const personal=platform==='xiaohongshu'&&/\/user\/(?:likes|following|history)(?:[/?#]|$)/.test(targetUrl);
   const fresh=recommendationPage(platform,targetUrl)?sameLocalDay(cached.data.homeCheckedAt||cached.data.fetchedAt||cached.usedAt):age<PICTURE_CACHE_MS;
   const backingOff=Date.now()<(cached.data.recheckAt||0);
   const manualXhs=platform==='xiaohongshu'&&!recommendationPage(platform,targetUrl);
@@ -425,15 +426,17 @@ async function showPictureSite(raw,platform,opts={}){
  }
  const controller=new AbortController();
  state.pictureSite.controller=controller;
- const resolveLimit=Math.min(6000,Math.max(Number(state.pageSize)||48,Number(cached?.data.limit)||0,cached?.data.items?.length||0,cached?.data.boards?.length||0));
+ const personalPage=platform==='xiaohongshu'&&/\/user\/(?:likes|following|history)(?:[/?#]|$)/.test(targetUrl);
+ const quickFirstPage=personalPage||platform==='xiaohongshu'&&recommendationPage(platform,targetUrl);
+ const resolveLimit=quickFirstPage&&!cached?10:Math.min(6000,Math.max(Number(state.pageSize)||48,Number(cached?.data.limit)||0,cached?.data.items?.length||0,cached?.data.boards?.length||0));
  try{
   // limit：只取前若干张做预览（图站整站动辄上千张，全量解析会让一次点击等很久）；下载仍是整站全量。
   // 刷新已有结果时覆盖已浏览窗口，避免把续页内容缩回首批 24 张。
   // 画板列表这一层不受 limit 影响（画板数量本来就少），服务端按 mode:'boards' 返回。
-  const personal=platform==='xiaohongshu'&&/\/user\/(?:likes|following)(?:[/?#]|$)/.test(targetUrl);
+  const personal=personalPage;
   const dailyHome=recommendationPage(platform,targetUrl);
   if(cached&&dailyHome){cached.data.homeCheckedAt=Date.now();state.pictureSite.homeCheckedAt=cached.data.homeCheckedAt;}
-  const resolveUrl=`/api/picture-site/resolve?platform=${encodeURIComponent(platform)}&limit=${resolveLimit}&url=${encodeURIComponent(targetUrl)}${personal||opts.refresh||dailyHome?'&refresh=1':''}`;
+  const resolveUrl=`/api/picture-site/resolve?platform=${encodeURIComponent(platform)}&limit=${resolveLimit}&url=${encodeURIComponent(targetUrl)}${opts.refresh||dailyHome||personal&&cached&&Number(cached.data.personalPaging||0)<1?'&refresh=1':''}`;
   const resolveOpts={headers:{'x-sfx-local':'1'},signal:controller.signal};
   let res;
   try{res=await fetch(resolveUrl,resolveOpts);}
@@ -448,7 +451,7 @@ async function showPictureSite(raw,platform,opts={}){
   }
   const data=await res.json();
   if(!res.ok)throw new Error(data.error||'解析失败');
-  const payload={mode:data.mode==='boards'?'boards':'images',items:data.items||[],boards:data.boards||[],albums:data.albums||[],user:data.user||null,title:data.title||'',author:data.author||'',cover:data.cover||null,truncated:!!data.truncated,total:Number(data.total)||0,warning:data.warning||'',personalPaging:data.personalPaging||0,order:data.order||'',collectionCollectDetect:data.collectionCollectDetect||'',collectionHomeUrl:data.collectionHomeUrl||'',collectionCollectUrl:data.collectionCollectUrl||'',collectionLabel:data.collectionLabel||'',boardCount:opts.boardCount??cached?.data.boardCount,limit:resolveLimit,scrollTop:cached?.data.scrollTop||0,fetchedAt:Date.now()};
+  const payload={mode:data.mode==='boards'?'boards':'images',items:data.items||[],boards:data.boards||[],threejsFilters:data.threejsFilters,albums:data.albums||[],user:data.user||null,title:data.title||'',author:data.author||'',cover:data.cover||null,truncated:!!data.truncated,total:Number(data.total)||0,warning:data.warning||'',personalPaging:data.personalPaging||0,order:data.order||'',collectionCollectDetect:data.collectionCollectDetect||'',collectionHomeUrl:data.collectionHomeUrl||'',collectionCollectUrl:data.collectionCollectUrl||'',collectionLabel:data.collectionLabel||'',boardCount:opts.boardCount??cached?.data.boardCount,limit:resolveLimit,scrollTop:cached?.data.scrollTop||0,fetchedAt:Date.now()};
   // 站方列表可能晚于写入回执更新；短期保留已确认的本地变更，避免刷新后新收藏消失。
   if(/\/(?:user\/collect|board\/)/.test(targetUrl)&&payload.mode!=='boards'&&cached?.data.localCollectionChanges){
    payload.localCollectionChanges={};
@@ -529,7 +532,7 @@ async function openPictureHome(platform){
  // 启动时已经把这一屏从缓存铺好了（restorePictureSnapshot），而且它还新鲜：
  // 再走一遍解析流程只会让 renderGrid 重画一次 —— 数据没变，用户看到的却是「图又加载了一遍」。
  const current=state.pictureSite;
- if(current&&current.platform===platform&&!current.error&&(current.items||[]).length&&last&&(recommendationPage(platform,last.url)?sameLocalDay(last.data.homeCheckedAt||last.data.fetchedAt||last.usedAt):pictureCacheAge(last)<PICTURE_CACHE_MS))return true;
+ if(current&&current.platform===platform&&!current.error&&(current.items||[]).length&&last&&(platform!=='threejs'||current.threejsFilters)&&(recommendationPage(platform,last.url)?sameLocalDay(last.data.homeCheckedAt||last.data.fetchedAt||last.usedAt):pictureCacheAge(last)<PICTURE_CACHE_MS))return true;
  // 上次看过的那一屏优先：刷新页面 / 切回这个站时直接回到原处，而不是从首页推荐重新抓一遍。
  const home=last?.url||pictureSiteHome(platform);
  if(!home)return false;
@@ -599,8 +602,9 @@ async function reloadPictureSite(){
  await showPictureSite(raw,platform,{refresh:true,keepQuery:true,fromBoards:!!ps?.fromBoards});
  return true;
 }
- async function openPictureUrl(url,platform=state.platform){
+ async function openPictureUrl(url,platform=state.platform,{showQuery=false}={}){
   if(state.route!=='discover')routeTo('discover');
+  if(showQuery)$('#asset-query').value=url;
   return showPictureSite(url,platform,{keepQuery:true,refresh:platform!=='xiaohongshu'&&!recommendationPage(platform,url)});
  }
  return {requestFeed,startSearch,submitLink,openPictureBoard,openPictureAuthor,backToPictureBoards,openPictureHome,reloadPictureSite,openPictureUrl,

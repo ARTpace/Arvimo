@@ -20,7 +20,10 @@ export const feedLabel=mode=>FEED_LABELS[mode]||mode;
 // 图站（素材下载器整合）注册表：只存「粘贴链接能命中谁」。每加一个艺术/设计类图站，
 // 在这里加一条 + 在 server/picture-sites.mjs 的 PICTURE_SITES 加同 id 的 resolve 实现即可，
 // 前端不再出现 if/else 长链。URL 解析、下载队列、本地图片库全部复用既有链路。
+export const THREEJS_GAME_CATEGORIES=[['action','动作射击'],['puzzle','解谜策略'],['strategy','模拟经营'],['rpg','角色冒险'],['race','竞速体育'],['experimental','多人']];
+export const THREEJS_CATEGORIES=[['hot','每周精选'],['this-week','本周收录'],['open-source','开源'],['','全部'],['art','视觉艺术'],['sim','物理模拟'],['game','游戏'],['science','科普教育'],['tools','开发工具'],['showcase','产品展示'],['city','地图'],['site','站点'],...THREEJS_GAME_CATEGORIES];
 export const PICTURE_SITES=Object.freeze({
+  threejs:{id:'threejs',label:'Three.js 案例库',summary:'浏览在线 3D 案例、网页游戏和开源项目',group:'设计灵感',hosts:['threejs.cc'],search:true,home:'https://threejs.cc/'},
  ...MUSIC_SITES,
  ...SHORT_VIDEO_SITES,
   pixiv:{id:'pixiv',summary:'插画与漫画创作社区，寻找角色和二次元参考',label:'Pixiv',tag:'二次元插画',group:'插画 · 动漫',hosts:['pixiv.net','www.pixiv.net'],example:'https://www.pixiv.net/artworks/151233234',hint:'作品页或画师主页（users/xxx），整站作品全抓'},

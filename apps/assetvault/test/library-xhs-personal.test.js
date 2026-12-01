@@ -63,7 +63,7 @@ test('真实新版个人页笔记路径优先识别为笔记，并保留访问to
 test('未完成真实适配的账号浏览历史立即提示不可用，不启动浏览器排队',async()=>{
  await assert.rejects(collectPictureAssets('xiaohongshu',{url:'https://www.xiaohongshu.com/user/history'},{maxItems:24}),/暂不支持读取小红书账号的浏览记录/);
 });
-function browser({history=false,collect=false,collectBlocked=false,staleCollect=false,login=true,noState=false,meLink=false,delayed=false,hydrating=false,empty=false}={}){
+function browser({history=false,collect=false,collectBlocked=false,collectAfterReload=false,staleCollect=false,login=true,noState=false,meLink=false,delayed=false,hydrating=false,empty=false}={}){
  const {document}=parseHTML(`<html><body><button>赞过</button>${collect?'<button>收藏 12</button>':''}${history?'<button>浏览记录</button>':''}<section><a href="/explore/${'b'.repeat(24)}"><img src="https://sns-img-qc.xhscdn.com/liked.jpg"></a><span class="title">个人内容</span></section></body></html>`);
  let selected='',now=0;const responseListeners=new Set();const respond=event=>{for(const fn of responseListeners)fn(event);};
  if(meLink)document.body.insertAdjacentHTML('afterbegin',`<a href="/user/profile/${'a'.repeat(24)}">我</a>`);
@@ -71,22 +71,23 @@ function browser({history=false,collect=false,collectBlocked=false,staleCollect=
  if(collect){
   const button=[...document.querySelectorAll('button')].find(node=>node.textContent.includes('收藏'));
   button.innerHTML='<span>收藏 12</span>';
-  button.firstElementChild.getClientRects=()=>[{}];
+  button.getClientRects=button.firstElementChild.getClientRects=()=>collectAfterReload&&navigations<2?[]:[{}];
   button.parentElement.click=()=>{selected='发布';};
  }
- for(const button of document.querySelectorAll('button'))button.click=()=>{if(collectBlocked&&button.textContent.includes('收藏'))return;selected=button.textContent;button.classList.add('active');if(collect){respond({requestId:'own',response:{url:'https://www.xiaohongshu.com/api/sns/web/v1/user_posted'}});respond({requestId:'saved',response:{url:'https://www.xiaohongshu.com/api/sns/web/v2/user/collect_posted'}});}};
+ for(const button of document.querySelectorAll('button'))button.click=()=>{if((collectBlocked===true||collectBlocked==='first'&&navigations<2||collectBlocked==='hydrating'&&now<1000)&&button.textContent.includes('收藏'))return;selected=button.textContent;button.classList.add('active');if(collect){respond({requestId:'own',response:{url:'https://www.xiaohongshu.com/api/sns/web/v1/user_posted'}});respond({requestId:'saved',response:{url:'https://www.xiaohongshu.com/api/sns/web/v2/user/collect_posted'}});}};
  const state={user:{get loggedIn(){return login&&(!hydrating||now>=1000);},userInfo:{get userId(){return login&&(!delayed||now>=1000)?'a'.repeat(24):'';}},notes:[]},feed:{feeds:[{id:'wrong-recommendation'}]}};
  if(staleCollect)state.user.notes=[[],[{id:'c'.repeat(24),noteCard:{noteId:'c'.repeat(24),displayTitle:'自己发布',cover:{urlDefault:'https://sns-img-qc.xhscdn.com/own.jpg'}}}]];
- const page={on:(_event,fn)=>{responseListeners.add(fn);return()=>responseListeners.delete(fn);},goto:async(url,options)=>{if(noState){assert.equal(options.waitForQuiet,0);assert.ok(options.loadTimeout<=2000);selected='推荐';}},send:async(command,args)=>{
+ let navigations=0;
+ const page={on:(_event,fn)=>{responseListeners.add(fn);return()=>responseListeners.delete(fn);},goto:async(url,options)=>{navigations++;if(noState){assert.equal(options.waitForQuiet,0);assert.ok(options.loadTimeout<=2000);selected='推荐';}},send:async(command,args)=>{
   if(command==='Network.getResponseBody')return {body:JSON.stringify({data:{has_more:false,notes:[{id:(args.requestId==='own'?'c':'b').repeat(24),cover:{url_default:'https://sns-img-qc.xhscdn.com/saved.jpg'}}]}})};
   if(command==='Page.navigate'){selected='推荐';return {};}
   if(command!=='Runtime.evaluate')return {};
   return {result:{value:vm.runInNewContext(args.expression,{URL,window:{__INITIAL_STATE__:noState?null:state,webpackChunkxhs_pc_web:[]},location:{hostname:'www.xiaohongshu.com',origin:'https://www.xiaohongshu.com'},document})}};
  }};
  const context=vm.createContext({console,parseXhsApiItems,parseXhsDomCards,parseXhsFeed,parseXhsUser,parseXhsNote,
-  watchPage:fn=>fn(page),Date:{now:()=>now},setTimeout:(fn,ms)=>{now+=ms;fn();}});
+  watchPage:fn=>fn(page),recordPlatformLogin:()=>{},Date:{now:()=>now},setTimeout:(fn,ms)=>{now+=ms;fn();}});
  vm.runInContext(source.replace(/^import .*;\r?$/gm,'').replace(/^export /gm,'')+'\nthis.capture=xhsBrowserCapture;',context);
- return {capture:context.capture,get selected(){return selected;},get elapsed(){return now;}};
+ return {capture:context.capture,get selected(){return selected;},get elapsed(){return now;},navigations:()=>navigations};
 }
 
 test('个人列表地址与主页、收藏、笔记分开识别',()=>{
@@ -118,6 +119,13 @@ test('收藏入口带数量时仍能选择并读取个人笔记',async()=>{
  assert.equal(b.selected,'收藏 12');assert.equal(result.notes[0].noteId,'b'.repeat(24));
 });
 
+test('收藏入口首次未显示时重新打开个人页并读取收藏',async()=>{
+ const b=browser({collect:true,collectAfterReload:true});
+ const result=await b.capture({url:'https://www.xiaohongshu.com/user/collect',kind:'collect',cardLimit:1,refresh:true,expectedAccount:'a'.repeat(24)});
+ assert.equal(b.navigations(),2);
+ assert.equal(result.notes[0].noteId,'b'.repeat(24));
+});
+
 test('收藏不采用旧索引中的自己发布内容，嵌套标签只点击收藏按钮',async()=>{
  const b=browser({collect:true,staleCollect:true});
  const result=await b.capture({url:'https://www.xiaohongshu.com/user/collect',kind:'collect',cardLimit:1});
@@ -128,6 +136,20 @@ test('收藏不采用旧索引中的自己发布内容，嵌套标签只点击�
 test('收藏点击未激活时拒绝返回主页笔记',async()=>{
  const b=browser({collect:true,collectBlocked:true,staleCollect:true});
  await assert.rejects(b.capture({url:'https://www.xiaohongshu.com/user/collect',kind:'collect',cardLimit:1}),/收藏标签未成功切换/);
+});
+
+test('收藏首次点击未激活时重新打开个人页并确认收藏已激活',async()=>{
+ const b=browser({collect:true,collectBlocked:'first',staleCollect:true});
+ const result=await b.capture({url:'https://www.xiaohongshu.com/user/collect',kind:'collect',cardLimit:1});
+ assert.equal(b.navigations(),2);
+ assert.equal(result.notes[0].noteId,'b'.repeat(24));
+});
+
+test('收藏标签先显示后绑定点击时在当前页恢复刷新',async()=>{
+ const b=browser({collect:true,collectBlocked:'hydrating'});
+ const result=await b.capture({url:'https://www.xiaohongshu.com/user/collect',kind:'collect',cardLimit:1});
+ assert.equal(b.navigations(),1);
+ assert.equal(result.notes[0].noteId,'b'.repeat(24));
 });
 
 test('赞过使用当前账号与实际标签，读取个人卡片而不是推荐状态',async()=>{
@@ -141,6 +163,20 @@ test('网页有浏览历史入口时读取历史列表',async()=>{
  const b=browser({history:true});
  const result=await b.capture({url:'https://www.xiaohongshu.com/user/history',kind:'history',cardLimit:1});
  assert.equal(b.selected,'浏览记录');assert.equal(result.notes.length,1);
+});
+
+test('浏览续页复用已验证历史页，不再重复导航和点击标签',async()=>{
+ const b=browser({history:true}),options={url:'https://www.xiaohongshu.com/user/history',kind:'history',cardLimit:1};
+ await b.capture(options);await b.capture(options);assert.equal(b.navigations(),1);assert.equal(b.selected,'浏览记录');
+ await b.capture({...options,refresh:true});assert.equal(b.navigations(),2);
+});
+
+test('赞过和浏览直达已绑定个人页且仍检查实际账号',async()=>{
+ for(const kind of ['likes','history']){
+  const b=browser({history:true}),options={url:'https://www.xiaohongshu.com/user/'+kind,kind,cardLimit:1,expectedAccount:'a'.repeat(24)};
+  await b.capture(options);assert.equal(b.navigations(),1);
+  await assert.rejects(b.capture({...options,refresh:true,expectedAccount:'b'.repeat(24)}),/账号已切换/);
+ }
 });
 
 test('没有网页版历史入口时明确失败，不返回推荐内容充当历史',async()=>{
@@ -231,13 +267,19 @@ function pagedBrowser(kind,pages,{stateOnly=false,snakeState=false,delayedState=
   if(command!=='Runtime.evaluate')return {};
   return {result:{value:vm.runInNewContext(args.expression,{URL,window,document,location:{hostname:'www.xiaohongshu.com',origin:'https://www.xiaohongshu.com'}})}};
  }};
- const context=vm.createContext({console,Buffer,parseXhsApiItems,parseXhsDomCards,parseXhsFeed,parseXhsUser,parseXhsNote,
+ const context=vm.createContext({console,Buffer,recordPlatformLogin:()=>{},parseXhsApiItems,parseXhsDomCards,parseXhsFeed,parseXhsUser,parseXhsNote,
   watchPage:fn=>fn(page),Date:{now:()=>now},setTimeout:fn=>{now+=1000;fn();}});
  vm.runInContext(source.replace(/^import .*;\r?$/gm,'').replace(/^export /gm,'')+'\nthis.capture=xhsBrowserCapture;this.followings=xhsFollowings;this.collectionTotal=knownCollectionCount;',context);
  return {capture:context.capture,followings:context.followings,advance:emit,navigations:()=>navigations,count:(user=id(999))=>context.collectionTotal(user)};
 }
 const fixtureId=n=>n.toString(16).padStart(24,'0');
 const likedNote=n=>({id:fixtureId(n),display_title:`liked ${n}`,cover:{url_default:`https://sns-img-qc.xhscdn.com/${n}.jpg`}});
+
+test('关注直达绑定个人页省去重复导航，仍拒绝实际账号不匹配',async()=>{
+ const b=pagedBrowser('following',[{data:{users:[{user_id:fixtureId(1),nickname:'关注用户'}],has_more:false}}]);
+ const result=await b.followings({limit:1,expectedAccount:fixtureId(999)});assert.equal(result.users.length,1);assert.equal(b.navigations(),1);
+ await assert.rejects(b.followings({limit:1,refresh:true,expectedAccount:fixtureId(998)}),/账号已切换/);
+});
 
 test('收藏响应头已到但正文不可读时等待稍后状态，不能立即判空',async()=>{
  const b=pagedBrowser('collect',[{data:{notes:Array.from({length:10},(_,i)=>likedNote(i+1))}}],{stateOnly:true,delayedState:true});

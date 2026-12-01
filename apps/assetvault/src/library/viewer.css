@@ -111,7 +111,7 @@ button svg{width:20px;height:20px}.icon-button{padding:0}.viewer-help .icon-butt
 /* ── ANCHOR-DIFF 8：贴图放大查看（与 art-canvas viewer.html 同构，整段可原样互相拷贝）── */
 .viewer-texture-zoom{position:absolute;inset:0;z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;overflow:hidden;background:var(--av-panel-solid,#05080cde);backdrop-filter:blur(4px)}
 .viewer-texture-zoom[hidden]{display:none}
-.viewer-texture-zoom img{max-width:min(88%,960px);max-height:78%;object-fit:contain;background:var(--av-panel-raised,#0d1420);border:1px solid #ffffff26;border-radius:8px;box-shadow:0 14px 44px #000a;transform:scale(var(--zoom-scale,1));transition:transform .12s ease;cursor:zoom-in;user-select:none}
+.viewer-texture-zoom img{max-width:min(88%,960px);max-height:78%;object-fit:contain;background:var(--av-panel-raised,#0d1420);border:1px solid #ffffff26;border-radius:8px;box-shadow:0 14px 44px #000a;transform:scale(var(--zoom-scale,1));transition:var(--t-lift);cursor:zoom-in;user-select:none}
 .viewer-texture-zoom .texture-zoom-caption{flex:none;color:#9fb0c2;font-size:11px;text-align:center;padding:0 16px;pointer-events:none}
 .viewer-texture-zoom .texture-zoom-close{position:absolute;top:10px;right:12px;width:30px;height:30px;padding:6px;border:1px solid #ffffff26;border-radius:8px;background:var(--av-panel-solid,#0d1420cc);color:#e7eef7}
 .viewer-texture-zoom .texture-zoom-close:hover{background:#ffffff1a}
@@ -123,7 +123,7 @@ button svg{width:20px;height:20px}.icon-button{padding:0}.viewer-help .icon-butt
 .viewer-loading.on{opacity:1}
 .viewer-loading-card{display:flex;flex-direction:column;align-items:center;gap:10px;padding:20px 26px;border:1px solid #ffffff1f;border-radius:14px;background:var(--av-panel-solid,#0d1420e6);box-shadow:0 12px 36px #0008}
 .viewer-loading-ring{width:30px;height:30px;border:2px solid #ffffff1f;border-top-color:#a5c880;border-radius:50%;animation:viewer-spin .85s linear infinite}
-@keyframes viewer-spin{to{transform:rotate(360deg)}}
+
 .viewer-loading-text{color:#e7eef7;font-size:12px;letter-spacing:.02em}
 .viewer-loading-bar{width:168px;height:2px;border-radius:2px;background:#ffffff14;overflow:hidden}
 .viewer-loading-bar i{display:block;width:38%;height:100%;border-radius:2px;background:#a5c880;animation:viewer-slide 1.15s ease-in-out infinite}

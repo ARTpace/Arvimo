@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><title>整理收藏 · 预览</title>
+<link rel="stylesheet" href="./src/library/app.css">
+<style>html,body{background:#0b1118;min-height:100%}</style>
+</head>
+<body>
+<script type="module">
+  const schedule = {
+    enabled: true, time: '09:00', intervalHours: 0, cycle: 'day', baseline: '09:00',
+    lastRun: null, bounded: false, paused: false, timezone: 'Asia/Singapore', message: '',
+  };
+  window.fetch = async (url, options = {}) => {
+    const target = String(url);
+    if (target.includes('/xhs/classify/schedule')) {
+      return new Response(JSON.stringify(schedule), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    return new Response(JSON.stringify({ collections: [], albums: [], total: 0 }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  };
+  const { openXhsClassifyDialog } = await import('./src/library/xhs-classify-ui.js');
+  const { applyAppearance } = await import('./src/library/appearance.js');
+  const theme = new URLSearchParams(location.search).get('theme');
+  if (theme === 'light') applyAppearance({ mode: 'light', color: '#f3f5f7', image: null, alpha: 1 });
+  else if (theme === 'black') applyAppearance({ mode: 'dark', color: '#000000', image: null, alpha: 1 });
+  else applyAppearance({ mode: 'dark', color: '#0d1117', image: null, alpha: 1 });
+  openXhsClassifyDialog({ ps: {}, toast() {}, reload() {}, selectedItems: [], moveItems: null });
+</script>
+</body></html>

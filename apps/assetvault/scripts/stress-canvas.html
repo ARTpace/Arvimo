@@ -1,0 +1,139 @@
+<!doctype html><meta charset="utf-8"><title>Arvimo 千张大图压力测试</title>
+<style>body{margin:0;background:#111827;color:#eee;font:14px system-ui}header{height:52px;display:flex;align-items:center;gap:20px;padding:0 16px}button{padding:8px 18px;cursor:pointer}iframe{border:0;width:100vw;height:calc(100vh - 52px)}#result{position:fixed;right:10px;bottom:10px;background:#111e;padding:12px;max-width:550px;max-height:55vh;overflow:auto;white-space:pre-wrap;font:12px monospace;pointer-events:none}</style>
+<header><strong>独立测试 · 1000 张 · 原图 12580×12000 / 16000×12000</strong><button id="start" disabled>开始压力测试</button><button id="detailview" disabled>查看高清细节</button><span id="status">等待画布启动</span></header>
+<iframe id="canvas" src="/index.html"></iframe><pre id="result"></pre>
+<script type="module">
+const frame=document.querySelector('iframe'),status=document.querySelector('#status'),output=document.querySelector('#result'),start=document.querySelector('#start');
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+const post=(command,extra={})=>frame.contentWindow.postMessage({type:'assetvault:command',command,...extra},location.origin);
+let ready=false;const messages=[];
+addEventListener('message',event=>{if(event.source!==frame.contentWindow)return;messages.push(event.data);if(event.data?.type==='assetvault:ready'){ready=true;start.disabled=false;status.textContent='可以开始';}});
+const result={fixture:{count:1000,uniqueUrls:true,uniquePixels:'每张图叠加唯一编号，底图来自两张实际巨图；并非1000张不同题材原图'},scenarios:[],errors:[]};
+const show=()=>output.textContent=JSON.stringify(result,null,2);
+async function until(fn,timeout=60000){const t=performance.now();while(performance.now()-t<timeout){if(fn())return;await wait(100);}throw Error('等待超时');}
+const doc=()=>frame.contentDocument;
+const images=()=>[...doc().querySelectorAll('image[data-element-id]')];
+const tileCount=()=>[...doc().querySelectorAll('[data-detail-tile]')].reduce((n,e)=>n+e.dataset.detailTile.split('|').length,0);
+const loaded=new Set();
+let activeSample='',lastWheelAt=0;
+function inspect(){const list=images(),tiers={};let pending=0;for(const n of list){tiers[n.dataset.lodTier]=(tiers[n.dataset.lodTier]||0)+1;if(!loaded.has(n.getAttribute('href')))pending++;}return{mounted:list.length,tiers,pending,heapMiB:Math.round((frame.contentWindow.performance.memory?.usedJSHeapSize||0)/1048576)};}
+async function sample(name,action){
+ activeSample=name;
+ status.textContent=name;const gaps=[];let live=true,last=0;
+ const w=frame.contentWindow;
+ function tick(t){if(last)gaps.push(t-last);last=t;if(live)w.requestAnimationFrame(tick);}w.requestAnimationFrame(tick);
+ const t=performance.now();await action();await wait(350);live=false;
+ const sorted=[...gaps].sort((a,b)=>a-b),elapsed=performance.now()-t;
+ const row={name,startedAt:t,endedAt:performance.now(),elapsedMs:Math.round(elapsed),frames:gaps.length,averageFps:+(gaps.length*1000/gaps.reduce((a,b)=>a+b,0)).toFixed(1),p95Ms:+(sorted[Math.floor(sorted.length*.95)]||0).toFixed(1),maxMs:+(sorted.at(-1)||0).toFixed(1),over50ms:gaps.filter(v=>v>50).length,...inspect()};
+ result.scenarios.push(row);show();activeSample='';return row;
+}
+function wheel(deltaY,ctrlKey=true,deltaX=0){lastWheelAt=performance.now();const w=frame.contentWindow,s=doc().querySelector('svg.relative');const r=s.getBoundingClientRect();s.dispatchEvent(new w.WheelEvent('wheel',{deltaY,deltaX,ctrlKey,bubbles:true,cancelable:true,clientX:r.x+r.width/2,clientY:r.y+r.height/2}));}
+async function sweep(steps,delta,ctrl=true){for(let i=0;i<steps;i++){wheel(delta,ctrl);await wait(40);}await wait(300);}
+async function restore(document){const offset=messages.length;post('restore-document',{document});await until(()=>messages.slice(offset).some(m=>m.type==='assetvault:restore-result'));const reply=messages.slice(offset).find(m=>m.type==='assetvault:restore-result');if(!reply.ok)throw Error('文档恢复失败');}
+start.onclick=async()=>{
+ start.disabled=true;
+ try{
+  const w=frame.contentWindow,d=doc();
+  result.detailSafety={previewReplacements:0,blankSurfaces:0,replacedIds:[]};
+  result.detailReady={};result.culling={onscreenMounts:0,onscreenRemovals:0};
+  const insideView=owner=>{
+   if(!activeSample)return false;
+   const camera=d.querySelector('svg.relative > g');if(!camera)return false;
+   const m=new w.DOMMatrix(camera.style.transform),a=owner.dataset;
+   const x=Number(a.cullX)*m.a+m.e,y=Number(a.cullY)*m.d+m.f;
+   return x<w.innerWidth-32&&y<w.innerHeight-32&&x+Number(a.cullW)*m.a>32&&y+Number(a.cullH)*m.d>32;
+  };
+  const previewNodes=new WeakMap();
+  const observeNode=node=>{
+   if(node.nodeType!==1||!node.isConnected)return;
+   const previews=node.matches('image[data-element-id]')?[node]:node.querySelectorAll('image[data-element-id]');
+   for(const image of previews){
+    const owner=image.closest('g[data-id]');if(!owner)continue;
+    const previous=previewNodes.get(owner);
+    if(!previous&&insideView(owner))result.culling.onscreenMounts++;
+    if(previous&&previous!==image){result.detailSafety.previewReplacements++;if(result.detailSafety.replacedIds.length<10)result.detailSafety.replacedIds.push(image.dataset.elementId);}
+    previewNodes.set(owner,image);
+   }
+   const host=node.closest('[data-detail-tile]');
+   if(host){
+    const canvas=host.querySelector('canvas');if(!canvas||!canvas.width||!canvas.height)result.detailSafety.blankSurfaces++;
+    const id=host.closest('g[data-id]')?.dataset.id;
+    if(id&&!result.detailReady[id])result.detailReady[id]={at:performance.now(),afterLastWheelMs:Math.round(performance.now()-lastWheelAt)};
+   }
+  };
+  new w.MutationObserver(records=>{for(const record of records){
+   for(const node of record.addedNodes)observeNode(node);
+   for(const node of record.removedNodes)if(node.nodeType===1){
+    const owners=node.matches('g[data-id]')?[node]:node.querySelectorAll('g[data-id]');
+    for(const owner of owners)if(insideView(owner))result.culling.onscreenRemovals++;
+   }
+  }}).observe(d,{childList:true,subtree:true});
+  // Optional owning-API timings: distinguish canvas uploads/layout reads from
+  // React work instead of guessing from rAF averages. Isolated fixture only.
+  if(new URLSearchParams(location.search).has('profile')){
+   result.hotpaths={};result.longTasks=[];result.longFrames=[];
+   for(const [proto,name] of [[w.CanvasRenderingContext2D.prototype,'drawImage'],[w.HTMLCanvasElement.prototype,'getContext'],[w.SVGGraphicsElement.prototype,'getScreenCTM'],[w.Element.prototype,'getBoundingClientRect']]){
+    const original=proto[name];proto[name]=function(...args){const t=performance.now();try{return original.apply(this,args);}finally{
+     const ms=performance.now()-t,key=name==='drawImage'?name+':'+(this.canvas?.isConnected?'present':'compose'):name;
+     const row=result.hotpaths[key]||=( {count:0,totalMs:0,maxMs:0,slow:[]} );row.count++;row.totalMs+=ms;row.maxMs=Math.max(row.maxMs,ms);
+     if(ms>8&&row.slow.length<20)row.slow.push({at:t,ms});
+    }};
+   }
+   for(const type of ['longtask','long-animation-frame'])try{
+    new (type==='long-animation-frame'?PerformanceObserver:w.PerformanceObserver)(list=>{for(const e of list.getEntries()){
+     const rows=type==='longtask'?result.longTasks:result.longFrames;
+     rows.push({at:e.startTime,duration:e.duration,renderStart:e.renderStart,styleAndLayoutStart:e.styleAndLayoutStart,scripts:e.scripts?.map(s=>({url:s.sourceURL,fn:s.sourceFunctionName,position:s.sourceCharPosition,invoker:s.invoker,duration:s.duration,forcedLayout:s.forcedStyleAndLayoutDuration}))});if(rows.length>40)rows.shift();
+    }}).observe({type,buffered:true});
+   }catch{}
+  }
+  w.addEventListener('error',e=>result.errors.push(e.message));
+  d.addEventListener('load',e=>{if(e.target.tagName?.toLowerCase()==='image')loaded.add(e.target.getAttribute('href'));},true);
+  d.addEventListener('error',e=>{if(e.target.tagName?.toLowerCase()==='image')result.errors.push('image:'+e.target.getAttribute('href'));},true);
+  const dims=await(await fetch('/fixture')).json();result.fixture.sources=dims;result.environment={userAgent:navigator.userAgent,viewport:[innerWidth,innerHeight-52],dpr:devicePixelRatio,visibility:document.visibilityState};
+  const fixtureRun=Date.now();
+  const cols=40,rows=25,gap=30,width=400,height=300;
+  const z=Math.min(innerWidth/(cols*(width+gap)),(innerHeight-52)/(rows*(height+gap)))*.94;
+  // Anchor inside a card, never inside the grid gap (a blank-viewport benchmark is invalid).
+  const center={x:20*(width+gap)+width/2,y:12*(height+gap)+height/2};
+  const board={id:'stress',name:'独立压力测试',panOffset:{x:innerWidth/2-center.x*z,y:(innerHeight-52)/2-center.y*z},zoom:z,canvasBackgroundColor:'#111827',operationHistory:[],operationHistoryIndex:-1};
+  const zoomSteps=Math.ceil(Math.log(8/z)/Math.log(1.25));
+  const document_={format:'artflow-project',version:2,activeBoardId:'stress',boards:[board],assets:[],nodes:[]};
+  for(let i=0;i<1000;i++){
+   const natural=dims[i%2],query=`root=fixture&rel=${i}.jpg&run=${fixtureRun}`;
+   document_.assets.push({id:`a${i}`,kind:'image',sourceKind:'external-reference',locator:{previewRef:`/api/local/thumb?${query}&pw=1024`,thumbnailRef:`/api/local/thumb?${query}&pw=256`,mediumRef:`/api/local/thumb?${query}&pw=512`,originalRef:`/api/local/file?${query}`,mimeType:'image/jpeg'}});
+   document_.nodes.push({id:`image${i}`,boardId:'stress',assetId:`a${i}`,nodeType:'image',x:i%cols*(width+gap),y:Math.floor(i/cols)*(height+gap),width,height,zIndex:i,properties:{name:`巨图 ${i}`,originalPixelWidth:natural.width,originalPixelHeight:natural.height}});
+  }
+  const cold=performance.now();await restore(document_);await until(()=>images().length>=990);await until(()=>inspect().pending===0,120000);
+  result.coldLoad={ms:Math.round(performance.now()-cold),...inspect()};show();
+  await sample('1000 张同屏静止',()=>wait(2500));
+  await sample('1000 张总览连续放大',()=>sweep(zoomSteps,-100));
+  await until(()=>inspect().pending===0,60000);
+  if(!images().length)throw Error('放大后视口为空，结果无效');
+  const detailStart=performance.now();await until(()=>doc().querySelectorAll('[data-detail-tile]').length>0,120000);
+  result.firstDetailMs=Math.round(performance.now()-detailStart);await wait(1500);
+  await sample('细节视图连续平移',async()=>{await sweep(30,90,false);await sweep(30,-90,false);});
+  await until(()=>doc().querySelectorAll('[data-detail-tile]').length>0,120000);
+  result.detail={...inspect(),tileCount:tileCount(),tileSamples:[...doc().querySelectorAll('[data-detail-tile]')].slice(0,4).map(n=>({key:n.dataset.detailTile,screenWidth:Math.round(n.getBoundingClientRect().width)})),samples:images().slice(0,4).map(n=>{const r=n.getBoundingClientRect();return{id:n.dataset.elementId,tier:n.dataset.lodTier,screenLongest:Math.round(Math.max(r.width,r.height)),src:n.getAttribute('href')};})};show();
+  await sample('细节缩回千图总览',()=>sweep(zoomSteps,100));
+  await sample('暖缓存往返缩放',async()=>{await sweep(zoomSteps,-100);await sweep(zoomSteps,100);});
+  const warm=performance.now();await restore(document_);await until(()=>images().length>=990);await until(()=>inspect().pending===0,60000);result.warmReload={ms:Math.round(performance.now()-warm),...inspect()};
+  const pngDoc=structuredClone(document_);pngDoc.boards[0].zoom=8;
+  pngDoc.boards[0].panOffset={x:innerWidth/2-(21*(width+gap)+width/2)*8,y:(innerHeight-52)/2-center.y*8};
+  const pngRestore=performance.now();await restore(pngDoc);result.pngRestoreMs=Math.round(performance.now()-pngRestore);
+  await sample('16000×12000 PNG 首次补高清（不含整份文档切换）',async()=>{
+   await until(()=>doc().querySelectorAll('[data-detail-tile]').length>0,120000);await wait(500);
+  });
+  result.pngDetail={tileCount:tileCount(),...inspect()};
+  const svg=d.querySelector('svg.relative'),screen=svg.getBoundingClientRect();
+  result.pngDetail.hitTargetId=d.elementFromPoint(screen.left+screen.width/2,screen.top+screen.height/2)?.closest('g[data-id]')?.dataset.id??null;
+  const detailButton=document.querySelector('#detailview');detailButton.disabled=false;detailButton.onclick=()=>restore(pngDoc);
+  await restore(document_);
+  result.finishedAt=new Date().toISOString();result.server=await(await fetch('/stats')).json();
+  await fetch('/result',{method:'POST',body:JSON.stringify(result)});status.textContent='完成 · 结果已保存';show();
+ }catch(error){result.errors.push(String(error.stack||error));status.textContent='测试中断';show();await fetch('/result',{method:'POST',body:JSON.stringify(result)});}
+};
+</script>
+
+
+
+

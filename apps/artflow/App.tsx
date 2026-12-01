@@ -85,6 +85,7 @@ import { useCanvasInteractions } from './hooks/useCanvasInteractions';
 import { useAIHandlers, type InvokeAIProvider } from './hooks/useAIHandlers';
 import { useElementActions } from './hooks/useElementActions';
 import { installEmbedHost, openEmbedLibraryBoard, type AssetReference } from './embed/embed-host';
+import { recordLongFrame } from './utils/perfTelemetry';
 import { serializeProjectDocument } from './utils/projectDocument';
 import { useBoardActions } from './hooks/useBoardActions';
 import { useFileHandlers } from './hooks/useFileHandlers';
@@ -784,7 +785,13 @@ const App: React.FC = () => {
                 img.src = src;
             });
         const guessMimeFromSrc = (src: string): string => {
-            const m = /\.([a-z0-9]+)(?:[?#]|$)/i.exec(src);
+            // 代理地址（/api/image?url=…&w=1024）本身没有扩展名，真正的扩展名在内层 url 里。
+            let target = src;
+            const proxy = /[?&]url=([^&]+)/.exec(src);
+            if (proxy) {
+                try { target = decodeURIComponent(proxy[1]); } catch { /* 保留原串 */ }
+            }
+            const m = /\.([a-z0-9]+)(?:[?#]|$)/i.exec(target);
             const ext = m?.[1]?.toLowerCase();
             const map: Record<string, string> = {
                 png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp',
@@ -836,6 +843,24 @@ const App: React.FC = () => {
                             id: generateId(),
                             type: 'image',
                             href: ref.src,
+                            // 宿主给了档位就按档位渲染：href 是标准档（≤1024），远景换 256/512，
+                            // 1:1 以上才准入原图。没给档位（旧宿主 / 调用方直传 src）时字段全空，
+                            // LOD 自动退回「只用 href」的老行为。
+                            ...(ref.thumbnailSrc && ref.thumbnailSrc !== ref.src
+                                ? { thumbnailHref: ref.thumbnailSrc }
+                                : {}),
+                            ...(ref.mediumSrc && ref.mediumSrc !== ref.src
+                                ? { mediumHref: ref.mediumSrc }
+                                : {}),
+                            // 原图准入按真实像素算预算：宽高缺失就不开原图档，免得把一张 4K 图
+                            // 当 1024 档放进 128MB 预算里，几张就把内存打满。
+                            ...(ref.originalSrc && ref.pixelWidth && ref.pixelHeight
+                                ? {
+                                      originalHref: ref.originalSrc,
+                                      originalPixelWidth: ref.pixelWidth,
+                                      originalPixelHeight: ref.pixelHeight,
+                                  }
+                                : {}),
                             name: ref.name || ref.uid || '引用图',
                             x: cursorX,
                             y: cursorY,
@@ -870,6 +895,19 @@ const App: React.FC = () => {
             // fit → 导航器同一套 fitCanvasViewport；arrange → 画布自带的瀑布流排列。
             fit: () => handleFitCanvas(),
             arrange: () => handleMasonryLayoutFor(elements.map(el => el.id)),
+            // 性能 HUD 在嵌入模式下没有命令面板可点，宿主用 Alt+P 转发到这里；
+            // 走插件自己的 toggle 话题，可见性持久化与悬浮窗逻辑仍由 perf-monitor 插件负责。
+            toggleHud: () => pluginKernel.emit('perf-hud:toggle'),
+            // 宿主库页面自己的长帧：iframe 与父页面同源 = 同一根主线程，
+            // 库页面被长任务占住时画布一样掉帧，但 LoAF 只记在阻塞发生的那一侧。
+            // 记成"来源：宿主库页面"，HUD 才能把两类卡顿分开。
+            onHostStall: frame => recordLongFrame({
+                ts: frame.ts,
+                durationMs: frame.durationMs,
+                blockingMs: frame.blockingMs ?? frame.durationMs,
+                scripts: [],
+                note: '宿主库页面（同一主线程）',
+            }),
             // 存档：直接用本体自己的工程文档格式（图片以 data URL 内嵌，文档自包含）。
             // 宿主存下这份 JSON，刷新后原样送回来，画板连位置带内容一起恢复。
             exportDocument: () => serializeProjectDocument(documentState.getSnapshot().boards),
@@ -885,7 +923,7 @@ const App: React.FC = () => {
             addBoard: handleAddBoard,
             boardList: boards.map(board => ({id:board.id,name:board.name})),
         });
-    }, [handleAddFiles, elements, documentState, handleFitCanvas, handleMasonryLayoutFor, boards, loadBoardData, activeBoardId, setActiveBoardId, handleAddBoard]);
+    }, [handleAddFiles, elements, documentState, handleFitCanvas, handleMasonryLayoutFor, boards, loadBoardData, activeBoardId, setActiveBoardId, handleAddBoard, pluginKernel]);
 
     useKeyboardShortcuts({
         presentationState,

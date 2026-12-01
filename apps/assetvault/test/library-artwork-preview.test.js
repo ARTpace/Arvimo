@@ -70,3 +70,33 @@ test('ArtStation discovery opens one resolved gallery with all scenes before ima
  assert.match(aside.innerHTML,/aria-pressed="true"/);
 });
 
+import {readFileSync} from 'node:fs';
+import vm from 'node:vm';
+
+test('小红书视频从正文提取话题并可直接切换到推荐图文',async()=>{
+ const source=readFileSync(new URL('../src/library/library-view.js',import.meta.url),'utf8');
+ const code=source.match(/async function openXhsNote\([\s\S]*?\n\}/)[0];
+ const opened=[];
+ const pageUrl='https://www.xiaohongshu.com/explore/'+'a'.repeat(24);
+ const nextUrl='https://www.xiaohongshu.com/explore/'+'b'.repeat(24);
+ const reply=data=>({ok:true,json:async()=>data});
+ const context=vm.createContext({
+  URLSearchParams,picturePreviewToken:0,$:()=>({open:true}),toast:()=>{},xhsCollected:()=>false,xhsNoteId:item=>item.pageUrl,
+  openPicturePreview:(item,preview)=>{context.picturePreviewToken++;opened.push({item,preview});},
+  fetch:async url=>{
+   const params=new URLSearchParams(url.split('?')[1]);
+   if(params.get('url')===pageUrl)return reply({items:[{type:'video',description:'#AI[话题]# #AI工具[话题]#'}]});
+   if(params.get('url')===nextUrl)return reply({items:[{type:'image',url:'next-cover'}]});
+   if(params.get('url')==='AI')return reply({items:[{pageUrl:nextUrl,url:'cover',noteType:'video'}]});
+   assert.equal(params.get('url'),'AI工具');
+   return reply({items:[{pageUrl:nextUrl,url:'cover',noteType:'normal'}]});
+  },
+ });
+ vm.runInContext(code+';this.open=openXhsNote;',context);
+ await context.open({pageUrl,type:'video'}, {platform:'xiaohongshu'});
+ const related=opened.at(-1).preview.relatedNotes;
+ const {value:notes}=await related.load().next();
+ assert.equal(notes.length,1);
+ await related.open(notes[0]);
+ assert.equal(opened.at(-1).item.url,'next-cover');
+});

@@ -81,7 +81,7 @@ export function mountXhsClassifySchedule(host, ps = {}) {
     </div>
     <div class="xcx-sched-foot" data-sched-foot hidden>
       <span class="xcx-sched-dot" aria-hidden="true"></span>
-      <p role="status" data-status>${copy.loading}</p>
+      <p role="status" aria-live="polite" data-status>${copy.loading}</p>
       <span class="xcx-next" data-next hidden></span>
       <button type="button" class="xcx-sched-check" data-check disabled>${icon('repeat')}<span>${copy.check}</span></button>
     </div>`;
@@ -215,11 +215,13 @@ export function mountXhsClassifySchedule(host, ps = {}) {
     if (!ready) return;
     if (busy) { queued = true; return; }
     busy = true; syncCheck();
+    section.setAttribute('aria-busy', 'true'); section.classList.add('is-saving');
     statusEl.textContent = copy.saving;
     try { paint(await request(payload())); }
     catch (error) { if (lastData) paint(lastData); statusEl.textContent = error.message; }
     finally {
       busy = false;
+      section.removeAttribute('aria-busy'); section.classList.remove('is-saving');
       syncCheck();
       if (queued) { queued = false; void save(); }
     }
@@ -243,10 +245,11 @@ export function mountXhsClassifySchedule(host, ps = {}) {
   checkEl.onclick = async () => {
     if (!ready || busy) return;
     busy = true; syncCheck();
+    section.setAttribute('aria-busy', 'true'); section.classList.add('is-saving');
     statusEl.textContent = copy.checking;
     try { paint(await request({action: 'check'})); }
     catch (error) { statusEl.textContent = error.message; }
-    finally { busy = false; syncCheck(); }
+    finally { busy = false; section.removeAttribute('aria-busy'); section.classList.remove('is-saving'); syncCheck(); }
   };
 
   void request().then((data) => { ready = true; paint(data); }).catch((error) => { statusEl.textContent = error.message; });

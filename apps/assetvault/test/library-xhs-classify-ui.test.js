@@ -43,6 +43,7 @@ const stream = (events) => {
 
 test('有选中项默认仅整理选中内容，后台任务关闭面板后仍完成并保留进度入口',async()=>{
  const {document}=setup();let request,finish,verified;
+ document.body.innerHTML='<div id="search-panel"></div>';
  globalThis.fetch=async(url,options={})=>{
   if(url==='/api/xhs/classify/job')return {ok:true,json:async()=>({job:null})};
   if(url==='/api/xhs/classify'){request=JSON.parse(options.body);return stream([{type:'result',result:plan()}]);}
@@ -54,9 +55,16 @@ test('有选中项默认仅整理选中内容，后台任务关闭面板后仍�
  assert.equal(document.querySelector('[value="selected"]').hasAttribute('checked'),true);
  await document.querySelector('[data-start]').onclick();assert.deepEqual(request.notes,selected);
  const applying=document.querySelector('[data-apply]').onclick();assert.equal(document.querySelector('[data-background]').textContent,'后台运行');document.querySelector('[data-background]').click();assert.equal(document.querySelector('.xcx-overlay'),null);
- assert.ok(document.querySelector('#xhs-task-dock'));
+ const dock=document.querySelector('#search-panel #xhs-task-dock');
+ assert.ok(dock);
+ assert.equal(dock.querySelector('progress').hidden,false);
  finish(stream([{type:'result',result:{jobId:'job',status:'completed',added:1,remaining:0,verifiedItems:[{noteId:'chosen',albumId:'a1'}]}}]));await applying;
- assert.equal(verified.added,1);assert.match(document.querySelector('#xhs-task-dock').textContent,/整理完成/);
+ assert.equal(verified.added,1);
+ assert.match(dock.textContent,/整理完成.*查看结果/);
+ dock.querySelector('[data-task-open]').click();
+ assert.ok(document.querySelector('.xcx-overlay [data-done]'));
+ document.querySelector('[data-done]').click();
+ assert.equal(document.querySelector('#xhs-task-dock'),null);
 });
 
 test('任务可暂停和继续，重新打开可读取未完成任务，默认关闭标签补读',async()=>{

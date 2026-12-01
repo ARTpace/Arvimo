@@ -1,5 +1,46 @@
 /* Two presentations share one form. Only the island slot participates in layout. */
 .search-island-slot{display:contents}
+.search-island-task{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 8px;padding:3px 8px 6px;color:var(--text-main)}
+.search-island-task button{min-width:0;padding:4px 6px;border:0;background:transparent;color:inherit;font:inherit;font-size:12px;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.search-island-task button:hover,.search-island-task button:focus-visible{color:var(--primary-green)}
+.search-island-task progress{grid-column:1/-1;width:100%;height:4px;accent-color:var(--primary-green)}
+#search-panel>.search-island-notice{display:none}
+.search-sticky[data-search-layout=island] #search-panel:not(:has(>#xhs-task-dock:not([hidden])))>.search-island-notice:not([hidden]){display:grid}
+.search-island-notice>span{min-width:0;padding-inline:12px;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+body:not(:has(.xcx-overlay)) .search-sticky[data-search-layout=island] #search-panel:has(>.search-island-task:not([hidden])) #asset-search-form{
+ visibility:hidden;
+}
+.search-sticky[data-search-layout=island] #search-panel>.search-island-task{
+ position:absolute;inset:5px 12px auto;height:38px;padding:0;gap:0 6px;
+ grid-template-rows:1fr;
+}
+#search-panel>.search-island-task [data-task-open]{grid-area:1/1;position:relative;z-index:1;height:100%;padding-inline:12px;text-align:left}
+#search-panel>.search-island-task [data-task-pause]{grid-area:1/2;padding:5px 8px;border-radius:12px;background:var(--bg-panel);box-shadow:inset 0 0 0 1px var(--border-panel)}
+#search-panel>.search-island-task [data-task-pause]:disabled{opacity:.55}
+.search-sticky[data-search-layout=island] #search-panel>.search-island-task progress{
+ appearance:none;grid-area:1/1;align-self:stretch;height:100%;margin:0;pointer-events:none;
+ border:0;border-radius:14px;background:transparent;overflow:hidden;
+}
+.search-sticky[data-search-layout=island] #search-panel>.search-island-task progress::-webkit-progress-bar{
+ background:color-mix(in srgb,var(--primary-green) 9%,transparent);border-radius:inherit;
+}
+.search-sticky[data-search-layout=island] #search-panel>.search-island-task progress::-webkit-progress-value{
+ border-radius:inherit;
+ background:linear-gradient(105deg,#9edf6b30 18%,#d4ff9e65 48%,#9edf6b30 78%) 0 0/200% 100%;
+ transition:width .4s cubic-bezier(.22,.8,.2,1);
+ animation:island-task-glow 2.8s ease-in-out infinite;
+}
+.search-sticky[data-search-layout=island] #search-panel>.search-island-task:has(progress:not([hidden])) [data-task-open]::before{
+ content:"";display:inline-block;width:7px;height:7px;margin-right:8px;vertical-align:1px;
+ border-radius:50%;background:var(--primary-green);box-shadow:0 0 9px var(--primary-green);
+ animation:island-task-breathe 1.8s ease-in-out infinite;
+}
+@keyframes island-task-glow{to{background-position:-200% 0}}
+@keyframes island-task-breathe{50%{transform:scale(.72);opacity:.58}}
+@media(prefers-reduced-motion:reduce){
+ .search-sticky[data-search-layout=island] #search-panel>.search-island-task progress::-webkit-progress-value{animation:none;transition:none}
+ .search-sticky[data-search-layout=island] #search-panel>.search-island-task [data-task-open]::before{animation:none!important}
+}
 .search-sticky.search-layout-morphing #search-panel{transition:none!important}
 /* Capture both presentations before layout changes; separate shape movement from content handoff. */
 html[data-search-layout-transition] #search-panel{view-transition-name:av-search-panel;transition:none!important}
@@ -26,7 +67,7 @@ html[data-search-layout-transition]::view-transition-new(av-search-tabs),html[da
  position:absolute;top:0;left:50%;translate:-50% 0;box-sizing:border-box;
  width:min(440px,100%);max-width:100%;min-height:48px;margin:0;padding:4px 8px;
  border-radius:0 0 26px 26px;gap:0;box-shadow:0 6px 24px #0003;
- transition:width .28s cubic-bezier(.32,.72,0,1),border-radius .28s cubic-bezier(.32,.72,0,1),border-color .2s,box-shadow .28s;
+ transition:width var(--dur-3) cubic-bezier(.32,.72,0,1),border-radius var(--dur-3) cubic-bezier(.32,.72,0,1),border-color var(--dur-2),box-shadow var(--dur-3);
 }
 .search-sticky[data-search-layout=island] #search-panel:not(.island-open){width:min(300px,100%)}
 .search-sticky[data-search-layout=island] #search-panel:not(.island-open):is(.island-busy,.island-fail){width:min(460px,100%)}
@@ -74,7 +115,7 @@ body:has(#arvimo-window-chrome) .search-sticky[data-search-layout=island] .searc
 .search-sticky[data-search-layout=island] #search-panel .search-island-status:not([hidden]){position:absolute;top:calc(100% + 48px);left:50%;translate:-50% 0;width:max-content;max-width:100%;box-sizing:border-box;display:block;padding:7px 12px;border:1px solid var(--border-panel);border-radius:12px;background:var(--bg-panel);font-size:11px;color:var(--text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none}
 .search-sticky[data-search-layout=island] #search-panel:has(.search-image-query:not([hidden])) .search-island-status{display:none}
 .search-sticky[data-search-layout=island] #search-panel:not(:focus-within):not(.island-busy) .search-island-status{display:none}
-.search-sticky[data-search-layout=island] #search-panel :is(.search-layout-toggle,.hunt-trigger,#filter-drawer-trigger,#search-button){transition:background-color .16s,color .16s,box-shadow .2s,transform .16s}
+.search-sticky[data-search-layout=island] #search-panel :is(.search-layout-toggle,.hunt-trigger,#filter-drawer-trigger,#search-button){transition:background-color var(--dur-2),color var(--dur-2),box-shadow var(--dur-2),transform var(--dur-2)}
 .search-sticky[data-search-layout=island] #search-panel .search-layout-toggle:hover{background:color-mix(in srgb,var(--primary-green) 10%,transparent);transform:translateY(-1px)}
 .search-sticky[data-search-layout=island] #search-panel :is(.search-layout-toggle,.hunt-trigger,#filter-drawer-trigger,#search-button):active{transform:scale(.96)}
 body:has(.search-sticky[data-search-layout=island]) #history-pop:not([hidden]){animation:island-pop .2s cubic-bezier(.32,.72,0,1)}
@@ -95,7 +136,7 @@ body:has(.search-sticky[data-search-layout=island]) #history-pop[data-side=up]{-
 .search-sticky[data-search-layout=island] #search-panel #filter-drawer-trigger{border-radius:10px;color:var(--text-muted);background:transparent;border:0}
 .search-sticky[data-search-layout=island] #search-panel #filter-drawer-trigger:is(:hover,[aria-expanded=true]){color:var(--primary-green);background:color-mix(in srgb,var(--primary-green) 10%,transparent)}
 .search-sticky[data-search-layout=island] #search-panel #search-layout-toggle{width:32px;min-width:32px;height:32px;border-radius:10px}
-.search-sticky[data-search-layout=island] #search-panel #search-layout-toggle .vault-bot-eye{animation:none;box-shadow:0 0 5px color-mix(in srgb,var(--primary-green) 35%,transparent);transition:height .24s,transform .32s}
+.search-sticky[data-search-layout=island] #search-panel #search-layout-toggle .vault-bot-eye{animation:none;box-shadow:0 0 5px color-mix(in srgb,var(--primary-green) 35%,transparent);transition:height var(--dur-3),transform var(--dur-4)}
 .search-sticky[data-search-layout=island] #search-panel.island-near #search-layout-toggle .vault-bot-eye{height:11px;transform:translateY(-1px)}
 .search-sticky[data-search-layout=island] #search-panel.island-busy #search-layout-toggle .vault-bot-eye{animation:island-breathe 1.2s ease-in-out infinite}
 @media(prefers-reduced-motion:reduce){.search-sticky[data-search-layout=island] #search-panel,.search-sticky[data-search-layout=island] #search-panel *{transition:none!important;animation:none!important}body:has(.search-sticky[data-search-layout=island]) #history-pop{animation:none!important}}

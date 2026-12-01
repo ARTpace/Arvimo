@@ -1,23 +1,42 @@
 const localUrl=url=>{try{const u=new URL(url);return /^(www\.)?xiaohongshu\.com$/i.test(u.hostname)&&(/^\/user\/collect\/?$/.test(u.pathname)||/^\/board\/[a-f\d]{16,32}\/?$/i.test(u.pathname));}catch{return false;}};
 export const isPersonalCollection=(platform,url)=>platform==='xiaohongshu'&&localUrl(url);
+import {showIslandNotice} from './search-island.js';
+
 const headers={'X-SFX-Local':'1','Content-Type':'application/json'};
-const pending=new WeakMap();let poll;
+const pending=new WeakMap(),refreshes=new WeakMap();let poll;
 export async function readPersonalPage(ps,{render,isCurrent=()=>true,offset=ps.offset||0,query=ps.albumSearch||'',unfiled=!!ps.onlyUnfiled,quiet=false}={}){
  const token={};pending.set(ps,token);if(!quiet){ps.loadingMore=true;if(isCurrent())render?.();}
  try{
   const params=new URLSearchParams({platform:'xiaohongshu',url:ps.url,offset:String(offset),pageSize:String(Number(ps.loadSize)||48),query,unfiled:unfiled?'1':'0'});
-  const response=await fetch('/api/picture-site/resolve?'+params,{headers});const data=await response.json();if(!response.ok)throw Error(data.error||'本地收藏查询失败');
+  const request=()=>fetch('/api/picture-site/resolve?'+params,{headers});let response;
+  try{response=await request();}catch(error){
+   if(!(error instanceof TypeError)&&error?.name!=='TypeError')throw error;
+   await new Promise(resolve=>setTimeout(resolve,700));
+   if(pending.get(ps)!==token||!isCurrent())return;
+   response=await request();
+  }
+  const data=await response.json();if(!response.ok)throw Error(data.error||'本地收藏查询失败');
   if(pending.get(ps)!==token||!isCurrent())return;
+  const refresh=refreshes.get(ps),job=data.sync?.job;
+  if(refresh&&job?.id===refresh.id&&job.status==='completed'){
+   const added=Math.max(0,data.sync.saved-refresh.saved);
+   showIslandNotice(added?`新增 ${added} 张收藏`:job.warnings?.length?'收藏刷新有待校对':'收藏已更新');
+   refreshes.delete(ps);
+  }
   Object.assign(ps,data,{albumSearch:query,onlyUnfiled:unfiled,busy:false,error:false,status:'',localError:'',loadingMore:false});render?.();
- }catch(error){if(pending.get(ps)===token&&isCurrent()){ps.localError=error.message;ps.busy=false;ps.loadingMore=false;render?.();}}
+ }catch(error){if(pending.get(ps)===token&&isCurrent()){ps.localError=error?.name==='TypeError'?'暂时无法连接本地服务，请重新读取；已保存的收藏不会丢失':error.message;ps.busy=false;ps.loadingMore=false;render?.();}}
 }
 export function mountPersonalControls(ps,{toolbar,footer,render,isCurrent=()=>true,toast=()=>{}}){
  if(!ps.localIndex)return;
  const reload=()=>readPersonalPage(ps,{render,isCurrent});
  const action=async(action,mode=ps.boardId||ps.mode==='boards'?'full':'incremental')=>{
   if(ps.syncStarting)return;
+  const saved=ps.sync?.saved||0;
   ps.syncStarting=true;render();
-  try{const response=await fetch('/api/personal-content/sync',{method:'POST',headers,body:JSON.stringify({action,mode,scope:ps.boardId?'album:'+ps.boardId:ps.mode==='boards'?'albums':'collect'})});const result=await response.json();if(!response.ok)throw Error(result.error||'同步失败');if(!isCurrent())return;ps.sync=result;toast(action==='pause'?'当前页保存后暂停':'正在刷新收藏与专辑，读取结果会自动保存');await reload();}
+  try{const response=await fetch('/api/personal-content/sync',{method:'POST',headers,body:JSON.stringify({action,mode,scope:ps.boardId?'album:'+ps.boardId:ps.mode==='boards'?'albums':'collect'})});const result=await response.json();if(!response.ok)throw Error(result.error||'同步失败');if(!isCurrent())return;
+   if(action!=='pause'&&result.job?.id&&!ps.boardId&&ps.mode!=='boards')refreshes.set(ps,{id:result.job.id,saved});
+   ps.sync=result;toast(action==='pause'?'当前页保存后暂停':'正在刷新收藏与专辑，读取结果会自动保存');await reload();
+  }
   catch(error){toast(error.message);}
   finally{ps.syncStarting=false;if(isCurrent())render();}
  };
@@ -30,9 +49,10 @@ export function mountPersonalControls(ps,{toolbar,footer,render,isCurrent=()=>tr
    refresh.classList.toggle('personal-refresh-running',running||!!ps.syncStarting||!!ps.loadingMore);
    const hint=document.querySelector('#picture-site-hint');
    if(hint){hint.classList.add('personal-refresh-status');hint.prepend(refresh);}
-   const label=ps.syncStarting?'正在开始刷新':job.status==='pausing'?'正在暂停刷新':running?'暂停刷新':job.status==='paused'?'继续刷新':'刷新收藏';
-   refresh.setAttribute('aria-label',label);refresh.title=running?'正在检查更新并自动保存，点击暂停':job.status==='paused'?'继续上次未完成的读取，自动保存到本地':ps.boardId||ps.mode==='boards'?'核对当前专辑并保存到本地':'优先检查新增；旧收藏与专辑归属每天后台分批校对，右键可立即完整校对';
-   refresh.onclick=()=>{const job=ps.sync?.job||{};return action(['running','pausing'].includes(job.status)?'pause':job.status==='paused'?'resume':'start',job.status==='paused'?job.mode:undefined);};
+   const refreshLatest=!ps.boardId&&ps.mode!=='boards'&&(!running||job.background);
+   const label=ps.syncStarting?'正在开始刷新':job.status==='pausing'?'正在暂停刷新':refreshLatest?'刷新收藏':running?'暂停刷新':job.status==='paused'?'继续刷新':'刷新收藏';
+   refresh.setAttribute('aria-label',label);refresh.title=refreshLatest?'从最新收藏开始检查，右键可完整校对':running?'正在检查更新并自动保存，点击暂停':job.status==='paused'?'继续上次未完成的读取，自动保存到本地':'核对当前专辑并保存到本地';
+   refresh.onclick=()=>refreshLatest?action('start','incremental'):action(running?'pause':job.status==='paused'?'resume':'start',job.status==='paused'?job.mode:undefined);
   }
   toolbar.querySelector('.personal-sync-controls')?.remove();
   const group=document.createElement('span');group.className='psb-switch personal-sync-controls';group.setAttribute('aria-label','本地收藏同步');

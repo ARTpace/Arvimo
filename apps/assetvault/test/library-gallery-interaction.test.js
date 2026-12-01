@@ -22,20 +22,21 @@ test('打开模态预览时窗口控制进入弹窗，关闭后归还主界面',
  assert.equal(chrome.parentElement,document.body);assert.equal(raised,2);
 });
 
-test('图集当前图片的信息与标签复用同一个信息面板，保留输入事件',()=>{
- const {document,window}=parseHTML('<dialog><div class="preview-layout"><aside></aside></div></dialog>');
+test('图集当前图片的标签进信息面板，标题与动作行留在侧栏',()=>{
+ const {document,window}=parseHTML('<dialog><div class="dialog-header"><span>预览</span><button data-close="d">×</button></div><div class="preview-layout"><aside></aside></div></dialog>');
  const root=document.querySelector('aside');let changes=0;
  const paint=name=>{
-  root.innerHTML=`<div class="gallery-summary">${previewHeader({name})}</div><div class="gallery-image-actions"><input data-gallery-tags></div><details class="pv-extra">路径</details>`;
+  root.innerHTML=`<header class="pv-heading"><h2>${name}</h2></header><div class="gallery-image-actions"><input data-gallery-tags></div><div class="picture-tags"><span>${name}</span></div>`;
   const input=root.querySelector('input');input.addEventListener('change',()=>changes++);
   compactPreview(root,{uid:name,name,platform:'local',assetType:'images'});
-  assert.equal(document.querySelector('.pv-info-panel input'),input);
+  // 动作行留在侧栏（不再被搬进信息面板），标签进面板，且只保留当前这张的一份。
+  assert.equal(root.querySelector('input'),input);
+  assert.equal(document.querySelectorAll('.pv-info-panel .picture-tags').length,1);
   input.dispatchEvent(new window.Event('change'));
  };
  paint('a.png');paint('b.png');
  assert.equal(changes,2);
- assert.equal(document.querySelectorAll('.gallery-asset-meta').length,1);
- assert.match(document.querySelector('.gallery-asset-meta').textContent,/b.png/);
+ assert.match(document.querySelector('.pv-info-panel .picture-tags').textContent,/b\.png/);
 });
 
 test('仅在外部按下并外部松开时关闭预览，内部拖动不误关',()=>{

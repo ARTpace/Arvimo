@@ -13,6 +13,8 @@ import {
     getSelectionBounds,
 } from '../utils/canvasUtils';
 import { imageArtifacts, textArtifact, type InvokeAIProvider } from './useAIHandlers';
+import { generateProxyDataUrls } from '../utils/imageProxy';
+import { croppedImageElement, imageCropGeometry, imageDownloadSource } from '../utils/image-editing';
 
 interface ElementActionsProps {
     elements: Element[];
@@ -215,7 +217,7 @@ export const useElementActions = ({
 
     const handleDownloadImage = useCallback((element: ImageElement) => {
         const link = document.createElement('a');
-        link.href = element.href;
+        link.href = imageDownloadSource(element);
         link.download = `canvas-image-${element.id}.${element.mimeType.split('/')[1] || 'png'}`;
         document.body.appendChild(link);
         link.click();
@@ -241,26 +243,33 @@ export const useElementActions = ({
         if (!elementToCrop) { handleCancelCrop(); return; }
         const img = new Image();
         img.crossOrigin = 'anonymous';
+        img.decoding = 'async';
         img.onload = () => {
+          try {
+            const geometry = imageCropGeometry(elementToCrop, cropBox, {width: img.naturalWidth, height: img.naturalHeight});
             const canvas = document.createElement('canvas');
-            canvas.width = cropBox.width;
-            canvas.height = cropBox.height;
+            canvas.width = geometry.width;
+            canvas.height = geometry.height;
             const ctx = canvas.getContext('2d');
             if (!ctx) { setError("Failed to create canvas context for cropping."); handleCancelCrop(); return; }
-            const sx = cropBox.x - elementToCrop.x;
-            const sy = cropBox.y - elementToCrop.y;
-            ctx.drawImage(img, sx, sy, cropBox.width, cropBox.height, 0, 0, cropBox.width, cropBox.height);
-            const newHref = canvas.toDataURL(elementToCrop.mimeType);
+            ctx.drawImage(img, geometry.sx, geometry.sy, geometry.sw, geometry.sh, 0, 0, canvas.width, canvas.height);
+            const mimeType = elementToCrop.mimeType === 'image/jpeg' ? 'image/jpeg' : 'image/png';
+            const full = canvas.toDataURL(mimeType);
+            const proxies = generateProxyDataUrls(canvas, canvas.width, canvas.height, mimeType);
             commitAction(prev => prev.map(el => {
-                if (el.id === elementId && el.type === 'image') {
-                    return { ...el, href: newHref, x: cropBox.x, y: cropBox.y, width: cropBox.width, height: cropBox.height };
+                if (el.id === elementId && el.type === 'image' && el.href === elementToCrop.href && el.originalHref === elementToCrop.originalHref) {
+                    return croppedImageElement(el, cropBox, full, canvas.width, canvas.height, mimeType, proxies);
                 }
                 return el;
             }));
             handleCancelCrop();
+          } catch (error) {
+            setError(error instanceof Error ? error.message : 'Failed to crop image.');
+            handleCancelCrop();
+          }
         };
         img.onerror = () => { setError("Failed to load image for cropping."); handleCancelCrop(); }
-        img.src = elementToCrop.href;
+        img.src = imageDownloadSource(elementToCrop);
     }, [croppingState, elements, handleCancelCrop, setError, commitAction]);
 
     const handleGroup = useCallback(() => {

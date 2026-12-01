@@ -28,7 +28,7 @@ import {ORGANIZE_TITLE, collectionNoun} from './organize-copy.js';
 // Collaborators that only exist once the app has finished wiring itself arrive as getters.
 import {statusText,subtitleText,pageInfoNote,describeRequest,SOURCE_LABELS} from './discovery-view.js';
 import {aspectRatioStyle,displayGridClass,galleryAvailable} from './gallery-view.js';
-import {platformById,isPictureSite,pictureSiteLoginable,pictureSiteSearchable,platformLabel} from './platforms.js';
+import {platformById,isPictureSite,pictureSiteLoginable,pictureSiteSearchable,platformLabel,THREEJS_CATEGORIES,THREEJS_GAME_CATEGORIES} from './platforms.js';
 import {bindSiteLogin} from './site-login.js';
 import {askText} from './ask-dialog.js';
 import {modePresetById} from './mode-presets.js';
@@ -423,7 +423,7 @@ function renderGrid(){
  // 图站（素材下载器整合）：粘贴图站链接进入此模式，画廊渲染整站图片而非 3D 模型卡片，
  // 复用搜索框与图片下载管线。普通模型网格逻辑一律跳过，避免两套卡片混进同一张网格。
  // 只在发现页认它：结果会跨页面保留，去资产库 / 下载页时不能把这一屏顶到本地资产前面。
- if(state.pictureSite&&state.route==='discover'){$('#result-actions').hidden=true;document.body.dataset.route=state.route;renderPictureSite();boardDeckHook?.render?.();return;}
+ if(state.pictureSite&&state.route==='discover'){$('#result-actions').hidden=true;const paging=$('#library-paging');if(paging)paging.hidden=true;document.body.dataset.route=state.route;renderPictureSite();boardDeckHook?.render?.();return;}
  const gridClass=displayGridClass(state);
  if($('#grid').className!==gridClass)$('#grid').className=gridClass;
  $('#model-count').hidden=false;
@@ -1105,14 +1105,31 @@ function preview(uid){
   }
   const dlg=$('#file-preview-dialog'),stage=$('#file-preview-stage'),aside=$('#file-preview-details');
   if(!dlg||!stage||!aside)return;
-  const images=ps?.items?.length?ps.items:[it];
+  const isPinterest=ps?.platform==='pinterest';
+  const pinId=String(it.pid||it.pageUrl?.match(/\/pin\/(\d+)/)?.[1]||'');
+  const relatedNotes=isPinterest?{
+   label:'相似图片',
+   async *load(){
+    if(!pinId||token!==picturePreviewToken)return;
+    const response=await fetch('/api/pinterest/related',{
+     method:'POST',headers:{'Content-Type':'application/json','x-sfx-local':'1'},
+     body:JSON.stringify({pin_ids:[pinId],count:16,preview:true}),
+    });
+    const data=await response.json();
+    if(!response.ok)throw Error(data.error||'Pinterest 相似图加载失败');
+    const notes=(data.items||[]).filter(note=>note.url&&note.url!==it.url);
+    if(token===picturePreviewToken&&notes.length)yield notes;
+   },
+   open:note=>openPicturePreview(note,{platform:'pinterest',source:note.pageUrl,title:note.title}),
+  }:ps?.relatedNotes;
+  const images=isPinterest?[it]:ps?.items?.length?ps.items:[it];
   // 卡片点击传进来的是一份「从 data-* 还原」的新对象，和 ps.items 里的不是同一个引用，
   // 直接 indexOf 永远得 -1 → 夹到 0，于是点哪张都放大第一张。按原图地址回查真实条目。
   const found=ps?.items?.length?images.findIndex(item=>item===it||(!!it.url&&item.url===it.url)):-1;
   const index=found>=0?found:0;
   // 命中真实条目就用它：缩略图、标签、作者这些字段比 data-* 还原出来的全。
   if(found>=0)it=images[found];
-  openImageGallery({title:ps?.title||it.title||'图片预览',images,index,note:false,noteLoading:!!ps?.noteLoading,onChange:(current,currentIndex,count)=>{
+  openImageGallery({title:(isPinterest?it.title:ps?.title||it.title)||'图片预览',images,index,note:false,noteLoading:!!ps?.noteLoading,relatedNotes,onChange:(current,currentIndex,count)=>{
   it=current;
   aside.dataset.tagUid=ps?.model?.uid||'';
   // 来源平台给中文名（huaban → 花瓣 Huaban）：这里以前直接吐 platform id，
@@ -1132,15 +1149,29 @@ function preview(uid){
    :it.platform==='artstation'&&it.authorUrl?`<a class="picture-author" href="${esc(it.authorUrl)}" target="_blank" rel="noopener noreferrer">${esc(authorName)}</a>`:canJump
    ?`<button class="picture-author" data-author-url="${esc(it.authorUrl)}" title="查看该作者的作品 / 画板">${esc(authorName||'查看作者')}<span class="picture-author-go" aria-hidden="true">›</span></button>`
    :`<p class="author-name">${esc(authorName||'图站抓取')}</p>`;
+  const isXhs=ps?.platform==='xiaohongshu';
+  const topicButton=(term,label=term)=>`<button type="button" class="picture-topic" data-picture-topic="${esc(term)}">${esc(label)}</button>`;
   const tagLine=(Array.isArray(it.tags)&&it.tags.length)
-   ?`<div class="picture-tags">${it.tags.slice(0,10).map(t=>`<span>${esc(t)}</span>`).join('')}</div>`:'';
+   ?`<div class="picture-tags">${(isXhs?it.tags:it.tags.slice(0,10)).map(t=>isXhs?topicButton(t):`<span>${esc(t)}</span>`).join('')}</div>`:'';
+  let description=esc(it.description||'');
+  if(isXhs&&it.description){
+   const parts=it.description.split(/#([^#\r\n]+?)\[话题\]#/g);
+   description=parts.map((part,index)=>index%2?topicButton(part.trim(),'#'+part.trim()):esc(part)).join('');
+  }
   const model=ps?.model;
+  const threeCase=ps?.platform==='threejs';
+  const demoSlug=threeCase&&it.pageUrl?.match(/^https:\/\/threejs\.cc\/item\/([a-z0-9-]+)\/$/i)?.[1];
+  const demoUrl=threeCase&&/^https?:\/\//i.test(it.demoUrl||'')?it.demoUrl:'';
+  const caseLinks=threeCase?[
+   demoSlug&&demoUrl.startsWith('https://')?'<button type="button" data-case-demo aria-pressed="false">在此体验</button>':'',
+   /^https:\/\/github\.com\//i.test(it.repositoryUrl||'')?`<button type="button" data-case-source>源码</button>`:'',
+  ].join(''):'';
   const infoModel={...it,...model,name:it.title||model?.name||'未命名图片',platform:it.platform||ps?.platform||model?.platform,assetType:it.type==='3d'?'models':it.type==='video'?'videos':'images',author:canJump||it.authorUrl?'':authorName};
   aside.classList.add('pv-sidebar');
   aside.innerHTML=`${previewHeader(infoModel,{width:it.width,height:it.height,index:currentIndex,count})}
    ${model?tagPanel(state,model,esc):tagLine}
-   ${it.description?`<details class="pv-extra"><summary>${icon('help')}<span>详细信息</span></summary><p class="picture-description">${esc(it.description)}</p></details>`:''}
-   ${model?artworkActions(model):`<div class="preview-actions"><a class="primary" title="打开原图" aria-label="打开原图" href="${esc(it.embedUrl||it.url)}" target="_blank" rel="noopener noreferrer">${icon('image')}</a>${it.pageUrl?`<a title="查看原网页" aria-label="查看原网页" href="${esc(it.pageUrl)}" target="_blank" rel="noopener noreferrer">${icon('external')}</a>`:''}${it.pid?`<button title="找相似" aria-label="找相似" data-pin-similar="${esc(it.pid)}">${icon('search')}</button>`:''}</div>`}`;
+   ${it.description?`<section class="pv-description"><span class="pv-desc-label">内容</span><p class="picture-description">${description}</p></section>`:''}
+   ${model?artworkActions(model):`<div class="preview-actions">${caseLinks}<a class="primary" title="打开原图" aria-label="打开原图" href="${esc(it.embedUrl||it.url)}" target="_blank" rel="noopener noreferrer">${icon('image')}</a>${it.pageUrl?`<a title="查看原网页" aria-label="查看原网页" href="${esc(it.pageUrl)}" target="_blank" rel="noopener noreferrer">${icon('external')}</a>`:''}${it.pid?`<button title="找相似" aria-label="找相似" data-pin-similar="${esc(it.pid)}">${icon('search')}</button>`:''}</div>`}`;
   // 来源行本来就印着「Fab · 作者名」，卖家可点时就地把名字换成按钮，免得同一个名字出现两次。
   if(fabSeller){
    const origin=aside.querySelector('.pv-origin');
@@ -1149,7 +1180,32 @@ function preview(uid){
     origin.insertAdjacentHTML('beforeend',authorLine);
    }
   }else if(canJump||it.authorUrl)aside.querySelector('.pv-origin')?.insertAdjacentHTML('beforeend',authorLine);
+  for(const button of aside.querySelectorAll?.('[data-picture-topic]')||[]){
+   button.onclick=()=>{
+    const topic=button.dataset.pictureTopic;
+    if(!topic)return;
+    dlg.close();
+    openPictureUrl(topic,'xiaohongshu',{showQuery:true});
+   };
+  }
   compactPreview(aside,infoModel);
+  const demoButton=aside.querySelector('[data-case-demo]');
+  if(demoButton)demoButton.onclick=()=>{
+   const viewer=stage.querySelector('[data-gallery-viewer]');
+   if(!viewer)return;
+   const showDemo=viewer.hidden;
+   viewer.hidden=!showDemo;
+   if(showDemo)viewer.src='/api/threejs/demo?case='+encodeURIComponent(demoSlug);
+   else viewer.removeAttribute('src');
+   for(const element of stage.querySelectorAll('.local-gallery-photo,.local-gallery-hud,.local-gallery-error,.local-gallery-loading')){
+    if(element.matches('.local-gallery-photo,.local-gallery-hud'))element.hidden=showDemo;
+    else if(showDemo)element.hidden=true;
+   }
+   demoButton.textContent=showDemo?'返回封面':'在此体验';
+   demoButton.setAttribute('aria-pressed',String(showDemo));
+  };
+  const sourceButton=aside.querySelector('[data-case-source]');
+  if(sourceButton)sourceButton.onclick=()=>openExternal(it.repositoryUrl);
   if(ps?.platform==='xiaohongshu'){
    const media=stage.querySelector('[data-gallery-main]');
    if(media){media.classList.add('xhs-note-context');media.dataset.xhsNote=xhsNoteId(it);media.dataset.xhsCollected=String(xhsCollected(it,ps));}
@@ -1288,18 +1344,52 @@ async function openXhsNote(it,ps){
   let data=cached&&Date.now()-cached.at<10*60*1000?cached.data:null;
   if(!data){
    toast?.('正在读取笔记内容…');
-   const response=await fetch(`/api/picture-site/resolve?platform=xiaohongshu&refresh=1&url=${encodeURIComponent(pageUrl)}`,{headers:{'X-SFX-Local':'1'}});
+   // 不再无脑带 refresh=1：那会让服务端每次丢掉「平台+URL」的清单缓存，重新开浏览器刮一遍，
+   // 视频笔记还要等 mp4 请求出现，点开就是十几秒。清单缓存 30 分钟、服务端笔记缓存 8 分钟，
+   // 用户真正的「刷新」入口在页面顶部，这里老老实实吃缓存。
+   const response=await fetch(`/api/picture-site/resolve?platform=xiaohongshu&url=${encodeURIComponent(pageUrl)}`,{headers:{'X-SFX-Local':'1'}});
    data=await response.json();
    if(!response.ok)throw Error(data.error||'读取笔记失败');
    if(data.items?.length){previews.delete(pageUrl);previews.set(pageUrl,{at:Date.now(),data});while(previews.size>20)previews.delete(previews.keys().next().value);}
   }
-  if(token!==picturePreviewToken)return;
+  if(token!==picturePreviewToken||!$('#file-preview-dialog')?.open)return;
   const items=(data.items||[]).map(item=>({...item,collected:item.collected??cover.collected,platform:'xiaohongshu',thumb:item.thumb||item.url,description:item.description||''}));
   if(!items.length)throw Error('这篇笔记没有可展示的图片');
   const first=items.find(item=>item.type==='video'||item.mediaType==='video')||items[0];
-  openPicturePreview(first,{platform:'xiaohongshu',source:pageUrl,title:data.title||it.title,author:data.author||it.author,items});
+  const relatedNotes={
+   load:async function*(){
+    const topics=[...first.description.matchAll(/#([^#\r\n]+?)\[话题\]#/g)].map(match=>match[1]);
+    const tags=[...new Set([...(first.tags||[]),...topics].filter(tag=>typeof tag==='string').map(tag=>tag.trim()).filter(Boolean))];
+    const seen=new Set([xhsNoteId(it)]);
+    let successfulSearch=false;
+    for(const tag of tags){
+     if(token+1!==picturePreviewToken||!$('#file-preview-dialog')?.open)return [];
+     const params=new URLSearchParams({platform:'xiaohongshu',url:tag,limit:'12',recommendations:'1'});
+     const response=await fetch('/api/picture-site/resolve?'+params,{headers:{'X-SFX-Local':'1'}});
+     if(!response.ok){if(response.status===429)break;continue;}
+     successfulSearch=true;
+     const result=await response.json();
+     const notes=(result.items||[]).filter(note=>{
+     const id=xhsNoteId(note);
+     if(!id||seen.has(id)||!note.pageUrl||!(note.thumb||note.url)||[note.noteType,note.type,note.mediaType].includes('video'))return false;
+     seen.add(id);
+     return true;
+     });
+     if(notes.length)yield notes;
+    }
+    if(tags.length&&!successfulSearch)throw Error('相似图文加载失败');
+   },
+   open:note=>openXhsNote(note,{platform:'xiaohongshu',accountId:ps.accountId}),
+  };
+  openPicturePreview(first,{platform:'xiaohongshu',source:pageUrl,title:data.title||it.title,author:data.author||it.author,items,relatedNotes});
  }catch(error){
-  if(token===picturePreviewToken)toast?.(`笔记读取失败：${error.message}`);
+  if(token===picturePreviewToken){
+   const status=$('#file-preview-dialog .related-notes-status');
+   if(status){status.removeAttribute('aria-busy');status.textContent='相似图文加载失败';}
+   const loading=$('#file-preview-dialog .local-gallery-loading');
+   if(loading)loading.hidden=true;
+   toast?.(`笔记读取失败：${error.message}`);
+  }
  }
 }
 function xhsCollectionMenu(data){
@@ -1736,6 +1826,7 @@ function renderPictureHead(ps,{items,boards,boardMode}){
  bar.innerHTML=`
    ${ps.fromBoards?`<button class="psb-icon" id="picture-site-back" title="返回上一页（画板墙）" aria-label="返回上一页">${icon('arrow-left')}</button>`:''}
    <button class="psb-icon" id="picture-site-refresh" ${busy?'disabled':''} title="检查并更新当前内容，失败时保留已有结果" aria-label="刷新内容">${icon('refresh')}</button>
+   ${ps.platform==='threejs'?`<select id="threejs-scope" class="psb-view-select" aria-label="Three.js 案例范围"><option value="open-source" ${ps.url.includes('cat=open-source')?'selected':''}>开源案例</option><option value="all" ${ps.url.includes('cat=open-source')?'':'selected'}>全部案例</option></select>`:''}
    ${xhsUnfiledView(ps)?`<button type="button" id="xhs-unfiled-toggle" aria-label="只看未整理" aria-pressed="${!!ps.onlyUnfiled}" title="${ps.onlyUnfiled?'正在只看未整理，点击显示全部收藏':'只看未整理：尚未确认归入'+collectionNoun(ps)+'的收藏，含归属未知内容'}" class="psb-icon ${ps.onlyUnfiled?'active':''}">${icon('filter')}</button>`:''}
    ${((isMusicSite(ps.platform)||isSocialMediaSite(ps.platform))&&isSearchQuery)||(xhs&&!/\/(?:explore|discovery\/item)\/[a-z0-9]{16,}/i.test(ps.source||ps.url||''))?'':`<button class="psb-icon" id="picture-site-download" ${canAct?'':'disabled'} title="${(isSocialMediaSite(ps.platform)||isMusicSite(ps.platform))?'下载作品的视频、图集和实况图':isSearchQuery?'把这次搜索到的图片抓进图片库':'把整站图片抓进图片库（原图，不是缩略图）'}" aria-label="${isSearchQuery?'下载这批':'下载整站'}">${icon('download')}</button>`}
    ${canCreate&&(boardMode||ps.localIndex)?`<form class="xhs-album-create" id="xhs-album-create" ${ps.localIndex?'style="display:none"':''}><input name="name" maxlength="20" placeholder="新${esc(collectionNoun(ps))}" aria-label="新${esc(collectionNoun(ps))}名称"><button type="submit">创建</button></form>`:''}
@@ -1749,6 +1840,8 @@ function renderPictureHead(ps,{items,boards,boardMode}){
  // 返回上一页：从导航栈弹出上一层操作（画板墙），不发请求、不丢内存里的画板列表。
  // 之前这颗按钮只渲染没绑事件，点了没反应。栈空时给个提示，别留个死键。
  const backBtn=$('#picture-site-back');
+ const threejsScope=$('#threejs-scope');
+ if(threejsScope)threejsScope.onchange=()=>openThreejsCategory(ps,threejsScope.value==='all'?'':threejsScope.value);
  const refreshBtn=$('#picture-site-refresh');
  if(refreshBtn){
   refreshBtn.onclick=()=>reloadPictureSite?.();
@@ -1833,7 +1926,7 @@ function pxFilterFromUrl(url){
  *  复用 renderGrid 每次重绘的时机刷新，切到非图站 / 非目标平台时清掉容器。 */
 function pictureCatsHost(ps){
  let host=document.getElementById('filters-picture-cats');
- if(ps.platform!=='500px'&&ps.platform!=='flickr'){host?.remove();return null;}
+ if(!['500px','flickr','threejs'].includes(ps.platform)){host?.remove();return null;}
  if(!host){
   host=document.createElement('div');host.id='filters-picture-cats';host.className='filters-picture-cats';
   const anchor=document.getElementById('filters-platform-empty');
@@ -1842,10 +1935,89 @@ function pictureCatsHost(ps){
  host.innerHTML='';
  return host;
 }
+function openThreejsCategory(ps,category){
+ const url=new URL('https://threejs.cc/');
+ const query=/^https?:\/\//i.test(ps.url)?new URL(ps.url).searchParams.get('q'):ps.url;
+ if(category)url.searchParams.set('cat',category);
+ if(query)url.searchParams.set('q',query);
+ return openPictureUrl(url.href,'threejs');
+}
+
+const threejsCategoryExpanded=new Map();
+
 function renderPictureCategories(ps){
  const host=pictureCatsHost(ps);
  if(!host)return;
  if(ps.platform==='flickr'){renderFlickrCategories(ps,host);return;}
+ if(ps.platform==='threejs'){
+  const current=/^https?:\/\//i.test(ps.url)?new URL(ps.url):null;
+  const active=current?.searchParams.get('cat')||'';
+  const activeTopic=current?.pathname.match(/^\/topic\/([^/]+)\//)?.[1];
+  const row=document.createElement('div');
+  row.className='threejs-category-list';
+  const addRow=(parent,label,count,selected,action)=>{
+   const button=document.createElement('button');
+   button.type='button';
+   button.className='threejs-category-row';
+   button.setAttribute('aria-pressed',String(selected));
+   button.innerHTML=`<span>${esc(label)}</span><small>${Number.isInteger(count)?count:''}</small>`;
+   button.onclick=action;
+   parent.append(button);
+   return button;
+  };
+  const addGroup=(key,children,defaultOpen,toggle)=>{
+   children.id='threejs-category-'+key;
+   children.className='threejs-category-children';
+   toggle.setAttribute('aria-controls',children.id);
+   const setOpen=open=>{
+    toggle.setAttribute('aria-expanded',String(open));
+    children.hidden=!open;
+   };
+   setOpen(threejsCategoryExpanded.get(key)??defaultOpen);
+   toggle.onclick=()=>{
+    const open=children.hidden;
+    threejsCategoryExpanded.set(key,open);
+    setOpen(open);
+   };
+   row.append(children);
+  };
+  const counts=ps.threejsFilters?.counts;
+  const addCategory=(parent,category,label)=>addRow(parent,label,counts?.[category],!activeTopic&&category===active,()=>openThreejsCategory(ps,category));
+  for(const [category,label] of THREEJS_CATEGORIES){
+   if(THREEJS_GAME_CATEGORIES.some(([key])=>key===category))continue;
+   if(category!=='game'){
+    const button=addCategory(row,category,label);
+    if(!category)button.classList.add('threejs-category-divider');
+    continue;
+   }
+   const parent=document.createElement('div');
+   parent.className='threejs-category-parent';
+   addCategory(parent,category,label);
+   const toggle=document.createElement('button');
+   toggle.type='button';
+   toggle.className='threejs-category-toggle';
+   toggle.setAttribute('aria-label','游戏子分类');
+   parent.append(toggle);
+   row.append(parent);
+   const children=document.createElement('div');
+   for(const [key,name] of THREEJS_GAME_CATEGORIES)addCategory(children,key,name);
+   addGroup('games',children,THREEJS_GAME_CATEGORIES.some(([key])=>key===active),toggle);
+  }
+  if(ps.threejsFilters?.topics?.length){
+   const toggle=document.createElement('button');
+   toggle.type='button';
+   toggle.className='threejs-category-row threejs-category-divider threejs-category-topic-toggle';
+   toggle.textContent='专题';
+   row.append(toggle);
+   const children=document.createElement('div');
+   for(const {key,label,count} of ps.threejsFilters.topics){
+    addRow(children,label,count,key===activeTopic,()=>openPictureUrl('https://threejs.cc/topic/'+encodeURIComponent(key)+'/','threejs'));
+   }
+   addGroup('topics',children,Boolean(activeTopic),toggle);
+  }
+  host.append(row);
+  return;
+ }
  if(ps.platform!=='500px')return;
  const url=String(ps.url||'');
  // 两个精选流路径：editorsChoices / freshResources 都支持 categories；器材与仅推荐只 fresh 支持。
@@ -1966,7 +2138,7 @@ function renderPictureSite(){
  renderDisplayButtons({boards:boardMode});
  // 三种「无图可看」的状态一律用普通网格：gallery 是多列瀑布流，会把单个提示块切成多栏错位。
  if(ps.localIndex&&ps.loadingMore&&!(boardMode?boards.length:items.length)){grid.className='model-grid';grid.replaceChildren();return;}
- if(ps.localIndex&&ps.localError&&!(boardMode?boards.length:items.length)){grid.className='model-grid';grid.innerHTML=`<div class="discovery-error" role="status"><p>${esc(ps.localError)}</p></div>`;return;}
+ if(ps.localIndex&&ps.localError&&!(boardMode?boards.length:items.length)){grid.className='model-grid';grid.innerHTML=`<div class="discovery-error" role="status"><p>${esc(ps.localError)}</p><button class="secondary" id="personal-page-retry">重新读取</button></div>`;$('#personal-page-retry').onclick=()=>readPersonalPage(ps,{render:renderPictureSite,isCurrent:()=>state.pictureSite===ps&&state.route==='discover'});return;}
  if(ps.busy){grid.className='model-grid';grid.innerHTML=loadingHtml(ps.status||'正在加载图片…');return;}
  if(ps.error){const askLogin=pictureSiteLoginable(ps.platform)&&(ps.platform==='xiaohongshu'?/登录已失效|请先登录|需要登录|扫码登录|验证码/:/登录|扫码|验证/).test(ps.status||'');
   const message=askLogin?'请登录后重试。':/platform|url|参数/i.test(ps.status||'')?'请粘贴有效链接后重试。':'请检查链接或网络后重试。';

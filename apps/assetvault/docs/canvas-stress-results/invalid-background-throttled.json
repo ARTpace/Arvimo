@@ -1,0 +1,1199 @@
+{
+  "fixture": {
+    "count": 1000,
+    "uniqueUrls": true,
+    "uniquePixels": "每张图叠加唯一编号，底图来自两张实际巨图；并非1000张不同题材原图",
+    "sources": [
+      {
+        "width": 12580,
+        "height": 12000
+      },
+      {
+        "width": 16000,
+        "height": 12000
+      }
+    ]
+  },
+  "scenarios": [
+    {
+      "name": "1000 张同屏静止",
+      "startedAt": 18029.80000001192,
+      "endedAt": 20890.100000023842,
+      "elapsedMs": 2860,
+      "frames": 2,
+      "averageFps": 1,
+      "p95Ms": 1006,
+      "maxMs": 1006,
+      "over50ms": 2,
+      "mounted": 1000,
+      "tiers": {
+        "thumbnail": 1000
+      },
+      "pending": 0,
+      "heapMiB": 41
+    },
+    {
+      "name": "1000 张总览连续放大",
+      "startedAt": 20891,
+      "endedAt": 22540.19999998808,
+      "elapsedMs": 1649,
+      "frames": 0,
+      "averageFps": null,
+      "p95Ms": 0,
+      "maxMs": 0,
+      "over50ms": 0,
+      "mounted": 9,
+      "tiers": {
+        "thumbnail": 9
+      },
+      "pending": 0,
+      "heapMiB": 38
+    },
+    {
+      "name": "细节视图连续平移",
+      "startedAt": 29538.80000001192,
+      "endedAt": 33322,
+      "elapsedMs": 3783,
+      "frames": 3,
+      "averageFps": 1,
+      "p95Ms": 1006,
+      "maxMs": 1006,
+      "over50ms": 3,
+      "mounted": 1,
+      "tiers": {
+        "standard": 1
+      },
+      "pending": 0,
+      "heapMiB": 42
+    },
+    {
+      "name": "细节缩回千图总览",
+      "startedAt": 33870.69999998808,
+      "endedAt": 35503.10000002384,
+      "elapsedMs": 1632,
+      "frames": 0,
+      "averageFps": null,
+      "p95Ms": 0,
+      "maxMs": 0,
+      "over50ms": 0,
+      "mounted": 825,
+      "tiers": {
+        "thumbnail": 824,
+        "standard": 1
+      },
+      "pending": 2,
+      "heapMiB": 34
+    },
+    {
+      "name": "暖缓存往返缩放",
+      "startedAt": 35505,
+      "endedAt": 38536.69999998808,
+      "elapsedMs": 3032,
+      "frames": 2,
+      "averageFps": 1,
+      "p95Ms": 1006.1,
+      "maxMs": 1006.1,
+      "over50ms": 2,
+      "mounted": 825,
+      "tiers": {
+        "thumbnail": 824,
+        "standard": 1
+      },
+      "pending": 2,
+      "heapMiB": 35
+    }
+  ],
+  "errors": [
+    "Error: 等待超时\n    at until (http://127.0.0.1:12338/?profile=1:13:139)\n    at async start.onclick (http://127.0.0.1:12338/?profile=1:119:95)"
+  ],
+  "detailSafety": {
+    "previewReplacements": 0,
+    "blankSurfaces": 0,
+    "replacedIds": []
+  },
+  "detailReady": {
+    "image500": {
+      "at": 27946.100000023842,
+      "afterLastWheelMs": 6139
+    }
+  },
+  "culling": {
+    "onscreenMounts": 0,
+    "onscreenRemovals": 1913
+  },
+  "hotpaths": {
+    "getBoundingClientRect": {
+      "count": 201,
+      "totalMs": 101.49999976158142,
+      "maxMs": 30.400000035762787,
+      "slow": [
+        {
+          "at": 31230.69999998808,
+          "ms": 30.400000035762787
+        },
+        {
+          "at": 35505.10000002384,
+          "ms": 24.19999998807907
+        },
+        {
+          "at": 36897,
+          "ms": 11.899999976158142
+        }
+      ]
+    },
+    "getScreenCTM": {
+      "count": 64,
+      "totalMs": 3.3999999165534973,
+      "maxMs": 0.8999999761581421,
+      "slow": []
+    },
+    "getContext": {
+      "count": 3,
+      "totalMs": 0.10000002384185791,
+      "maxMs": 0.10000002384185791,
+      "slow": []
+    }
+  },
+  "longTasks": [
+    {
+      "at": 100.89999997615814,
+      "duration": 66
+    },
+    {
+      "at": 38505.89999997616,
+      "duration": 71
+    }
+  ],
+  "longFrames": [
+    {
+      "at": 46694.30000001192,
+      "duration": 1000,
+      "renderStart": 47694.10000002384,
+      "styleAndLayoutStart": 47694.30000001192,
+      "scripts": []
+    },
+    {
+      "at": 47694.39999997616,
+      "duration": 1000,
+      "renderStart": 48694.19999998808,
+      "styleAndLayoutStart": 48694.30000001192,
+      "scripts": []
+    },
+    {
+      "at": 48694.39999997616,
+      "duration": 1006.3000000119209,
+      "renderStart": 49700.5,
+      "styleAndLayoutStart": 49700.69999998808,
+      "scripts": []
+    },
+    {
+      "at": 49700.80000001192,
+      "duration": 999.3999999761581,
+      "renderStart": 50700.10000002384,
+      "styleAndLayoutStart": 50700.19999998808,
+      "scripts": []
+    },
+    {
+      "at": 50700.39999997616,
+      "duration": 999.8000000119209,
+      "renderStart": 51700.19999998808,
+      "styleAndLayoutStart": 51700.19999998808,
+      "scripts": []
+    },
+    {
+      "at": 51700.30000001192,
+      "duration": 1000.1999999880791,
+      "renderStart": 52700.19999998808,
+      "styleAndLayoutStart": 52700.30000001192,
+      "scripts": []
+    },
+    {
+      "at": 52700.5,
+      "duration": 1006.1000000238419,
+      "renderStart": 53706.39999997616,
+      "styleAndLayoutStart": 53706.60000002384,
+      "scripts": []
+    },
+    {
+      "at": 53706.69999998808,
+      "duration": 1005.8000000119209,
+      "renderStart": 54712.30000001192,
+      "styleAndLayoutStart": 54712.5,
+      "scripts": []
+    },
+    {
+      "at": 54712.60000002384,
+      "duration": 999.8999999761581,
+      "renderStart": 55712.30000001192,
+      "styleAndLayoutStart": 55712.5,
+      "scripts": []
+    },
+    {
+      "at": 55712.69999998808,
+      "duration": 999.9000000357628,
+      "renderStart": 56712.39999997616,
+      "styleAndLayoutStart": 56712.5,
+      "scripts": []
+    },
+    {
+      "at": 56712.60000002384,
+      "duration": 1000.0999999642372,
+      "renderStart": 57712.39999997616,
+      "styleAndLayoutStart": 57712.60000002384,
+      "scripts": []
+    },
+    {
+      "at": 57712.80000001192,
+      "duration": 1000,
+      "renderStart": 58712.39999997616,
+      "styleAndLayoutStart": 58712.80000001192,
+      "scripts": []
+    },
+    {
+      "at": 58712.89999997616,
+      "duration": 999.8000000119209,
+      "renderStart": 59712.5,
+      "styleAndLayoutStart": 59712.60000002384,
+      "scripts": []
+    },
+    {
+      "at": 59712.80000001192,
+      "duration": 1005.8999999761581,
+      "renderStart": 60718.60000002384,
+      "styleAndLayoutStart": 60718.69999998808,
+      "scripts": []
+    },
+    {
+      "at": 60718.80000001192,
+      "duration": 999.8000000119209,
+      "renderStart": 61718.5,
+      "styleAndLayoutStart": 61718.5,
+      "scripts": []
+    },
+    {
+      "at": 61718.69999998808,
+      "duration": 1005.8000000119209,
+      "renderStart": 62724.5,
+      "styleAndLayoutStart": 62724.5,
+      "scripts": []
+    },
+    {
+      "at": 62724.69999998808,
+      "duration": 1000,
+      "renderStart": 63724.5,
+      "styleAndLayoutStart": 63724.60000002384,
+      "scripts": []
+    },
+    {
+      "at": 63724.80000001192,
+      "duration": 999.8999999761581,
+      "renderStart": 64724.5,
+      "styleAndLayoutStart": 64724.69999998808,
+      "scripts": []
+    },
+    {
+      "at": 64724.69999998808,
+      "duration": 315.10000002384186,
+      "renderStart": 65039.69999998808,
+      "styleAndLayoutStart": 65039.80000001192,
+      "scripts": []
+    },
+    {
+      "at": 16603,
+      "duration": 1002.6000000238419,
+      "renderStart": 17597,
+      "styleAndLayoutStart": 17605.600000023842,
+      "scripts": []
+    },
+    {
+      "at": 17612.80000001192,
+      "duration": 1000,
+      "renderStart": 18603.100000023842,
+      "styleAndLayoutStart": 18612.80000001192,
+      "scripts": []
+    },
+    {
+      "at": 18625.30000001192,
+      "duration": 984.6999999880791,
+      "renderStart": 19609.100000023842,
+      "styleAndLayoutStart": 19610,
+      "scripts": []
+    },
+    {
+      "at": 19611.69999998808,
+      "duration": 1004.5,
+      "renderStart": 20615.399999976158,
+      "styleAndLayoutStart": 20616.100000023842,
+      "scripts": []
+    },
+    {
+      "at": 20618.399999976158,
+      "duration": 998.3000000119209,
+      "renderStart": 21615.19999998808,
+      "styleAndLayoutStart": 21616.69999998808,
+      "scripts": [
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 28.399999976158142,
+          "forcedLayout": 0
+        }
+      ]
+    },
+    {
+      "at": 21625.30000001192,
+      "duration": 993,
+      "renderStart": 22615.19999998808,
+      "styleAndLayoutStart": 22618.30000001192,
+      "scripts": [
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "",
+          "position": 878788,
+          "invoker": "TimerHandler:setTimeout",
+          "duration": 24.5,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 23.100000023841858,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 15.300000011920929,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 24.19999998807907,
+          "forcedLayout": 0
+        }
+      ]
+    },
+    {
+      "at": 22625.69999998808,
+      "duration": 997.1999999880791,
+      "renderStart": 23621.30000001192,
+      "styleAndLayoutStart": 23622.600000023842,
+      "scripts": []
+    },
+    {
+      "at": 23623.600000023842,
+      "duration": 1004.0999999642372,
+      "renderStart": 24627.399999976158,
+      "styleAndLayoutStart": 24627.69999998808,
+      "scripts": []
+    },
+    {
+      "at": 27639.80000001192,
+      "duration": 1000.3999999761581,
+      "renderStart": 28639.5,
+      "styleAndLayoutStart": 28639.600000023842,
+      "scripts": []
+    },
+    {
+      "at": 28640.899999976158,
+      "duration": 999,
+      "renderStart": 29639.5,
+      "styleAndLayoutStart": 29639.899999976158,
+      "scripts": []
+    },
+    {
+      "at": 29640.5,
+      "duration": 1000.1000000238419,
+      "renderStart": 30639.600000023842,
+      "styleAndLayoutStart": 30640.600000023842,
+      "scripts": []
+    },
+    {
+      "at": 30641.80000001192,
+      "duration": 1015.6999999880791,
+      "renderStart": 31645.600000023842,
+      "styleAndLayoutStart": 31655.80000001192,
+      "scripts": [
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "",
+          "position": 878788,
+          "invoker": "TimerHandler:setTimeout",
+          "duration": 5.199999988079071,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 5.599999964237213,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 6.900000035762787,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 6.699999988079071,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 6.699999988079071,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 5,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 7.600000023841858,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 6.800000011920929,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 7.699999988079071,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 6.400000035762787,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 6.400000035762787,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 7.100000023841858,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 7.300000011920929,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 7.800000011920929,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 29.19999998807907,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 5.800000011920929,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 37.19999998807907,
+          "forcedLayout": 0
+        },
+        {
+          "url": "",
+          "fn": "",
+          "position": -1,
+          "invoker": "TimerHandler:setTimeout",
+          "duration": 30.600000023841858,
+          "forcedLayout": 29.9
+        }
+      ]
+    },
+    {
+      "at": 31670.100000023842,
+      "duration": 979,
+      "renderStart": 32645.899999976158,
+      "styleAndLayoutStart": 32647.899999976158,
+      "scripts": [
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "",
+          "position": 878788,
+          "invoker": "TimerHandler:setTimeout",
+          "duration": 23.899999976158142,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 22.100000023841858,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 5,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 25.80000001192093,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 5,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 5,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 5,
+          "forcedLayout": 0
+        }
+      ]
+    },
+    {
+      "at": 32651.30000001192,
+      "duration": 1003.3999999761581,
+      "renderStart": 33651.60000002384,
+      "styleAndLayoutStart": 33654.39999997616,
+      "scripts": [
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "",
+          "position": 878788,
+          "invoker": "TimerHandler:setTimeout",
+          "duration": 29.600000023841858,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 28.69999998807907,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 15.699999988079071,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 18.899999976158142,
+          "forcedLayout": 0
+        }
+      ]
+    },
+    {
+      "at": 33663.89999997616,
+      "duration": 988.7000000476837,
+      "renderStart": 34651.60000002384,
+      "styleAndLayoutStart": 34652.60000002384,
+      "scripts": []
+    },
+    {
+      "at": 34662.80000001192,
+      "duration": 993.5999999642372,
+      "renderStart": 35651.80000001192,
+      "styleAndLayoutStart": 35656.39999997616,
+      "scripts": [
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 5.199999988079071,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 5,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 5,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 5.099999964237213,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 5,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 5,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 16.399999976158142,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 39.69999998807907,
+          "forcedLayout": 0
+        },
+        {
+          "url": "",
+          "fn": "",
+          "position": -1,
+          "invoker": "TimerHandler:setTimeout",
+          "duration": 26.600000023841858,
+          "forcedLayout": 24.1
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 24,
+          "forcedLayout": 0
+        }
+      ]
+    },
+    {
+      "at": 35671.10000002384,
+      "duration": 990.1999999880791,
+      "renderStart": 36657.89999997616,
+      "styleAndLayoutStart": 36660.5,
+      "scripts": [
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "",
+          "position": 878788,
+          "invoker": "TimerHandler:setTimeout",
+          "duration": 21.799999952316284,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 17.900000035762787,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 5.399999976158142,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 25,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 5,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 5.399999976158142,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 5.600000023841858,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 5.800000011920929,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 5.700000047683716,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 5.699999988079071,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 9,
+          "forcedLayout": 0
+        },
+        {
+          "url": "",
+          "fn": "",
+          "position": -1,
+          "invoker": "TimerHandler:setTimeout",
+          "duration": 5.199999988079071,
+          "forcedLayout": 5
+        }
+      ]
+    },
+    {
+      "at": 36664.19999998808,
+      "duration": 994.5,
+      "renderStart": 37657.80000001192,
+      "styleAndLayoutStart": 37658.60000002384,
+      "scripts": [
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "",
+          "position": 878788,
+          "invoker": "TimerHandler:setTimeout",
+          "duration": 30.19999998807907,
+          "forcedLayout": 0
+        },
+        {
+          "url": "",
+          "fn": "",
+          "position": -1,
+          "invoker": "TimerHandler:setTimeout",
+          "duration": 12.100000023841858,
+          "forcedLayout": 11.9
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 32,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 9.899999976158142,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 14.900000035762787,
+          "forcedLayout": 0
+        }
+      ]
+    },
+    {
+      "at": 37659.60000002384,
+      "duration": 1035.3999999761581,
+      "renderStart": 38667.80000001192,
+      "styleAndLayoutStart": 38694.39999997616,
+      "scripts": [
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 5,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 5.100000023841858,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 5.099999964237213,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 5.099999964237213,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 5.099999964237213,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 5,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 16.30000001192093,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 29.5,
+          "forcedLayout": 0
+        },
+        {
+          "url": "",
+          "fn": "",
+          "position": -1,
+          "invoker": "TimerHandler:setTimeout",
+          "duration": 5.300000011920929,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "",
+          "position": 902566,
+          "invoker": "DOMWindow.onmessage",
+          "duration": 71.19999998807907,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 5.399999976158142,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 5.699999988079071,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 5.5,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 5.600000023841858,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 5.800000011920929,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 5.800000011920929,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 5.699999988079071,
+          "forcedLayout": 0
+        }
+      ]
+    },
+    {
+      "at": 38710.69999998808,
+      "duration": 963.1000000238419,
+      "renderStart": 39669.80000001192,
+      "styleAndLayoutStart": 39672.69999998808,
+      "scripts": [
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "",
+          "position": 878788,
+          "invoker": "TimerHandler:setTimeout",
+          "duration": 27.799999952316284,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 29.100000023841858,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 5,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 5.100000023841858,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 5,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 5,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 5,
+          "forcedLayout": 0
+        },
+        {
+          "url": "http://127.0.0.1:12338/assets/index-K_W1Xtb2.js",
+          "fn": "E",
+          "position": 91909,
+          "invoker": "MessagePort.onmessage",
+          "duration": 5.900000035762787,
+          "forcedLayout": 0
+        }
+      ]
+    },
+    {
+      "at": 65225.10000002384,
+      "duration": 206,
+      "renderStart": 65430.89999997616,
+      "styleAndLayoutStart": 65431.10000002384,
+      "scripts": []
+    }
+  ],
+  "environment": {
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+    "viewport": [
+      1600,
+      948
+    ],
+    "dpr": 1.0000000298023224,
+    "visibility": "visible"
+  },
+  "coldLoad": {
+    "ms": 1775,
+    "mounted": 1000,
+    "tiers": {
+      "thumbnail": 1000
+    },
+    "pending": 0,
+    "heapMiB": 41
+  },
+  "firstDetailMs": 5493,
+  "detail": {
+    "mounted": 1,
+    "tiers": {
+      "standard": 1
+    },
+    "pending": 0,
+    "heapMiB": 42,
+    "tileCount": 12,
+    "tileSamples": [
+      {
+        "key": "b41003f0658d7b2bf00fb2a8bd73089c6086560c/12/3/2|b41003f0658d7b2bf00fb2a8bd73089c6086560c/12/2/2|b41003f0658d7b2bf00fb2a8bd73089c6086560c/12/3/3|b41003f0658d7b2bf00fb2a8bd73089c6086560c/12/2/3|b41003f0658d7b2bf00fb2a8bd73089c6086560c/12/4/2|b41003f0658d7b2bf00fb2a8bd73089c6086560c/12/4/3|b41003f0658d7b2bf00fb2a8bd73089c6086560c/12/3/1|b41003f0658d7b2bf00fb2a8bd73089c6086560c/12/2/1|b41003f0658d7b2bf00fb2a8bd73089c6086560c/12/1/2|b41003f0658d7b2bf00fb2a8bd73089c6086560c/12/1/3|b41003f0658d7b2bf00fb2a8bd73089c6086560c/12/4/1|b41003f0658d7b2bf00fb2a8bd73089c6086560c/12/1/1",
+        "screenWidth": 1942
+      }
+    ],
+    "samples": [
+      {
+        "id": "image500",
+        "tier": "standard",
+        "screenLongest": 3792,
+        "src": "/api/local/thumb?root=fixture&rel=500.jpg&run=1795486620275&pw=1024"
+      }
+    ]
+  },
+  "server": {
+    "requests": 1045,
+    "generated": 1045,
+    "bytes": 9877930,
+    "originalRequests": 0,
+    "maxActive": 2,
+    "detailRequests": 12,
+    "detailBytes": 3522576,
+    "rssMiB": 148
+  }
+}

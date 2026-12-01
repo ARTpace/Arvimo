@@ -153,8 +153,8 @@ export function hostMatches(cookieDomain, host) {
  * 启动一个浏览器并连上第一个页面。
  * 返回 { page, child, port, exe, mode }。
  */
-export async function launchBrowser({ mode = 'headless', profileDir, timeout = 30000, extraArgs = [] } = {}) {
-  const exe = browserExe(mode);
+export async function launchBrowser({ mode = 'headless', profileDir, timeout = 30000, extraArgs = [], fallbackBrowser } = {}) {
+  const exe = fallbackBrowser || browserExe(mode);
   if (!exe) {
     throw new Error(mode === 'headed'
       ? '要登录需要完整浏览器（本机没找到 Chrome / Edge）'
@@ -203,6 +203,10 @@ export async function launchBrowser({ mode = 'headless', profileDir, timeout = 3
   }
   if (!port) {
     try { child.kill('SIGKILL'); } catch { /* 已退出 */ }
+    if (mode === 'headed' && !fallbackBrowser && child.exitCode === 0) {
+      const alternate = systemBrowser(exe.path);
+      if (alternate.found) return launchBrowser({ mode, profileDir, timeout, extraArgs, fallbackBrowser: alternate });
+    }
     const detail=spawnError?.message||stderr.split(/\r?\n/).map(line=>line.trim()).filter(Boolean).slice(-3).join(' · ')||(child.exitCode!==null?`进程退出，退出码 ${child.exitCode}`:`等待调试端口超时（${Math.round(timeout/1000)}秒）`);
     throw new Error(`浏览器启动失败：${detail.slice(0,700)}`);
   }

@@ -31,6 +31,9 @@ export const ARTSTATION_MAX_PAGE=400;
 // understands can ever be sent, and labels stay with the values they belong to.
 export const ARTSTATION_SORTS=Object.freeze({relevance:'relevance',popular:'likes',newest:'date',ranking:'rank'});
 const SORT_LABELS=Object.freeze({relevance:'相关度',popular:'最多点赞',newest:'最新发布',ranking:'热门排行'});
+// 站点自己还有一条 `trending` 排序（首页那类时间衰减热门）。它不进 UI 下拉（那是用户能选的四项），
+// 只在「浏览态」由服务端内部使用，所以单独一张表：既能发出去，也不会让客户端凭空多一个选项。
+const API_SORT=Object.freeze({...ARTSTATION_SORTS,trending:'trending'});
 /** 资产类型分面。`marmoset` 是本工作台唯一能转成 3D 的那一类；留空 = 不限类型（全站作品）。 */
 export const ARTSTATION_ASSET_TYPE_DEFAULT='marmoset';
 // 分面取值只做形状校验：真正的选项清单由 ArtStation 的 filter_fields.json 提供，不写死在代码里。
@@ -54,19 +57,21 @@ export function artSearchParams(input={}){
   // 空串表示"全部作品"——这时不带 asset_types 分面，关键词会命中 2D 插画等无法转 3D 的作品。
   const assetType=input.assetType===undefined||input.assetType===null?ARTSTATION_ASSET_TYPE_DEFAULT:String(input.assetType);
   if(assetType&&!ASSET_TYPE_VALUE.test(assetType))throw Error('不支持的资产类型');
-  // 浏览态（没关键词、没分类、排序与精选都停在默认、资产类型也是默认分面）= 用户什么都没要求：
-  // 给「编辑精选 + 最新发布」，让默认列表跟着平台更新，而不是一份固定的历史榜单。
-  // 判据一律看「值」而不是「字段有没有传」—— 前端每次都会把控件现值一并送来（排序 relevance、
-  // 精选 false、类型 marmoset），按缺字段判的话浏览态永远不会生效。
+  // 浏览态（没关键词、没分类、排序与精选都停在默认）= 用户什么都没要求：
+  // 这时给平台自己的 trending 流（官网首页用的就是这一类时间衰减热门），而不是
+  // 空关键词 + 相关度 —— 后者对空查询等于一份冻结的全站热门榜，天天一模一样
+  // （2026-11-24 反馈「每天的推荐都一样」，截图里正是「全部作品 + 相关度」）。
+  // 也不再要求 assetType 落在 Marmoset 默认值：选「全部作品」只是不限类型，
+  // 不代表要一份不动的榜单；类型仍按用户选的分面发出去。
   const browsing=!q.trim()&&!category
     &&(input.sort===undefined||input.sort==='relevance')
     &&(input.picked===undefined||input.picked===false)
-    // 空串是用户主动选了「全部作品」（不带 asset_types 分面），不是没传控件值；
-    // 用 !assetType 会把它误判成浏览态，强行注入精选并改成最新发布。
-    &&assetType===ARTSTATION_ASSET_TYPE_DEFAULT;
+    // 只有「不限类型 / Marmoset 默认」才算没提要求；选了具体分面（pano、image…）就是用户明确收窄，
+    // 排序按他自己给的走，不再替他换。
+    &&(assetType===ARTSTATION_ASSET_TYPE_DEFAULT||assetType==='');
   // 浏览态要真的覆盖掉控件上的默认值（前端送来的 sort 是 'relevance'，那是真值，
   // 不能写 input.sort||… 否则浏览态永远排不到前面）。
-  return {q:q.trim(),sort:browsing?'newest':input.sort||'relevance',category,picked:input.picked===true||browsing,assetType};
+  return {q:q.trim(),sort:browsing?'trending':input.sort||'relevance',category,picked:input.picked===true,assetType};
 }
 
 export function buildSearchUrl(params,page=1){
@@ -78,7 +83,7 @@ export function buildSearchUrl(params,page=1){
   u.searchParams.set('query',params.q);
   u.searchParams.set('page',String(Math.max(1,Math.min(ARTSTATION_MAX_PAGE,Number(page)||1))));
   u.searchParams.set('per_page',String(ARTSTATION_PER_PAGE));
-  u.searchParams.set('sorting',ARTSTATION_SORTS[params.sort]||'relevance');
+  u.searchParams.set('sorting',API_SORT[params.sort]||'relevance');
   u.searchParams.set('filters',JSON.stringify(filters));
   return u.href;
 }

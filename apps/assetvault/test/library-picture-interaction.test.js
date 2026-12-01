@@ -36,6 +36,24 @@ test('收藏完整窗口替换旧混合结果，清除自己发布的卡片并�
  assert.deepEqual(ps.items.map(item=>item.key),['new','saved']);
 });
 const response=data=>({ok:true,json:async()=>data});
+
+test('推荐首次只取十条，续页设置保留，当天切回复用缓存',async t=>{
+ const {state,feed}=harness(),url='https://www.xiaohongshu.com/explore';state.pageSize=96;let calls=0;
+ t.mock.method(globalThis,'fetch',async request=>{calls++;const parsed=new URL(request,'http://localhost');assert.equal(parsed.searchParams.get('limit'),'10');return response({items:Array.from({length:10},(_,i)=>({pid:String(i),url:`cover${i}.jpg`})),truncated:true,personalPaging:2});});
+ await feed.openPictureAuthor(url,'xiaohongshu');assert.equal(calls,1);assert.equal(state.pictureSite.items.length,10);assert.equal(state.pictureSite.limit,10);assert.equal(state.pictureSite.loadSize,96);
+ await feed.openPictureAuthor(url,'xiaohongshu');assert.equal(calls,1);assert.equal(state.pictureSite.truncated,true);
+});
+
+test('关注浏览赞过先取十条，切回复用缓存，手动刷新才重新取数',async t=>{
+ for(const kind of ['following','history','likes']){
+  const {state,feed}=harness(),url=`https://www.xiaohongshu.com/user/${kind}?first-page-optimized=1`;let calls=0;
+  t.mock.method(globalThis,'fetch',async request=>{calls++;const parsed=new URL(request,'http://localhost');if(calls===1){assert.equal(parsed.searchParams.get('limit'),'10');assert.equal(parsed.searchParams.has('refresh'),false);}else assert.equal(parsed.searchParams.get('refresh'),'1');return response({mode:kind==='following'?'boards':'images',boards:kind==='following'?[{id:'user',title:'用户'}]:[],items:kind==='following'?[]:[{pid:'note',url:'cover.jpg'}],personalPaging:1,truncated:true});});
+  await feed.openPictureAuthor(url,'xiaohongshu');assert.equal(calls,1);assert.equal(state.pictureSite.limit,10);
+  await feed.openPictureAuthor(url,'xiaohongshu');assert.equal(calls,1);
+  await feed.reloadPictureSite();assert.equal(calls,2);
+  t.mock.restoreAll();
+ }
+});
 test('个人页来回切换复用缓存和新分页版本，手动刷新才请求，同页保留状态对象',async t=>{
  const {state,feed}=harness();let calls=0;
  t.mock.method(globalThis,'fetch',async()=>{calls++;return response({items:[{key:'note',url:'one.jpg'}],order:'liked-desc',personalPaging:2,truncated:false});});

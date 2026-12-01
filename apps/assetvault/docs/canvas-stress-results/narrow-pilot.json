@@ -1,0 +1,134 @@
+{
+  "fixture": {
+    "count": 1000,
+    "uniqueUrls": true,
+    "uniquePixels": "每张图叠加唯一编号，底图来自两张实际巨图；并非1000张不同题材原图",
+    "sources": [
+      {
+        "width": 12580,
+        "height": 12000
+      },
+      {
+        "width": 16000,
+        "height": 12000
+      }
+    ]
+  },
+  "scenarios": [
+    {
+      "name": "1000 张同屏静止",
+      "elapsedMs": 2860,
+      "frames": 406,
+      "averageFps": 142.2,
+      "p95Ms": 7.4,
+      "maxMs": 14.2,
+      "over50ms": 0,
+      "mounted": 1000,
+      "tiers": {
+        "thumbnail": 1000
+      },
+      "pending": 0,
+      "heapMiB": 26
+    },
+    {
+      "name": "1000 张总览连续放大",
+      "elapsedMs": 3054,
+      "frames": 398,
+      "averageFps": 130.6,
+      "p95Ms": 7.4,
+      "maxMs": 69.3,
+      "over50ms": 2,
+      "mounted": 0,
+      "tiers": {},
+      "pending": 0,
+      "heapMiB": 36
+    },
+    {
+      "name": "细节视图连续平移",
+      "elapsedMs": 3477,
+      "frames": 478,
+      "averageFps": 137.9,
+      "p95Ms": 7.4,
+      "maxMs": 34.5,
+      "over50ms": 0,
+      "mounted": 0,
+      "tiers": {},
+      "pending": 0,
+      "heapMiB": 28
+    },
+    {
+      "name": "细节缩回千图总览",
+      "elapsedMs": 2984,
+      "frames": 399,
+      "averageFps": 133.9,
+      "p95Ms": 13.5,
+      "maxMs": 34.6,
+      "over50ms": 0,
+      "mounted": 1000,
+      "tiers": {
+        "thumbnail": 1000
+      },
+      "pending": 0,
+      "heapMiB": 46
+    },
+    {
+      "name": "暖缓存往返缩放",
+      "elapsedMs": 4365,
+      "frames": 604,
+      "averageFps": 138.5,
+      "p95Ms": 7.4,
+      "maxMs": 48.9,
+      "over50ms": 0,
+      "mounted": 1000,
+      "tiers": {
+        "thumbnail": 1000
+      },
+      "pending": 0,
+      "heapMiB": 36
+    }
+  ],
+  "errors": [],
+  "environment": {
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+    "viewport": [
+      319,
+      576
+    ],
+    "dpr": 1.5,
+    "visibility": "visible"
+  },
+  "coldLoad": {
+    "ms": 3374,
+    "mounted": 1000,
+    "tiers": {
+      "thumbnail": 1000
+    },
+    "pending": 0,
+    "heapMiB": 36
+  },
+  "detail": {
+    "mounted": 0,
+    "tiers": {},
+    "pending": 0,
+    "heapMiB": 28,
+    "samples": []
+  },
+  "warmReload": {
+    "ms": 103,
+    "mounted": 1000,
+    "tiers": {
+      "thumbnail": 1000
+    },
+    "pending": 0,
+    "heapMiB": 47
+  },
+  "finishedAt": "2026-11-23T15:43:49.567Z",
+  "server": {
+    "requests": 1167,
+    "generated": 1167,
+    "bytes": 75201148,
+    "originalRequests": 0,
+    "maxActive": 2,
+    "rssMiB": 242
+  }
+}

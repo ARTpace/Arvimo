@@ -13,6 +13,7 @@ import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import zlib from 'node:zlib';
 
 const cacheDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'thumb-sharp-test-'));
 process.env.ASSETVAULT_THUMB_DIR = cacheDir;
@@ -45,6 +46,23 @@ function pngSize(buffer) {
   assert.equal(buffer.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', 'PNG 签名');
   return { width: buffer.readUInt32BE(16), height: buffer.readUInt32BE(20) };
 }
+
+test('PNG 缩略图不在服务端事件循环同步解压原始像素', async () => {
+  const file = path.join(cacheDir, 'async-png-source.png');
+  await sharp({ create: { width: 3200, height: 2400, channels: 4,
+    background: { r: 40, g: 90, b: 160, alpha: 0.5 } } }).png().toFile(file);
+  const inflate = zlib.inflateSync;
+  let synchronousDecodes = 0;
+  zlib.inflateSync = (...args) => { synchronousDecodes++; return inflate(...args); };
+  let out;
+  try { out = await thumbFor(file, { width: 256 }); }
+  finally { zlib.inflateSync = inflate; }
+  assert.equal(synchronousDecodes, 0, '已安装 sharp 时不能同步解压整张 PNG');
+  assert.deepEqual(pngSize(out.buffer), { width: 256, height: 192 });
+  const { data, info } = await sharp(out.buffer).raw().toBuffer({ resolveWithObject: true });
+  assert.equal(info.channels, 4);
+  assert.ok(data[3] >= 126 && data[3] <= 129, '保留透明度');
+});
 
 test('路由分工：jpg/webp/avif/gif/bmp/tiff 走 sharp，tga/exr/hdr 仍归 ffmpeg 兜底', () => {
   for (const ext of ['jpg', 'jpeg', 'jfif', 'webp', 'avif', 'gif', 'bmp', 'tif', 'tiff']) {
@@ -84,11 +102,12 @@ test('webp / tiff 同样走 sharp 产出缩略图', async () => {
 
 test('SHARP_EXT 优先原生解码，失败再回落 ffmpeg', () => {
   const src = fs.readFileSync(new URL('../server/thumb-cache.mjs', import.meta.url), 'utf8');
-  const start = src.indexOf('} else if (SHARP_EXT.test(name))');
+  // 解码分支抽到 decodeToSize 里（主档派生复用同一条），所以从函数名定位，不再依赖 if/else 链的写法。
+  const start = src.indexOf('if (SHARP_EXT.test(name))');
   assert.ok(start >= 0, '应存在 SHARP_EXT 分支');
-  // 取 SHARP_EXT 起点到「最终兜底 else」之间的整段：含 sharp 主路径与 sharp 不可用时的回落。
+  // 取 SHARP_EXT 起点到「最终兜底 return」之间的整段：含 sharp 主路径与 sharp 不可用时的回落。
   const tail = src.slice(start);
-  const fallback = tail.indexOf('} else {');
+  const fallback = tail.indexOf('// tga/exr/hdr');
   const sharpBlock = tail.slice(0, fallback >= 0 ? fallback : tail.length);
 
   const tryBlock = sharpBlock.slice(0, sharpBlock.indexOf('catch'));
@@ -99,6 +118,32 @@ test('SHARP_EXT 优先原生解码，失败再回落 ffmpeg', () => {
   assert.match(catchBlock, /ffmpegThumb\(/, 'sharp 不可用时回落 ffmpeg');
 });
 
+test('大图先落 1024 主档，更小的档从主档派生而不是再解一次原图', async () => {
+  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), 'thumb-master-'));
+  const w = 2400, h = 1600;
+  // 噪点图压不小，才能越过「小文件不做主档」的门槛（512KB）。
+  const raw = Buffer.alloc(w * h * 3);
+  for (let i = 0; i < raw.length; i++) raw[i] = (i * 2654435761 >>> 13) & 0xff;
+  const file = path.join(dir, 'huge.jpg');
+  await fsp.writeFile(file, await sharp(raw, { raw: { width: w, height: h, channels: 3 } }).jpeg({ quality: 92 }).toBuffer());
+  assert.ok((await fsp.stat(file)).size > 512 * 1024, '样例需大于 512KB');
+
+  const masters = () => fsp.readdir(cacheDir).then(names => names.filter(name => /-1024-.*\.png$/.test(name)));
+  assert.equal((await masters()).length, 0, '还没请求过，不该有主档');
+
+  const first = await thumbFor(file, { width: 512 });
+  assert.ok(pngSize(first.buffer).width <= 512);
+  const masterAfterFirst = await masters();
+  assert.equal(masterAfterFirst.length, 1, '小档应从主档派生，主档要落盘');
+
+  const masterPath = path.join(cacheDir, masterAfterFirst[0]);
+  const stamp = (await fsp.stat(masterPath)).mtimeMs;
+  await new Promise(resolve => setTimeout(resolve, 20));
+  const second = await thumbFor(file, { width: 256 });
+  assert.ok(pngSize(second.buffer).width <= 256, '第二档也要正确出图');
+  assert.equal((await masters()).length, 1, '第二档不该再生成主档');
+  assert.equal((await fsp.stat(masterPath)).mtimeMs, stamp, '第二档不该重解原图（主档没被重写）');
+});
 test('sharp 缩略图用可调压缩档（非最慢档 c9），参数集中成常量', () => {
   const src = fs.readFileSync(new URL('../server/thumb-cache.mjs', import.meta.url), 'utf8');
   assert.doesNotMatch(src, /compressionLevel:\s*9/, '不应再用最慢的 c9（单张慢约 6 倍）');

@@ -12,6 +12,7 @@ import {MUSIC_RESOLVERS} from './music-sites.mjs';
 // 否则回落 image-sources。downloadImage 经 image-store 的 IMAGE_CLIENTS 出域白名单放行图站 CDN。
 import {readPublic} from './public-http.mjs';
 import {resolvePinterest} from './pinterest-proxy.mjs';
+import {THREEJS_CATEGORIES,THREEJS_GAME_CATEGORIES} from '../src/library/platforms.js';
 import {renderDom, headlessAvailable} from './headless-dom.mjs';
 import {renderHtml, capturePage, syncCookies, releaseProfile, harvestCookies} from './browser-session.mjs';
 // 挑战 cookie 保活：站酷这类站的 cookie 一过期，纯 HTTP 就掉回挑战页，只能退回 15~20s 渲染。
@@ -2291,6 +2292,8 @@ function xhsNoteResult(note, pageUrl, limit) {
       width: 0,
       height: 0,
       tags: note.tags,
+      // 视频条目以前没带正文，预览右侧「内容」栏在视频笔记上就永远是空的（只有图文笔记才有）。
+      description: note.desc || '',
       mediaType: 'video',
       type: 'video',
       alternates: note.videoAlternates||[],
@@ -2298,7 +2301,7 @@ function xhsNoteResult(note, pageUrl, limit) {
   }
   for(const [index,image] of note.images.entries())if(image.liveVideoUrl&&items.length<limit){
     const pairId=`${note.noteId}:live:${index}`,picture=items[index+(note.videoUrl?1:0)];if(picture)picture.pairId=pairId;
-    items.push({url:image.liveVideoUrl,alternates:image.liveVideoAlternates||[],thumb:image.url,type:'video',pairId,title:note.title||'实况图',author:note.author,authorUrl,pageUrl,tags:note.tags});
+    items.push({url:image.liveVideoUrl,alternates:image.liveVideoAlternates||[],thumb:image.url,type:'video',pairId,title:note.title||'实况图',author:note.author,authorUrl,pageUrl,tags:note.tags,description:note.desc||''});
   }
   if(typeof note.collected==='boolean')for(const item of items)item.collected=note.collected;
   return {
@@ -2314,20 +2317,55 @@ function xhsNoteResult(note, pageUrl, limit) {
 }
 
 /** 单篇笔记详情。SSR 那条通道当前已经不给状态了（实测 hasState:false），所以主路是浏览器通道。 */
-async function xhsNote(info, { signal, limit }) {
+// 笔记详情缓存：解析一次要开浏览器、视频笔记还得等 mp4 请求出现，1~10 秒起步。
+// 同一条笔记短时间内会被反复打开（关预览再点开、回到封面、图集里翻回来），不必每次都刮。
+// TTL 压在 8 分钟是因为视频直链是签名地址，拿太久会有过期风险。
+const XHS_NOTE_TTL_MS = 8 * 60 * 1000;
+const XHS_NOTE_CACHE_MAX = 24;
+const xhsNoteCache = new Map();
+function readXhsNoteCache(noteId, refresh) {
+  const key = String(noteId || '');
+  if (!key) return '';
+  if (refresh) { xhsNoteCache.delete(key); return ''; }
+  const hit = xhsNoteCache.get(key);
+  if (!hit) return '';
+  if (Date.now() - hit.at > XHS_NOTE_TTL_MS) { xhsNoteCache.delete(key); return ''; }
+  xhsNoteCache.delete(key);
+  xhsNoteCache.set(key, hit);
+  return hit.json;
+}
+function writeXhsNoteCache(noteId, payload) {
+  const key = String(noteId || '');
+  if (!key || !payload?.items?.length) return;
+  xhsNoteCache.delete(key);
+  xhsNoteCache.set(key, {at: Date.now(), json: JSON.stringify(payload)});
+  while (xhsNoteCache.size > XHS_NOTE_CACHE_MAX) xhsNoteCache.delete(xhsNoteCache.keys().next().value);
+}
+
+async function xhsNote(info, { signal, limit, refresh = false }) {
+  const cached = readXhsNoteCache(info.noteId, refresh);
+  if (cached) return JSON.parse(cached);
   const target = `${XHS_ORIGIN}/explore/${info.noteId}${info.query || ''}`;
   // 笔记详情页的 SSR 现在不带 __INITIAL_STATE__。先走浏览器，避免白等一次 25 秒 HTTP，
   // 把总时间拖过图站窗口的等待上限，点开预览就只会拿到空列表。
   const viaBrowser = await xhsBrowserCapture({ url: target, kind: 'note', noteId: info.noteId, apiMatch: /\/api\/sns\/web\// })
     .catch(() => null);
-  if (viaBrowser?.note && (viaBrowser.note.images?.length || viaBrowser.note.videoUrl)) return xhsNoteResult(viaBrowser.note, target, limit);
+  if (viaBrowser?.note && (viaBrowser.note.images?.length || viaBrowser.note.videoUrl)) {
+    const result = xhsNoteResult(viaBrowser.note, target, limit);
+    writeXhsNoteCache(info.noteId, result);
+    return result;
+  }
   if (viaBrowser?.notes?.length) {
     // 浏览器只刮到卡片（详情页没渲染出笔记，例如需要人机验证）：至少把封面给出来，别让结果区空着。
     return {...xhsListResult(viaBrowser.notes.slice(0, limit), { title: viaBrowser.notes[0].title || '小红书笔记', source: target, xsecSource: 'pc_note' }),partial:true};
   }
   const { state, block } = await xhsPage(target, { signal });
   const note = state ? parseXhsNote(state, info.noteId) : null;
-  if (note && (note.images.length || note.videoUrl)) return xhsNoteResult(note, target, limit);
+  if (note && (note.images.length || note.videoUrl)) {
+    const result = xhsNoteResult(note, target, limit);
+    writeXhsNoteCache(info.noteId, result);
+    return result;
+  }
   const hard = xhsBlockError(block, target);
   if (hard) throw hard;
   throw new Error(`这篇小红书笔记没解析到图片（可能是纯文字笔记、已删除，或链接缺 xsec_token）。如果它在浏览器里能正常打开，点小红书的「登录」再过一次验证：${target}`);
@@ -2443,7 +2481,7 @@ export async function xhsCollectNotes({ limit, includeAlbums = true,refresh=fals
   return withCollectionCaps({ ...xhsListResult(notes.slice(0, limit), { title: '小红书 · 全部收藏笔记', author: '我的收藏', authorUrl: target, source: target, xsecSource: 'pc_user' }), albums: albums.boards,truncated:hasMore!==false,warning,total:total??null,accountId,readDiagnostics,personalPaging:2,order:'collected-desc' }, 'xiaohongshu');
 }
 
-export async function xhsBoard(info, { limit,includeAlbums=true,pagination,verifyAccount=false } = {}) {
+export async function xhsBoard(info, { limit,includeAlbums=true,pagination,verifyAccount=false,stopWhenIds=[] } = {}) {
   limit=Math.min(6000,Math.max(1,Number(limit)||24));
   const cards=pagination?.cards||[],seen=new Set(cards.map(n=>n.noteId)),cursors=new Set(pagination?.cursors||[]);
   let cursor=pagination?.cursor||'',hasMore=pagination?.hasMore??true,warning='',accountId=pagination?.accountId||'';
@@ -2459,6 +2497,7 @@ export async function xhsBoard(info, { limit,includeAlbums=true,pagination,verif
     for(const raw of list){const note=xhsNoteFromApi(raw);if(!note){warning='专辑有未能识别的条目，保留本地关系，暂不确认完整。';continue;}if(!seen.has(note.noteId)){seen.add(note.noteId);cards.push(note);added++;}}
     const more=page.has_more??page.hasMore;
     hasMore=more!==false&&more!==0;
+    if(stopWhenIds.length&&stopWhenIds.every(id=>seen.has(id)))break;
     const next=String(page.cursor||page.next_cursor||page.nextCursor||'');
     if(hasMore&&(!next||next===cursor||cursors.has(next)||!added)){
      warning='专辑后续分页暂不可用，可点击重试；当前内容不是完整清单。';break;
@@ -2598,20 +2637,30 @@ async function xhsShortlink(shortUrl, { signal, limit }) {
  */
 async function xhsSearch(keyword, { signal, limit }) {
   const target = `${XHS_ORIGIN}/search_result?keyword=${encodeURIComponent(keyword)}&source=web_search_result_notes`;
-  const { state, block } = await xhsPage(target, { signal });
+  const { state, block, httpsOnly } = await xhsPage(target, { signal }).catch(error => {
+    if (error.code !== 'HTTPS_DOWNGRADE_REDIRECT') throw error;
+    signal?.throwIfAborted();
+    return { httpsOnly: true };
+  });
   let cards = state ? parseXhsFeed(state).feeds : [];
   let browserError = '';
   let hasMore=true,warning='';
   if (cards.length<limit) {
-    const viaBrowser = await xhsBrowserCapture({ url: target, kind: 'list', cardLimit:limit,apiMatch: /\/v2\/search\/notes/ })
+    const readSearchPage = (refresh = false) => xhsBrowserCapture({ url: target, kind: 'list', cardLimit:limit,apiMatch: /\/v2\/search\/notes/, httpsOnly, refresh })
       .catch((error) => { browserError = error.message || String(error); return { notes: [] }; });
+    let viaBrowser = await readSearchPage();
+    if (!cards.length && !viaBrowser.notes.length && !browserError && !block && !isXhsGuest(state)) {
+      signal?.throwIfAborted();
+      viaBrowser = await readSearchPage(true);
+    }
     if(viaBrowser.notes.length){cards=viaBrowser.notes;hasMore=viaBrowser.hasMore!==false;}
     warning=viaBrowser.warning||browserError;
   }
   if (!cards.length) {
     // 浏览器通道自己坏了（没有可用浏览器 / 起不来）要说清楚，不能借「需要先登录」蒙混过去。
     if (browserError) throw new Error(`在小红书搜索「${keyword}」没拿到内容：浏览器通道不可用（${browserError}）`);
-    throw xhsEmptyError(state, block, target, `在小红书搜索「${keyword}」`);
+    if (block || isXhsGuest(state)) throw xhsEmptyError(state, block, target, `在小红书搜索「${keyword}」`);
+    throw new Error(`小红书搜索「${keyword}」暂未返回可读取的结果，请稍后重试。`);
   }
   return {...xhsListResult(cards.slice(0, limit), {
     title: `小红书搜索 · ${keyword}`,
@@ -2636,7 +2685,7 @@ const resolveXiaohongshu = {
     // 关注用户借用画板卡片显示，但不是可重命名、删除的收藏专辑。
     return parseXhsUrl(input.url).type==='following'?result:withCollectionCaps(result, 'xiaohongshu');
   },
-  async resolveXhsAny({ url }, { signal, maxItems = Infinity, refresh=false } = {}) {
+  async resolveXhsAny({ url }, { signal, maxItems = Infinity, refresh=false,expectedAccount='' } = {}) {
     const raw = String(url || '').trim();
     const limit = Math.min(6000, maxItems);
     // 纯关键词（不是链接、也不是裸 noteId）→ 站内搜索。
@@ -2648,11 +2697,11 @@ const resolveXiaohongshu = {
     }
     const info = parseXhsUrl(raw);
     if (info.type === 'shortlink') return xhsShortlink(raw, { signal, limit });
-    if (info.type === 'note') return xhsNote(info, { signal, limit });
+    if (info.type === 'note') return xhsNote(info, { signal, limit, refresh });
     if (info.type === 'profile') return xhsProfile(info, { signal, limit });
     if (info.type === 'home') return xhsHome({ limit,refresh });
     if(info.type==='following'){
-      const count=Math.min(6000,maxItems),result=await xhsFollowings({limit:count+1,refresh});
+      const count=Math.min(6000,maxItems),result=await xhsFollowings({limit:count,refresh,expectedAccount});
       return {mode:'boards',items:[],boards:result.users.slice(0,count).map(user=>({id:user.id,title:user.name,thumb:user.avatar,url:`${XHS_ORIGIN}/user/profile/${user.id}?av_content=all${user.token?'&xsec_token='+encodeURIComponent(user.token)+'&xsec_source=pc_followed':''}`})),
         title:'小红书 · 关注用户（当前加载）',source:raw,total:0,truncated:result.users.length>count||result.hasMore,
         warning:result.warning,personalPaging:1};
@@ -2661,7 +2710,7 @@ const resolveXiaohongshu = {
       const label=info.type==='history'?'浏览':'赞过';
       const target=`${XHS_ORIGIN}/user/${info.type}`;
       const count=Math.min(6000,maxItems);
-      const result=await xhsBrowserCapture({url:target,kind:info.type,cardLimit:count+1,refresh,apiMatch:info.type==='history'?/\/api\/sns\/web\/.*(?:history|view_history|browse|footprint|recent)/:/\/api\/sns\/web\/.*(?:like|liked)/});
+      const result=await xhsBrowserCapture({url:target,kind:info.type,cardLimit:count,refresh,expectedAccount,apiMatch:info.type==='history'?/\/api\/sns\/web\/.*(?:history|view_history|browse|footprint|recent)/:/\/api\/sns\/web\/.*(?:like|liked)/});
       if(result.payload?.login)throw Error('请先登录小红书，再读取我的'+label);
       if(!result.notes.length)throw Error(info.type==='history'?'没有读到浏览记录':'没有读到赞过的笔记，请确认网页个人主页的「点赞」里有内容');
       return {...xhsListResult(result.notes.slice(0,count),{title:'小红书 · 我的'+label,author:'我的'+label,source:target,xsecSource:'pc_user'}),
@@ -2704,7 +2753,68 @@ export const PICTURE_LOGIN_URLS = Object.freeze({
   fab: 'https://www.epicgames.com/id/login?redirectUrl=https%3A%2F%2Fwww.epicgames.com%2Fid%2Fapi%2Fredirect%3FclientId%3D34a02cf8f4414e29b15921876da36f9a%26responseType%3Dcode',
 });
 
+const THREEJS_ORIGIN='https://threejs.cc';
+let threejsCatalog;
+async function resolveThreejs({url},{signal,refresh=false}={}){
+  if(refresh||!threejsCatalog||Date.now()-threejsCatalog.at>300000){
+    const read=path=>readPublic(THREEJS_ORIGIN+path,{signal,maxBytes:4*1024*1024}).then(result=>result.body.toString('utf8'));
+    const [body,home,topicIndex]=await Promise.all([read('/data/items.js'),read('/').catch(()=>''),read('/topic/').catch(()=>'')]);
+    const match=body.match(/globalThis\.CATALOG_ITEMS\s*=\s*(\[[\s\S]*\])\s*;?\s*$/);
+    if(!match)throw Error('Three.js 案例目录格式已变化');
+    const featured=JSON.parse(home.match(/<script[^>]*data-slot="catalog-curation"[^>]*>([\s\S]*?)<\/script>/)?.[1]||'{}').featuredIds||[];
+    const topics=[...topicIndex.matchAll(/<li><a href="\/topic\/([a-z0-9-]+)\/"><span>([\s\S]*?)\s*\((\d+)\)/g)].map(([,key,label,count])=>({key,label:label.replace(/<[^>]+>/g,''),count:Number(count)}));
+    threejsCatalog={at:Date.now(),items:JSON.parse(match[1]),featured,topics};
+  }
+  const link=/^https?:\/\//i.test(url)?new URL(url):null;
+  const category=link?.searchParams.get('cat')||'';
+  const slug=link?.pathname.match(/^\/(?:en\/)?item\/([^/]+)\/?$/)?.[1];
+  const topic=link?.pathname.match(/^\/(?:en\/)?topic\/([a-z0-9-]+)\/?$/)?.[1];
+  let topicSlugs;
+  if(topic){
+    const {body}=await readPublic(THREEJS_ORIGIN+'/topic/'+topic+'/',{signal,maxBytes:4*1024*1024});
+    topicSlugs=new Set([...body.toString('utf8').matchAll(/href="\/item\/([^/"]+)\//g)].map(match=>decodeURIComponent(match[1])));
+  }
+  const end=new Date(Date.now()+8*3600000);
+  const lastDay=end.toISOString().slice(0,10);
+  end.setUTCDate(end.getUTCDate()-6);
+  const firstDay=end.toISOString().slice(0,10);
+  const featured=new Map(threejsCatalog.featured.map((id,index)=>[id,index]));
+  const matchesCategory=(item,key)=>{
+    if(key==='hot')return featured.has(item.id);
+    if(key==='this-week')return item.collected>=firstDay&&item.collected<=lastDay;
+    if(key==='open-source')return item.openSource===true;
+    if(key==='game')return THREEJS_GAME_CATEGORIES.some(([value])=>value===item.category);
+    return !key||key==='all'||item.category===key;
+  };
+  const query=(link?link.searchParams.get('q')||'':url).trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const items=threejsCatalog.items.filter(item=>{
+    if(slug&&item.slug!==decodeURIComponent(slug))return false;
+    if(topicSlugs&&!topicSlugs.has(item.slug))return false;
+    if(!matchesCategory(item,category))return false;
+    const searchable=[item.name,item.displayNameZh,item.displayNameEn,item.author,item.summaryZh,item.summaryEn,...(item.tags||[])].join(' ').toLowerCase();
+    return query.every(term=>searchable.includes(term));
+  }).flatMap(item=>{
+    if(!item.slug||!item.image)return [];
+    const cover=new URL(item.image,THREEJS_ORIGIN);
+    if(cover.origin!==THREEJS_ORIGIN)return [];
+    return [{
+      key:item.slug,url:cover.href,thumb:cover.href,title:item.displayNameZh||item.name,
+      author:item.author,description:item.summaryZh||item.summaryEn,tags:item.tags||[],
+      pageUrl:THREEJS_ORIGIN+'/item/'+encodeURIComponent(item.slug)+'/',
+      demoUrl:/^https?:\/\//i.test(item.url||'')?item.url:'',
+      repositoryUrl:/^https:\/\/github\.com\/[^/]+\/[^/?#]+/i.test(item.sourceUrl||'')?item.sourceUrl:'',
+    }];
+  });
+  if(category==='hot')items.sort((a,b)=>featured.get(a.key)-featured.get(b.key));
+  const threejsFilters={
+    counts:Object.fromEntries(THREEJS_CATEGORIES.map(([key])=>[key,threejsCatalog.items.filter(item=>matchesCategory(item,key)).length])),
+    topics:threejsCatalog.topics,
+  };
+  return {items,title:'Three.js 案例库',cover:items[0]?.thumb,skipped:[],threejsFilters};
+}
+
 export const PICTURE_SITES = Object.freeze({
+  threejs:{id:'threejs',label:'Three.js 案例库',client:'threejs',search:true,resolve:resolveThreejs},
   ...MUSIC_RESOLVERS,
   ...SHORT_VIDEO_RESOLVERS,
   pixiv: {
@@ -2771,6 +2881,7 @@ export const VIDEO_SITE_IDS = Object.freeze(['pexels-video', 'coverr', 'civitai-
 
 /** 图站 CDN 主机 → 预览代理需要的 Referer（防 hotlink 403）。 */
 const PICTURE_CDN_HOSTS = [
+  { re: /^threejs\.cc$/i, referer: THREEJS_ORIGIN+'/' },
   { re: /(?:^|\.)i?pximg\.net$/i, referer: 'https://www.pixiv.net/' },
   { re: /(?:^|\.)safebooru\.org$/i, referer: 'https://safebooru.org/' },
   { re: /(?:^|\.)yande\.re$/i, referer: 'https://yande.re/' },

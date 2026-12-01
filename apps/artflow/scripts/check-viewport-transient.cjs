@@ -77,16 +77,14 @@ const runStoreChecks = async () => {
   assert.equal(store.getRenderState().zoom, 1, '放大方向的渲染态保持滞后');
 
   // 5. 方向感知 —— 缩小阈值 = overscan 富余（RENDER_PUBLISH_ZOOM_SHRINK_RATIO=22%），
-  //    且缩放手势受专用发布下限 RENDER_PUBLISH_ZOOM_MIN_MS=250ms 约束（比例阈值管不住
-  //    连续缩放——平滑追随 40ms 内完成一格的 ~64%，旧值 6% 会顶着 40ms 下限每 40ms 顶格
-  //    发布，每次 150 张卡全量 React 提交 = "滚动缩放卡顿"主因）。
+  //    缩小改为 80ms，并抢占之前放大方向的 250ms 定时器，提前准备进入视口的卡片。
   const publishesBeforeShrink = renderPublishes;
   store.setTransient({ panOffset: { x: 180, y: 0 }, zoom: 0.9 });
   assert.equal(renderPublishes, publishesBeforeShrink, '缩小 10%（overscan 富余内）不发布');
   store.setTransient({ panOffset: { x: 180, y: 0 }, zoom: 0.7 });
   assert.equal(renderPublishes, publishesBeforeShrink, '缩小越过 22% 也要等缩放专用下限，不立即发布');
-  await delay(260);
-  assert.equal(renderPublishes, publishesBeforeShrink + 1, '缩放专用下限到期后补一次发布');
+  await delay(100);
+  assert.equal(renderPublishes, publishesBeforeShrink + 1, '缩小应在 80ms 附近补发，不得被放大的 250ms 定时器阻塞');
 
   // 6. 节流下限：连续大位移也不能退化成逐帧渲染。
   store.setTransient(viewport(180));   // zoom 0.7→1 跨放大阈值，但在缩放专用下限窗口内 → 推迟

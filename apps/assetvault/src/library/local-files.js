@@ -567,6 +567,7 @@ function openGallery(pkg,images,index=0){
    <video class="local-gallery-video" controls playsinline loop preload="auto" hidden></video>
    <iframe data-gallery-viewer title="交互式 3D 预览" allow="fullscreen" allowfullscreen hidden style="position:absolute;inset:0;width:100%;height:100%;border:0"></iframe>
    <p class="local-gallery-error" hidden>这张图生成不了预览</p>
+   <span class="local-gallery-loading" role="status" hidden></span>
    ${pkg.note?'<div class="xhs-float-title" data-xhs-title></div>':''}
    ${pkg.note?`<div class="xhs-pager"><span data-xhs-page></span><div class="xhs-dots" data-xhs-dots></div></div>`:''}
    <div class="local-gallery-hud">
@@ -587,17 +588,73 @@ function openGallery(pkg,images,index=0){
   aside.classList.add('gallery-thumb-sidebar');
  }
  const strip=ensureStrip(dlg);
+ const recommendationStrip=!!(pkg.relatedNotes||pkg.noteLoading);
+ strip.classList.toggle('is-related-notes',recommendationStrip);
  strip.classList.remove('is-overview');
- strip.hidden=galleryImages.length<2;
+ strip.hidden=!recommendationStrip&&galleryImages.length<2;
  // 不再一次性把全部缩略图 src 写死（一条 222 张的图集会瞬间发出 222 个请求，卡住图片服务与磁盘）；
  // 改成「占位 + 滚到附近才加载」，宽度也从 256 降到 128，更快更省。
- strip.innerHTML=galleryImages.map((item,i)=>{
+ strip.innerHTML=(recommendationStrip?[]:galleryImages).map((item,i)=>{
   const body=item.type==='3d'?'<strong>3D</strong>'
    :isVideoItem(item)?'<strong>VIDEO</strong>'
-   :`<img data-lazy-src="${esc(packageImageUrl(pkg,item.rel,128))}" alt="${esc(item.name)}" decoding="async">`;
+   :`<img data-lazy-src="${esc(packageImageUrl(pkg,item.rel,128))}" alt="" decoding="async">`;
   return `<button type="button" class="local-gallery-thumb" data-gallery-index="${i}" title="${esc(item.name)}">${body}<span>${esc(item.name)}</span></button>`;
  }).join('');
+ if(pkg.imageUrl){
+  for(const img of strip.querySelectorAll('img[data-lazy-src]')){
+   const item=galleryImages[Number(img.closest('[data-gallery-index]').dataset.galleryIndex)];
+   const fallback=pkg.imageUrl(item.rel,false);
+   if(fallback&&fallback!==img.dataset.lazySrc){
+    img.addEventListener('error',()=>{img.src=fallback;},{once:true});
+   }
+  }
+ }
  setupStripLazyLoad(strip);
+ if(recommendationStrip){
+  const label=pkg.relatedNotes?.label||'相似图文';
+  strip.setAttribute('aria-label',label);
+  strip.innerHTML=`<span class="related-notes-status" role="status" aria-busy="true">正在加载${esc(label)}…</span>`;
+  if(pkg.relatedNotes)void (async()=>{
+   const status=strip.firstElementChild;
+   let shown=0,attempted=false;
+   for await(const notes of pkg.relatedNotes.load()){
+    if(galleryPkg!==pkg||!dlg.open)return;
+    attempted=true;
+    const cards=notes.map(note=>new Promise(resolve=>{
+    const button=document.createElement('button');
+    button.type='button';
+    button.className='local-gallery-thumb';
+    button.innerHTML=`<img alt="" decoding="async"><span>${esc(note.title||'查看推荐笔记')}</span>`;
+    button.onclick=()=>pkg.relatedNotes.open(note);
+    const image=button.firstElementChild;
+    image.onload=()=>resolve(button);
+    image.onerror=()=>resolve(null);
+    image.src='/api/image?url='+encodeURIComponent(note.thumb||note.url)+'&v=3&preview=1';
+    }));
+    let delay=0;
+    for(const pendingCard of cards){
+     const card=await pendingCard;
+     if(galleryPkg!==pkg||!dlg.open)return;
+     if(!card)continue;
+     card.style.animationDelay=`${delay}ms`;
+     strip.insertBefore(card,status);
+     delay+=35;
+     if(++shown===9)break;
+    }
+    if(shown===9)break;
+   }
+   if(galleryPkg!==pkg||!dlg.open)return;
+   if(shown)status.remove();
+   else{
+    status.removeAttribute('aria-busy');
+    status.textContent=attempted?'推荐封面加载失败':`暂无${label}`;
+   }
+  })().catch(()=>{
+   const status=strip.querySelector('.related-notes-status');
+   if(galleryPkg===pkg&&status){status.removeAttribute('aria-busy');status.textContent=`${label}加载失败`;}
+  });
+ }
+ else strip.removeAttribute('aria-label');
  galleryZoom=bindZoom(stage.querySelector('[data-gallery-main]'),stage.querySelector('[data-gallery-zoom-label]'));
  stage.querySelector('.local-gallery-photo')?.addEventListener('dragstart',event=>event.preventDefault());
  preloadGallery();
@@ -683,12 +740,29 @@ function showGalleryImage(index,{reveal=false}={}){
  }
  // 视频条目走 <video>（Range 由 /api/video 透传，能拖进度）；图片仍走 <img>，两条互斥。
  const video=stage?.querySelector('.local-gallery-video');
+ const loading=stage?.querySelector('.local-gallery-loading');
+ const showLoading=(message='')=>{
+  if(!loading||galleryImages[galleryIndex]!==item)return;
+  loading.hidden=!message;
+  loading.textContent=message;
+ };
+ showLoading(is3d?'':isVideo?'正在加载视频…':'正在加载图片…');
  if(video){
   video.hidden=!isVideo;
   if(isVideo){
    video.poster=item.thumb?galleryPkg?.imageUrl?.(item.rel,true)||'':'';
    video.setAttribute?.('aria-busy',String(!!item.videoPending));
    const src=galleryPkg?.videoUrl?.(item.rel)||'';
+   video.onwaiting=()=>showLoading('正在缓冲视频…');
+   video.onloadeddata=video.onplaying=()=>showLoading();
+   if(src&&video.getAttribute('src')===src&&video.readyState>=2)showLoading();
+   if(!src&&!item.videoPending)showLoading();
+   // 直链还没到手时不要挂原生控件：`0:00 / 0:00` 的空壳看着像播放器卡死，
+   // 实际这时候画面上只有封面，播放器一次请求都还没发。等 src 真有了再把控件放出来。
+   // 只在「还在等直链」(videoPending) 时摘控件，避免 0:00 空壳；地址真拿不到/过期时仍保留控件可手动重试。
+   if(typeof video.toggleAttribute==='function')video.toggleAttribute('controls',!!src||!item.videoPending);
+   const hint=$('#file-preview-hint');
+   if(hint)hint.textContent=src?'':(item.videoPending?'正在读取视频地址…':'正在加载视频…');
    if(!src){video.pause?.();video.onerror=null;video.removeAttribute?.('src');video.load?.();}
    if(src&&video.getAttribute('src')!==src){
     const sources=galleryPkg?.videoUrls?.(item.rel)||[src];let attempt=0;
@@ -697,6 +771,7 @@ function showGalleryImage(index,{reveal=false}={}){
      const next=sources[++attempt];
      if(next){video.src=next;video.load?.();video.play?.().catch(()=>{});return;}
      const error=stage.querySelector('.local-gallery-error');
+     showLoading();
      if(error){error.hidden=false;error.textContent='视频暂时无法播放，请重新打开笔记刷新视频地址，或在原网页查看。';}
     };
     video.src=src;
@@ -705,9 +780,13 @@ function showGalleryImage(index,{reveal=false}={}){
     video.play?.().catch(()=>{});
    }
   }else{
+   video.onwaiting=video.onloadeddata=video.onplaying=null;
    video.pause?.();
    video.removeAttribute('src');
    video.load?.();
+   // 换回图片时把「等视频地址」那行提示收掉，否则会一直挂在画面上。
+   const hint=$('#file-preview-hint');
+   if(hint&&!hint.hidden&&/^正在(读取视频地址|加载视频)…$/.test(String(hint.textContent||'')))hint.textContent='';
   }
  }
  const hud=stage?.querySelector('.local-gallery-hud');
@@ -723,7 +802,7 @@ function showGalleryImage(index,{reveal=false}={}){
    img.dataset.dragName=item.name||item.title||'';
    const error=img.parentElement?.querySelector('.local-gallery-error');
   if(error)error.hidden=true;
-  img.onload=()=>{if(error){error.hidden=img.dataset.fallback!=='1';if(!error.hidden)error.textContent='原图加载失败，当前显示缩略图';}img.classList.remove('is-broken');};
+  img.onload=()=>{showLoading(galleryPkg?.noteLoading?'正在读取笔记…':'');if(error){error.hidden=img.dataset.fallback!=='1';if(!error.hidden)error.textContent='原图加载失败，当前显示缩略图';}img.classList.remove('is-broken');};
   // PSD 转码失败（坏文件 / 不认识的压缩）时别留一张破图，说清楚为什么。
   img.onerror=()=>{
    // 图站原图（花瓣这种无后缀直链、部分站的 4K 图）回源偶发失败时会整块黑屏。
@@ -732,7 +811,7 @@ function showGalleryImage(index,{reveal=false}={}){
     const fallback=galleryPkg.thumbUrl(item.rel);
     if(fallback&&fallback!==img.getAttribute('src')){img.dataset.fallback='1';img.src=fallback;return;}
    }
-   if(error)error.hidden=false;img.classList.add('is-broken');
+   showLoading();if(error)error.hidden=false;img.classList.add('is-broken');
   };
   if(is3d||isVideo){img.onload=null;img.onerror=null;img.removeAttribute('src');}
   else {
@@ -750,8 +829,8 @@ function showGalleryImage(index,{reveal=false}={}){
  if(info){info.classList.add('pv-sidebar');info.innerHTML=galleryInfoHtml(galleryPkg,item);}
  galleryPkg.details?.(item,galleryIndex,galleryImages.length);
  if(!galleryPkg.details&&info)compactPreview(info,{...item,uid:`${galleryPkg.root||galleryPkg.title}|${item.rel}`,name:item.name||galleryPkg.title,platform:'local',assetType:'images'});
- const infoAnchor=$('#file-preview-dialog .pv-info-anchor');
- if(hud&&infoAnchor&&!galleryPkg.note)hud.append(infoAnchor);
+ // ⓘ 现在固定在预览弹窗头部（preview-sidebar.js），不再被搬进底部控制条 ——
+ // 同一个按钮在图片 / 视频 / 3D / 图集四种形态里位置不同，根源就是这行 append。
  const counter=hud?.querySelector('[data-gallery-page]');
  if(counter)counter.textContent=`${index+1} / ${galleryImages.length}`;
  for(const button of hud?.querySelectorAll('[data-gallery-nav]')||[])button.disabled=Number(button.dataset.galleryNav)<0?index===0:index===galleryImages.length-1;
@@ -1374,7 +1453,7 @@ function unlockPageScroll(){document.documentElement.classList.remove('file-prev
   });
  }
 
- function openImageGallery({title,images,index=0,onChange,note=false,noteLoading=false}){
+ function openImageGallery({title,images,index=0,onChange,note=false,noteLoading=false,relatedNotes}){
   const items=images.map((item,i)=>({...item,rel:String(i),name:item.title||`图片 ${i+1}`}));
   // v=2 与卡片缩略图保持同一套版本戳：之前服务端把一次 4xx 的图连同 7 天 max-age 一起发回去，
   // 浏览器就把「裂图」记了一周。卡片早就加了 v=2 绕开，预览和缩略图条没加，于是卡片正常、
@@ -1384,7 +1463,7 @@ function unlockPageScroll(){document.documentElement.classList.remove('file-prev
   const imgUrl=(rel,useThumb)=>{const it=items[Number(rel)]||{};const local=String(it.localThumb||'');const raw=(useThumb||noteLoading)&&local.startsWith('/api/personal-content/media?')?local:useThumb&&it.thumb?it.thumb:it.url;return /^\/(?!\/)/.test(String(raw||''))?raw:`/api/image?url=${encodeURIComponent(raw)}&v=3&preview=1${useThumb?'':'&full=1'}`;};
   const thumbUrl=rel=>imgUrl(rel,true);
   const videoUrls=rel=>{const it=items[Number(rel)]||{};return [...new Set([it.play||it.url,...(it.alternates||[])].filter(Boolean))].map(url=>/^\/(?!\/)/.test(url)?url:`/api/video?url=${encodeURIComponent(url)}`);};
-  openGallery({title,category:'images',note,noteLoading,imageUrl:imgUrl,thumbUrl,videoUrl:rel=>videoUrls(rel)[0],videoUrls,details:onChange},items,index);
+  openGallery({title,category:'images',note,noteLoading,relatedNotes,imageUrl:imgUrl,thumbUrl,videoUrl:rel=>videoUrls(rel)[0],videoUrls,details:onChange},items,index);
  }
  /** 右键菜单直接调动作，不再靠卡片上隐藏按钮的模拟点击。key = root|rel。 */
  function packageAction(key,action){

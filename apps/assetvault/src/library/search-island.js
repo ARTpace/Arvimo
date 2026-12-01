@@ -1,5 +1,12 @@
 const MODE_KEY='av-search-layout';
 
+export function showIslandNotice(text,retry){
+ const panel=document.getElementById('search-panel');
+ if(!panel||panel.hidden||panel.closest('.search-sticky')?.dataset.searchLayout!=='island')return false;
+ panel.dispatchEvent(new CustomEvent('search-island-notice',{detail:{text,retry}}));
+ return true;
+}
+
 // ponytail: move the existing panel, never clone its inputs or business handlers.
 export function initSearchIsland(panel,{storage}={}){
  if(!panel||panel.dataset.islandReady)return;
@@ -16,6 +23,26 @@ export function initSearchIsland(panel,{storage}={}){
  const status=doc.createElement('div');status.className='search-island-status';
  status.setAttribute('role','status');status.setAttribute('aria-live','polite');status.hidden=true;
  panel.append(status);
+ const notice=doc.createElement('div');notice.className='search-island-task search-island-notice';notice.hidden=true;
+ const noticeText=doc.createElement('span');noticeText.setAttribute('role','status');
+ const retryButton=doc.createElement('button');retryButton.type='button';retryButton.dataset.taskPause='';retryButton.textContent='重试';
+ notice.append(noticeText,retryButton);panel.append(notice);
+ let noticeTimer;
+ panel.addEventListener('search-island-notice',({detail:{text,retry}})=>{
+  if(!notice.hidden&&!retryButton.hidden&&!retry)return;
+  clearTimeout(noticeTimer);
+  notice.hidden=false;
+  noticeText.textContent=text;
+  retryButton.hidden=!retry;
+  retryButton.disabled=false;
+  retryButton.onclick=retry?async()=>{
+   retryButton.disabled=true;
+   try{if(await retry()!==false&&retryButton.onclick===runRetry)notice.hidden=true;}
+   finally{if(retryButton.onclick===runRetry)retryButton.disabled=false;}
+  }:null;
+  const runRetry=retryButton.onclick;
+  noticeTimer=setTimeout(()=>{notice.hidden=true;},retry?8000:3500);
+ });
  const line=doc.createElement('button');line.type='button';line.className='island-rest-line';
  line.setAttribute('aria-label','展开搜索');line.title='展开搜索';
  line.addEventListener('click',()=>{

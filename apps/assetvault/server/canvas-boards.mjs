@@ -8,6 +8,7 @@ import {importLibrary, PORTABLE_FORMAT, PORTABLE_VERSION} from './library-portab
 import {scanLibraryPackages} from './local-assets.mjs';
 import {groupImageVariants,isAlbumImage} from '../src/library/image-albums.js';
 import {MAIN_STATE_KEY} from './library-schema.mjs';
+import {sizedThumbSrc} from '../src/library/image-src.js';
 
 const clone = value => structuredClone(value);
 const hash = value => createHash('sha256').update(value).digest('hex');
@@ -193,6 +194,15 @@ export function createCanvasBoards({storage,dataDir,dropImporter,localImporter,o
     doc.nodes=doc.nodes.filter(node=>node.properties?.albumUid ? names.has(node.properties.albumUid) : !node.assetId || pending.has(node.assetId) || names.has(node.assetId));
     for (const node of doc.nodes) if (node.assetId && names.has(node.assetId)) node.properties.name=names.get(node.assetId);
     doc.assets=[...assets.values()];
+    // 所有入口在协调后统一分档：导入、迁移、文件移动以及保存回包都不能
+    // 把原图端点当 standard 交给画布，绕过前端原图解码预算。
+    for(const asset of doc.assets){
+      if(asset.kind!=='image'||!asset.locator)continue;
+      const src=stableUrl(asset.locator.previewRef||asset.locator.originalRef||'');
+      if(!/^\/api\/local\/(?:file|thumb)\?/.test(src))continue;
+      asset.locator={...asset.locator,previewRef:sizedThumbSrc(src,1024),
+        mediumRef:sizedThumbSrc(src,512),thumbnailRef:sizedThumbSrc(src,256)};
+    }
     return doc;
   }
   async function load() {
@@ -219,6 +229,8 @@ export function createCanvasBoards({storage,dataDir,dropImporter,localImporter,o
   };
   return {
     read: () => serial(readCurrent),
+    /** 当前存档版本令牌（ETag 同款）。写路径用它把 If-None-Match 对齐，省掉下一次全量重读。 */
+    revision: () => revision(),
     readVersioned: validator=>serial(async()=>{
       const token=await revision();
       // 本地图集会随磁盘变化，继续走扫描/合并；无图集时不反复解析整个文档。
