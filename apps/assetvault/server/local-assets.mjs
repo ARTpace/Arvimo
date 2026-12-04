@@ -256,13 +256,14 @@ function disposableDir(name) {
 }
 
 /** 把一个包目录摊平：算总大小、最新时间、封面与主文件。`.unpacked` 是解包缓存，跳过。 */
-async function walkPackage(abs, root, rel) {
+async function walkPackage(abs, root, rel, topListing = null) {
   const entries = [];
-  const queue = [{ dir: abs, rel: '' }];
+  // 顶层目录的清单调用方已经读过（判定 info.json 时），这里直接复用，省一次 readdir。
+  const queue = [{ dir: abs, rel: '', preloaded: topListing }];
   let bytes = 0, mtime = 0, fileCount = 0;
   while (queue.length) {
-    const { dir, rel: prefix } = queue.shift();
-    const listing = await readEntries(dir);
+    const { dir, rel: prefix, preloaded } = queue.shift();
+    const listing = preloaded || await readEntries(dir);
     const subdirs = [];
     const files = [];
     for (const item of listing) {
@@ -359,26 +360,33 @@ export async function scanLibraryPackages({ roots = [], limit = DEFAULT_FILE_LIM
     else truncated = true;
   };
 
+  // 兄弟目录并发遍历。实测瓶颈是每包一次 readdir + 一次 info.json 读（各 200–350µs 的
+  // 文件系统往返），串行时 1 万包要 17s；并发只影响速度，不影响结果——
+  // 每个目录把产出带回给父级、按原 entries 顺序合并，packages/files 两个数组的顺序与串行完全一致。
+  // 16 是本机（含安全软件扫描）的拐点：比 8 快一倍，再往上（32）不再变快。
+  const PACKAGE_CONCURRENCY = Math.max(1, Number(process.env.SFX_SCAN_PACKAGE_CONCURRENCY) || 16);
+
   async function walk(dir, root, rel, depth) {
+    const out = {packages: [], files: []};
     const cached=previous?.get(path.resolve(dir));
     if(cached&&!cached.scanDirectOnly&&changedPaths&&!changedPaths.some(changed=>{
       const toItem=path.relative(changed,dir),toChange=path.relative(dir,changed);
       const contains=rel=>rel===''||(!rel.startsWith(`..${path.sep}`)&&rel!=='..'&&!path.isAbsolute(rel));
       return contains(toItem)||contains(toChange);
     })){
-      addPackage({...cached});return;
+      out.packages.push({...cached});return out;
     }
     const entries = (await readEntries(dir)).filter(item=>!/^(thumbs\.db|desktop\.ini|\.ds_store)$/i.test(item.name));
     const names = new Set(entries.map(entry => entry.name));
-    if (names.has('.assetvault-import-group')) return;
+    if (names.has('.assetvault-import-group')) return out;
     if (names.has('info.json')) {
       let info = null;
       try { info = JSON.parse(await fsp.readFile(path.join(dir, 'info.json'), 'utf8')); }
       catch { info = null; }
       if (info && typeof info === 'object') {
-        const flat = await walkPackage(dir, root, rel);
-        addPackage(await describe({ info, entries: flat.entries, root, rel, type: 'folder', mtime: flat.mtime, bytes: flat.bytes, fileCount: flat.fileCount, hasMeta: true }));
-        return;
+        const flat = await walkPackage(dir, root, rel, entries);
+        out.packages.push(await describe({ info, entries: flat.entries, root, rel, type: 'folder', mtime: flat.mtime, bytes: flat.bytes, fileCount: flat.fileCount, hasMeta: true }));
+        return out;
       }
     }
     // 分类目录（<分组>/<子类型>，如 图片/其他图片）本身就是「资产摆放的位置」，不是资产包。
@@ -395,17 +403,17 @@ export async function scanLibraryPackages({ roots = [], limit = DEFAULT_FILE_LIM
     const directFiles = entries.filter(item => item.isFile() && !item.name.startsWith('.') && item.name !== 'info.json' && item.name !== '__info.json' && !item.name.toLowerCase().endsWith('.info.json'));
     const directModels = directFiles.filter(item => MODEL_EXT.has(path.extname(item.name).slice(1).toLowerCase())).length;
     if (!categoryDir && directModels >= 1 && directModels <= 2 && subdirs.length) {
-      const flat = await walkPackage(dir, root, rel);
-      addPackage(await describe({ info: {}, entries: flat.entries, root, rel, type: 'folder', mtime: flat.mtime, bytes: flat.bytes, fileCount: flat.fileCount }));
-      return;
+      const flat = await walkPackage(dir, root, rel, entries);
+      out.packages.push(await describe({ info: {}, entries: flat.entries, root, rel, type: 'folder', mtime: flat.mtime, bytes: flat.bytes, fileCount: flat.fileCount }));
+      return out;
     }
     if (!categoryDir && subdirs.length && subdirs.every(item => GENERIC_DIR.test(item.name))) {
-      const flat = await walkPackage(dir, root, rel);
+      const flat = await walkPackage(dir, root, rel, entries);
       const kinds = new Set(flat.entries.map(item => fileKind(item.name)));
       const panoramaCollection=flat.entries.some(item=>{const filePath=path.join(dir,item.rel);return hasEnvironmentHint({filePath})&&isPanoramicEnvironment({filePath,formatCheck:inspectAssetFormat(filePath)});});
       if (kinds.size === 1 && kinds.has('image') && !panoramaCollection) {
-        addPackage(await describe({ info: {}, entries: flat.entries, root, rel, type: 'folder', mtime: flat.mtime, bytes: flat.bytes, fileCount: flat.fileCount }));
-        return;
+        out.packages.push(await describe({ info: {}, entries: flat.entries, root, rel, type: 'folder', mtime: flat.mtime, bytes: flat.bytes, fileCount: flat.fileCount }));
+        return out;
       }
     }
     let groupedDirectImages = false;
@@ -414,12 +422,12 @@ export async function scanLibraryPackages({ roots = [], limit = DEFAULT_FILE_LIM
       const images = kinds.filter(kind => kind === 'image').length;
       const panoramaCollection=hasEnvironmentHint({filePath:dir})&&directFiles.some(item=>isPanoramicEnvironment({filePath:path.join(dir,item.name),formatCheck:inspectAssetFormat(path.join(dir,item.name))}));
       if (images >= 2 && images === kinds.length && !panoramaCollection) {
-        const flat = await walkPackage(dir, root, rel);
+        const flat = await walkPackage(dir, root, rel, entries);
         const selected = subdirs.length ? flat.entries.filter(item => !item.rel.includes('/')) : flat.entries;
         const pkg = await describe({ info: {}, entries: selected, root, rel, type: 'folder', mtime: Math.max(...selected.map(item=>item.mtime)), bytes: selected.reduce((sum,item)=>sum+item.bytes,0), fileCount: selected.length });
         if(subdirs.length)Object.assign(pkg,{title:'本层图片',albumParent:rel,scanDirectOnly:true});
-        addPackage(pkg);
-        if(!subdirs.length)return;
+        out.packages.push(pkg);
+        if(!subdirs.length)return out;
         groupedDirectImages = true;
       }
     }
@@ -434,12 +442,27 @@ export async function scanLibraryPackages({ roots = [], limit = DEFAULT_FILE_LIM
     }
     const statResults = await mapLimit(statTargets, STAT_CONCURRENCY, target => fsp.stat(target.abs).then(stat => stat, () => null));
     const statByItem = new Map(statTargets.map((target, index) => [target.item, statResults[index]]));
+    // 子目录先并发遍历（zip manifest 仍在下面的顺序循环里读，顺序不变），
+    // 再按 entries 原顺序把子树结果接回 out——packages/files 的顺序与串行实现逐项相同。
+    const childDirs = [];
+    for (const item of entries) {
+      if (item.name.startsWith('.')) continue;
+      if (!item.isDirectory()) continue;
+      if (depth >= MAX_DEPTH || disposableDir(item.name)) continue;
+      childDirs.push(item);
+    }
+    const childOutputs = await mapLimit(childDirs, PACKAGE_CONCURRENCY, item =>
+      walk(path.join(dir, item.name), root, rel ? `${rel}/${item.name}` : item.name, depth + 1));
+    const childByItem = new Map(childDirs.map((item, index) => [item, childOutputs[index]]));
+
     for (const item of entries) {
       if (item.name.startsWith('.')) continue;
       const childRel = rel ? `${rel}/${item.name}` : item.name;
       if (item.isDirectory()) {
-        if (depth >= MAX_DEPTH || disposableDir(item.name)) continue;
-        await walk(path.join(dir, item.name), root, childRel, depth + 1);
+        const child = childByItem.get(item);
+        if (!child) continue;
+        if (child.packages.length) out.packages.push(...child.packages);
+        if (child.files.length) out.files.push(...child.files);
         continue;
       }
       if (!item.isFile()) continue;
@@ -448,7 +471,7 @@ export async function scanLibraryPackages({ roots = [], limit = DEFAULT_FILE_LIM
       if (/\.zip$/i.test(item.name)) {
         const manifest = await readZipManifest(abs);
         if (manifest?.info) {
-          addPackage(await describe({ info: manifest.info, entries: manifest.entries, root, rel: childRel, type: 'zip', mtime: manifest.mtime, bytes: manifest.bytes, fileCount: manifest.entries.length, hasMeta: true }));
+          out.packages.push(await describe({ info: manifest.info, entries: manifest.entries, root, rel: childRel, type: 'zip', mtime: manifest.mtime, bytes: manifest.bytes, fileCount: manifest.entries.length, hasMeta: true }));
           continue;
         }
       }
@@ -474,12 +497,21 @@ export async function scanLibraryPackages({ roots = [], limit = DEFAULT_FILE_LIM
       if (lowerName === 'desktop.ini' || lowerName === '__info.json') continue;
       const formatCheck=inspectAssetFormat(abs);
       const kind=isPanoramicEnvironment({filePath:abs,formatCheck})?'env':fileKind(`asset.${formatCheck.effective}`);
-      files.push({ rel: childRel, name: item.name, ext: formatCheck.effective, kind, formatCheck, bytes: stat.size, mtime: Math.round(stat.mtimeMs), addedAt:Math.round(Math.max(stat.birthtimeMs||0,stat.ctimeMs||0))||Math.round(stat.mtimeMs), root });
-      if (files.length >= fileLimit) { truncated = true; return; }
+      out.files.push({ rel: childRel, name: item.name, ext: formatCheck.effective, kind, formatCheck, bytes: stat.size, mtime: Math.round(stat.mtimeMs), addedAt:Math.round(Math.max(stat.birthtimeMs||0,stat.ctimeMs||0))||Math.round(stat.mtimeMs), root });
     }
+    return out;
   }
 
-  for (const root of roots) await walk(root, root, '', 0);
+  // 合并顺序＝遍历顺序：addPackage 的 uid 去重、MAX_PACKAGES 截断、
+  // files 的 fileLimit 截断都依赖这个顺序，所以截断放在合并处判，结果与串行一致。
+  for (const root of roots) {
+    const out = await walk(root, root, '', 0);
+    for (const item of out.packages) addPackage(item);
+    for (const item of out.files) {
+      files.push(item);
+      if (files.length >= fileLimit) { truncated = true; break; }
+    }
+  }
 
   // 文件夹卡片对应祖先目录，不能只拿子图集的旧时间推断其复制时间。
   const folderTimes = new Map();

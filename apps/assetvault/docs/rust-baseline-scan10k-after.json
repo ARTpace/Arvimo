@@ -1,0 +1,24 @@
+{
+  "generatedAt": "2026-12-04T12:28:53.776Z",
+  "node": "v22.23.2",
+  "platform": "Windows_NT 10.0.26200",
+  "cpu": "Intel(R) Core(TM) Ultra 7 265KF × 20",
+  "memoryGb": 63.4,
+  "benchRoot": "H:\\AI-Tools\\Arvimo\\_local\\bench",
+  "scan": {
+    "target": "扫描 10000 文件（1000 个资产包）",
+    "n": 3,
+    "p50": 643.7,
+    "p95": 841.7,
+    "min": 607.9,
+    "max": 863.7,
+    "mean": 705.1,
+    "files": 10000,
+    "packages": 1000,
+    "looseFiles": 0,
+    "truncated": false,
+    "heapGrowthMb": -2.4,
+    "perFileMs": 0.064
+  },
+  "elapsedSec": 3.4
+}
