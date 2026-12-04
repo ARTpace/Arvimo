@@ -113,30 +113,29 @@ WebView ──► http://127.0.0.1:<rust-port>/api/*   （前端只认识这个�
 
 - 端口分配、就绪握手由 Rust 主进程统一负责；前端拿到的始终是 Rust 边车地址。
 - 反代必须**原样透传**：请求头（含 Cookie）、流式 body、SSE、错误码、`Content-Type`。
-- 灰度开关：`ASSETVAULT_RUST_API=off|scan|scan,thumb|all`，默认 `off`。
+- 灰度开关：`ASSETVAULT_RUST_API=off|scan`，默认 `off`（缩略图线已裁掉，不再需要 `thumb`/`all` 档）。
 
 ### 4.3 crate 选型
 
 | 用途 | crate | 说明 |
 | --- | --- | --- |
 | HTTP | `axum` + `hyper` + `tower-http` | 与 Tauri 同属 tokio 生态 |
-| SQLite | `rusqlite`（`bundled` 特性） | 免装 sqlite3.dll，版本随包走 |
+| SQLite | `rusqlite`（`bundled` 特性） | 免装 sqlite3.dll，版本随包走；只读 |
 | 并发 | `tokio` + `rayon` | IO 用 tokio，CPU 用 rayon |
-| 目录遍历 | `walkdir` / `jwalk` | 50 万文件量级用 jwalk 并行 |
+| 目录遍历 | `jwalk` | 50 万文件量级必须并行遍历 |
 | 哈希 | `blake3` + `sha2` | 内容指纹用 blake3，兼容旧 sha256 的地方保留 |
-| 图像 | `image`（含 avif/webp/tiff/exr 解码） | 替代 sharp；tga/exr/hdr 已在 image 覆盖范围 |
 | 序列化 | `serde` + `serde_json` | 字段名必须与现有 JSON 完全一致 |
-| 文件监听 | `notify` | 替代现有可能的轮询 |
+
+> 不再需要 `image`（缩略图已否决）与 `notify`（不做常驻监听，扫描由前端触发）。
 
 ### 4.4 代码落位
 
 ```
 sketchfab-exporter-tauri/src-tauri/src/
   ├─ main.rs          现有：窗口、sidecar 生命周期（改为同时拉起 rust 边车）
-  ├─ api/             新增：axum 路由，按业务分子模块（library / scan / thumb）
-  ├─ db/              新增：rusqlite 连接、迁移读取（只读前几阶段）
-  ├─ scan/            新增：扫描、指纹、增量
-  └─ thumb/           新增：缩略图与封面
+  ├─ api/             新增：axum 路由，健康检查 + 反代 + scan
+  ├─ db/              新增：rusqlite 只读连接
+  └─ scan/            新增：遍历、指纹、增量
 ```
 
 ---
