@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import {parseHTML} from 'linkedom';
 import {createRangeSelect} from '../src/library/range-select.js';
 
-function fixture(t){
+function fixture(t,onPreview){
  const {document,window}=parseHTML('<html><body><main><div id="grid"><article class="model-card" data-uid="a"><img id="cover"><label class="card-select"><input data-select="a" type="checkbox"></label><button class="favorite" id="favorite">收藏</button></article><article class="model-card" data-uid="b"><button class="preview-hit" id="preview">预览</button></article></div></main><div id="selection-bar" hidden><b id="selected-count">0</b></div></body></html>');
  const previous=globalThis.MutationObserver;globalThis.MutationObserver=window.MutationObserver;
  t.after(()=>{globalThis.MutationObserver=previous;});
  t.mock.timers.enable({apis:['setTimeout']});
  const state={route:'library',selected:new Set()},grid=document.getElementById('grid');let renders=0,changes=0,opens=0,starts=0;
  document.addEventListener('assetvault:selection-start',()=>starts++);
- const selection=createRangeSelect({grid,state,renderGrid:()=>renders++,onSelectionChange:()=>changes++});selection.setup();
+ const selection=createRangeSelect({grid,state,onPreview,renderGrid:()=>renders++,onSelectionChange:()=>changes++});selection.setup();
  document.addEventListener('click',()=>opens++);
  const fire=(target,type,extra={})=>{const e=new window.Event(type,{bubbles:true,cancelable:true});Object.assign(e,{button:0,pointerId:1,clientX:20,clientY:20,...extra});target.dispatchEvent(e);return e;};
  return {document,window,state,selection,fire,card:grid.firstElementChild,second:grid.lastElementChild,tick:ms=>t.mock.timers.tick(ms),stats:()=>({renders,changes,opens,starts})};
@@ -43,4 +43,20 @@ test('独立功能按钮和发现页不触发长按多选；退出后恢复普�
  f.state.route='discover';f.fire(f.card,'pointerdown');f.tick(600);assert.equal(f.state.selected.size,0);
  f.state.route='library';f.fire(f.card,'pointerdown');f.tick(500);f.selection.exitSelectionMode();f.state.selected.clear();f.selection.syncSelection();
  f.fire(f.card,'click');assert.equal(f.stats().opens,1);assert.equal(f.document.body.hasAttribute('data-selection-mode'),false);
+});
+
+test('library clicks select and a double-click previews once',t=>{
+ const opened=[];
+ const f=fixture(t,card=>opened.push(card.dataset.uid));
+ const cover=f.document.getElementById('cover');
+ f.fire(cover,'click',{detail:1});
+ assert.deepEqual([...f.state.selected],['a']);
+ assert.equal(f.stats().opens,0);
+ f.fire(cover,'click',{detail:2});
+ f.fire(cover,'dblclick',{detail:2});
+ assert.deepEqual(opened,['a']);
+ f.fire(f.second,'click',{detail:1,ctrlKey:true});
+ assert.deepEqual([...f.state.selected],['a','b']);
+ f.fire(f.document.getElementById('favorite'),'click',{detail:1});
+ assert.equal(f.stats().opens,1);
 });

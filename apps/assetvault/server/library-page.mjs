@@ -12,7 +12,7 @@ export const FTS_CANDIDATE_LIMIT = 20000;
  * 只有「单个正向纯文本词」才允许用 FTS5 缩候选集。
  *
  * 收紧条件的理由（不是性能优化洁癖，是语义正确性）：
- *   - assets_fts 的 body 只覆盖 name / author / platform / note / tags，正好等于 fieldText 的
+ *   - assets_fts 的 body 只覆盖 name / author / platform / note / tags / ocr_text，正好等于 fieldText 的
  *     默认全字段；一旦查询带 tag: / url: / metadata: 等字段限定，FTS 预筛就会漏命中。
  *   - 排除词 -x、OR 组、短语、字段语法的命中集合不是「词的交集」，不能靠一次 MATCH 表达。
  *   - trigram tokenizer 对 3 字符以下的词不成立；中文 2 字词走 LIKE 分支又不含 tags。

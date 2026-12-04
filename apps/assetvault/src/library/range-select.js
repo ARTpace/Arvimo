@@ -39,7 +39,7 @@ function scrollParent(node) {
   return doc.scrollingElement || doc.documentElement;
 }
 
-export function createRangeSelect({grid, state, renderGrid = () => {}, onSelectionChange = () => {}, keyboardManaged = false}) {
+export function createRangeSelect({grid, state, renderGrid = () => {}, onSelectionChange = () => {}, onPreview, keyboardManaged = false}) {
   if (!grid || !state?.selected) return {setup() {}, onCheckboxChange() {}, syncSelection() {},exitSelectionMode() {}};
   const doc = grid.ownerDocument || document;
   const win = doc.defaultView || window;
@@ -83,13 +83,14 @@ export function createRangeSelect({grid, state, renderGrid = () => {}, onSelecti
   let snapScroll = 0;
   let snapCount = -1;
 
-  const cards = () => [...grid.querySelectorAll('.model-card[data-uid]')];
+  const cardSelector='.model-card[data-uid]';
+  const cards = () => [...grid.querySelectorAll(cardSelector)];
   const uids = () => cards().map(card => card.dataset.uid).filter(Boolean);
 
   const selectableCard = target => {
-    const card=target?.closest?.('.model-card[data-uid]');
+    const card=target?.closest?.(cardSelector);
     if(state.route!=='library'||!card||!grid.contains(card)||onCanvas())return null;
-    const control=target.closest('button,a,input,select,textarea,label,[contenteditable]');
+    const control=target.closest('button,a,input,select,textarea,label,[contenteditable],.card-facts,.av-media');
     return control&&!control.matches('.preview-hit,.card-title')?null:card;
   };
   function cancelHold(){
@@ -218,13 +219,18 @@ export function createRangeSelect({grid, state, renderGrid = () => {}, onSelecti
     if(heldCard&&card===heldCard){
       releaseHeldClick();event.stopImmediatePropagation();event.preventDefault();return;
     }
-    if(selectionMode&&card){
+    if(card&&(onPreview?event.detail>0:selectionMode)){
       event.stopImmediatePropagation();event.preventDefault();
       const uid=card.dataset.uid;
+      if(event.detail>1)return;
       if(event.shiftKey&&anchor){
         const list=uids(),from=list.indexOf(anchor),to=list.indexOf(uid);
         if(from>=0&&to>=0)for(const value of list.slice(Math.min(from,to),Math.max(from,to)+1))state.selected.add(value);
-      }else if(state.selected.has(uid))state.selected.delete(uid);else state.selected.add(uid);
+      }else if(selectionMode||event.ctrlKey||event.metaKey){
+        if(state.selected.has(uid))state.selected.delete(uid);else state.selected.add(uid);
+      }else{
+        state.selected.clear();state.selected.add(uid);
+      }
       anchor=uid;commitSelection();return;
     }
     if (suppressClick) {
@@ -276,6 +282,12 @@ export function createRangeSelect({grid, state, renderGrid = () => {}, onSelecti
 
   function setup() {
     doc.addEventListener('click', onClick, true);
+    if(onPreview)grid.addEventListener('dblclick',event=>{
+      const card=selectableCard(event.target);
+      if(!card||state.filter==='trash'||event.target.closest('.ui-element-card')&&!event.target.closest('.card-title'))return;
+      event.preventDefault();
+      onPreview(card);
+    });
 
     doc.addEventListener('pointerdown', event => {
       startHold(event);

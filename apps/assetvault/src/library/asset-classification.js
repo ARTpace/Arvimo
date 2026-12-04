@@ -1,6 +1,6 @@
 import {formatKind} from './format-registry.js';
 
-export const ASSET_TYPES = Object.freeze({models:'3D 模型',images:'图片',textures:'材质',hdris:'HDRI',packs:'资源包',uielement:'UI 元素',documents:'文档',videos:'视频',audio:'音频',unknown:'待分类'});
+export const ASSET_TYPES = Object.freeze({models:'3D 模型',animations:'动画',volumes:'体积数据',scenes:'3D 场景',images:'图片',textures:'材质',hdris:'HDRI',packs:'资源包',uielement:'UI 元素',documents:'文档',videos:'视频',audio:'音频',unknown:'待分类'});
 const aliases={model:'models',image:'images',texture:'textures',material:'textures',env:'hdris',hdri:'hdris',skybox:'hdris',pack:'packs',document:'documents',video:'videos',alpha:'images',alphas:'images',smart:'textures'};
 const normalize=value=>aliases[value]|| (ASSET_TYPES[value]?value:'');
 export function assetFileNames(model={}) {
@@ -47,11 +47,19 @@ export function classifyAsset(model={}) {
  const explicit=candidate==='unknown'?'':candidate;
  const checked=model.formatCheck;
  if((!explicit||explicit==='images'||explicit==='hdris')&&isPanoramicEnvironment(model))return result('hdris',.93,'panorama','HDR/天空盒目录或命名线索，且图片为 2:1 全景比例');
+ const specialFormat=checked?.detected || names.find(name=>/\.(bvh|abc|vdb|usd[acz]?)$/i.test(name));
+ if(specialFormat){
+  const ext=specialFormat.toLowerCase().split('.').pop();
+  if(['bvh','abc'].includes(ext))return result('animations',.8,'extension','动画或几何缓存格式');
+  if(ext==='vdb')return result('volumes',.8,'extension','OpenVDB 格式');
+  if(['usd','usda','usdc','usdz'].includes(ext))return result('scenes',.8,'extension','USD 场景格式');
+ }
  if(checked?.detected){
   const kind=normalize(formatKind('asset.'+checked.detected));
   if(kind)return result(kind,.99,'header',checked.conflict?'文件头与扩展名不符，以文件头为准':'文件头已确认格式');
  }
  if(explicit&&explicit!=='images'&&explicit!=='documents')return result(explicit,.95,'metadata','资产来源已明确主类型');
+ if(names.some(name=>/\.sbsar$/i.test(name))&&!checked?.conflict)return result('textures',.8,'extension','Substance 材质文件');
  const platform={sketchfab:'models',ambientcg:'textures',kenney:'packs',uiverse:'uielement',artstation:model.hasMarmoset===false?'images':'models'}[model.platform];
  if(platform)return result(platform,.95,'platform','平台提供的资产类型');
  if(names.some(name=>formatKind(name)==='model'))return result('models',.92,'structure','包含模型主文件；贴图、封面和文档作为附件');

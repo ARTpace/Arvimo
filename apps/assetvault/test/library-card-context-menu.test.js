@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {assetMenuItems,packageMenuItems,fileMenuItems,sequenceMenuItems,copyText} from '../src/library/card-context-menu.js';
+import {selectionMenuItems,assetMenuItems,packageMenuItems,fileMenuItems,sequenceMenuItems,copyText} from '../src/library/card-context-menu.js';
 
 const css=assembleLibraryStyles();
 const icons=fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)),'..','src','library','icon-set.js'),'utf8');
@@ -86,10 +86,10 @@ test('访客不给「加入模型库 / 从模型库移除」',()=>{
  assert.ok(names.includes('收藏'),'收藏是本机行为，访客可以有');
 });
 
-test('回收站里的卡片：给「放回模型库」和「彻底删除」',()=>{
+test('回收站里的卡片：给「恢复到资产库」和「彻底删除」',()=>{
  const spec=assetMenuItems({card:{},model,uid,canDownload:false,revealId:'',canExport:false,favorite:false,inLibrary:false,isTrash:true,isVisitor:false});
  const names=labels(spec.items);
- assert.ok(names.includes('放回模型库'));
+ assert.ok(names.includes('恢复到资产库'));
  assert.ok(names.includes('彻底删除记录'));
  assert.ok(!names.includes('收藏'),'回收站里不需要收藏');
  const purge=spec.items.find(i=>i.label==='彻底删除记录');
@@ -170,4 +170,35 @@ test('图标集里有 trash 图标（删除用垃圾桶，不是叉）',()=>{
 test('copyText 对空值返回 false，不抛错',async()=>{
  assert.equal(await copyText(''),false);
  assert.equal(await copyText(null),false);
+});
+
+test('trash ignores ordinary card actions and hides write actions for visitors',()=>{
+ const ctx={model,uid,isTrash:true,canDownload:true,canExport:true,onDelete(){},onSendToCanvas(){}};
+ assert.deepEqual(assetMenuItems(ctx).items.map(item=>item.action),['restore','purge']);
+ assert.deepEqual(assetMenuItems({...ctx,isVisitor:true}).items,[]);
+});
+
+test('batch menus only dispatch actions for the selected scope',()=>{
+ const run=()=>{};
+ const library=selectionMenuItems({count:3,onTrash:run,onBoard:run,onEdit:run});
+ const trash=selectionMenuItems({count:3,trash:true,onRestore:run,onPurge:run});
+ assert.equal(library.items.length,3);
+ assert.equal(trash.items.length,2);
+ assert.ok([...library.items,...trash.items].every(item=>item.run===run&&!item.action));
+ assert.equal(trash.items[1].danger,true);
+});
+
+test('local material menu exposes only its supported actions',()=>{
+ const run=()=>{};
+ const {items}=assetMenuItems({model,uid,importedLabel:"本地材质",onPreview:run,onReveal:run,onManage:run,manageLabel:"管理贴图…",onRemoveImported:run});
+ assert.deepEqual(items.filter(item=>item.run).map(item=>item.run),[run,run,run,run]);
+ assert.deepEqual(items.filter(item=>item.action).map(item=>item.action),['favorite']);
+ assert.equal(items.at(-1).danger,true);
+});
+
+test('imported model menu shares preview, folder and removal without unsupported actions',()=>{
+ const run=()=>{};
+ const {items}=assetMenuItems({model,importedLabel:'本地模型',onPreview:run,onReveal:run,onRemoveImported:run});
+ assert.equal(items.filter(item=>item.run).length,3);
+ assert.equal(items.some(item=>item.action),false);
 });

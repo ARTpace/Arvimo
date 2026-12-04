@@ -25,6 +25,7 @@ import type { InstalledPackage } from '../../plugin-runtime/extension-package';
 import { filterPluginCatalog, isEditableMode, isInfrastructureBuiltin, needsPluginReload, sourceBucketOf, type CatalogSourceFilter, type CatalogStatusFilter, type PluginCatalogEntry } from './catalog';
 import { PackageInstaller, PackageRows } from './extension-packages';
 import { PluginDevGuide } from './dev-guide';
+import { BpIcon } from '../../components/BpIcon';
 
 const copyFor = (language: SettingsSectionProps['language']) => language === 'zho' ? {
   label: '插件与扩展',
@@ -502,10 +503,7 @@ const PluginManagerSettingsSection: React.FC<SettingsSectionProps & { flat?: boo
           <option value="external">{copy.externalTab} · {sourceCount('external')}</option>
         </select>
         <div className="relative min-w-[7.5rem] flex-1">
-          <svg viewBox="0 0 16 16" aria-hidden className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-500">
-            <circle cx="7" cy="7" r="4.5" fill="none" stroke="currentColor" strokeWidth="1.5" />
-            <line x1="10.5" y1="10.5" x2="14" y2="14" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-          </svg>
+          <BpIcon name="topbar.search" strokeWidth={1.8} className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-neutral-500" />
           <input type="search" value={query} onChange={event => { setQuery(event.target.value); setActiveDetails(null); }}
             placeholder={copy.search} aria-label={copy.search}
             className="h-7 w-full rounded-lg border-0 bg-white/[0.06] py-0 pl-7 pr-2 text-[11px] text-neutral-100 placeholder:text-neutral-500 hover:bg-white/[0.09] focus:bg-white/[0.09] focus:outline-none focus:ring-1 focus:ring-sky-300/40" />
@@ -523,7 +521,7 @@ const PluginManagerSettingsSection: React.FC<SettingsSectionProps & { flat?: boo
             className={`flex h-7 shrink-0 items-center gap-1 rounded-lg border-0 px-1.5 text-[11px] ${showAdvanced
               ? 'bg-sky-400/[0.12] text-sky-100 hover:bg-sky-400/[0.18]'
               : 'bg-white/[0.06] text-neutral-400 hover:bg-white/[0.09] hover:text-neutral-100'}`}>
-            <svg viewBox="0 0 16 16" aria-hidden className="h-3 w-3"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" /><circle cx="5.5" cy="4.5" r="1.5" fill="currentColor" stroke="none" /><circle cx="10" cy="8" r="1.5" fill="currentColor" stroke="none" /><circle cx="6.8" cy="11.5" r="1.5" fill="currentColor" stroke="none" /></svg>
+            <BpIcon name="ui.sliders" strokeWidth={1.5} className="h-3 w-3" />
             <span className="whitespace-nowrap">{copy.advancedToggle}</span>
             <span className="text-[10px] opacity-70">{advancedPlugins.length}</span>
           </button>
@@ -537,34 +535,34 @@ const PluginManagerSettingsSection: React.FC<SettingsSectionProps & { flat?: boo
         <div className="relative flex shrink-0 items-center">
           <button type="button" onClick={() => { void installExternal(); }}
             className="flex h-7 items-center gap-1 rounded-l-lg border-0 bg-white/[0.07] px-2 text-[11px] text-neutral-100 hover:bg-white/[0.11]">
-            <svg viewBox="0 0 16 16" aria-hidden className="h-3.5 w-3.5"><path d="M8 2.8v7M4.8 6.6 8 9.8l3.2-3.2M2.8 12.8h10.4" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            <BpIcon name="ui.download" strokeWidth={1.6} className="h-3.5 w-3.5" />
             <span className="whitespace-nowrap">{copy.install}</span>
           </button>
           <button type="button" aria-haspopup="menu" aria-expanded={menuOpen} aria-label={copy.more} onClick={() => setMenuOpen(value => !value)}
             className="flex h-7 items-center rounded-r-lg border-0 bg-white/[0.07] px-1.5 text-neutral-300 hover:bg-white/[0.11] hover:text-neutral-100">
-            <svg viewBox="0 0 16 16" aria-hidden className="h-3 w-3"><path d="M4 6.5 8 10.5l4-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            <BpIcon name="ui.chevron-down" strokeWidth={1.8} className="h-3 w-3" />
           </button>
           {menuOpen && <>
             <div role="presentation" className="fixed inset-0 z-10" onClick={() => setMenuOpen(false)} />
             <div role="menu" data-bp-plugin-manager-menu="" className="absolute right-0 top-8 z-20 w-44 rounded-lg border border-white/10 bg-neutral-900/95 p-1 shadow-xl backdrop-blur">
               {packageService && <button role="menuitem" type="button" aria-expanded={showPackageInstaller} onClick={() => { setMenuOpen(false); setShowPackageInstaller(value => !value); }}
                 className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-violet-100 hover:bg-violet-300/15">
-                <svg viewBox="0 0 16 16" aria-hidden className="h-3.5 w-3.5 shrink-0 opacity-80"><path d="M8 1.8 13.6 4.6 8 7.4 2.4 4.6Z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" /><path d="M2.4 8 8 10.8 13.6 8M2.4 11.2 8 14l5.6-2.8" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" /></svg>
+                <BpIcon name="ui.package" strokeWidth={1.5} className="h-3.5 w-3.5 shrink-0 opacity-80" />
                 <span className="min-w-0 truncate">{copy.packageInstall}</span>
               </button>}
               <button role="menuitem" type="button" aria-expanded={showDevGuide} onClick={() => { setMenuOpen(false); setShowDevGuide(value => !value); }}
                 className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-teal-100 hover:bg-teal-300/15">
-                <svg viewBox="0 0 16 16" aria-hidden className="h-3.5 w-3.5 shrink-0 opacity-80"><path d="M3 3.4h4.2c.9 0 1.4.5 1.4 1.3v7.9c0-.7-.5-1.2-1.4-1.2H3ZM13 3.4H8.8c-.9 0-1.4.5-1.4 1.3v7.9c0-.7.5-1.2 1.4-1.2H13Z" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" /></svg>
+                <BpIcon name="ui.book-open" strokeWidth={1.5} className="h-3.5 w-3.5 shrink-0 opacity-80" />
                 <span className="min-w-0 truncate">{copy.devGuide}</span>
               </button>
               <button role="menuitem" type="button" onClick={() => { setMenuOpen(false); clearBuiltinOverrides(); }}
                 className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-neutral-300 hover:bg-white/[0.07]">
-                <svg viewBox="0 0 16 16" aria-hidden className="h-3.5 w-3.5 shrink-0 opacity-70"><path d="M3.4 8a4.6 4.6 0 1 0 1.6-3.5M3 3v2.4h2.4" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                <BpIcon name="ui.refresh" strokeWidth={1.5} className="h-3.5 w-3.5 shrink-0 opacity-70" />
                 <span className="min-w-0 truncate">{copy.resetBuiltin}</span>
               </button>
               <button role="menuitem" type="button" onClick={() => { setMenuOpen(false); clearExternalOverrides(); }}
                 className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-xs text-neutral-300 hover:bg-white/[0.07]">
-                <svg viewBox="0 0 16 16" aria-hidden className="h-3.5 w-3.5 shrink-0 opacity-70"><path d="M3.4 8a4.6 4.6 0 1 0 1.6-3.5M3 3v2.4h2.4" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                <BpIcon name="ui.refresh" strokeWidth={1.5} className="h-3.5 w-3.5 shrink-0 opacity-70" />
                 <span className="min-w-0 truncate">{copy.resetExternal}</span>
               </button>
             </div>
@@ -727,9 +725,7 @@ const PluginManagerSettingsSection: React.FC<SettingsSectionProps & { flat?: boo
                       void hostPlatform.openPluginDir(plugin.sourceDir);
                     };
                     const folderIcon = (
-                      <svg viewBox="0 0 16 16" aria-hidden className="h-3.5 w-3.5">
-                        <path d="M1.5 4.5 a1 1 0 0 1 1-1 h3.2 l1.4 1.6 h6.4 a1 1 0 0 1 1 1 v6.4 a1 1 0 0 1 -1 1 h-11 a1 1 0 0 1 -1 -1 z" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" />
-                      </svg>
+                      <BpIcon name="ui.folder" strokeWidth={1.5} className="h-3.5 w-3.5" />
                     );
                     return (
                        <InlinePluginDetails id={plugin.id} title={displayName(plugin)} closeLabel={copy.closeDetails} onClose={() => setActiveDetails(null)}>

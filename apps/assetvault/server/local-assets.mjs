@@ -370,6 +370,7 @@ export async function scanLibraryPackages({ roots = [], limit = DEFAULT_FILE_LIM
     }
     const entries = (await readEntries(dir)).filter(item=>!/^(thumbs\.db|desktop\.ini|\.ds_store)$/i.test(item.name));
     const names = new Set(entries.map(entry => entry.name));
+    if (names.has('.assetvault-import-group')) return;
     if (names.has('info.json')) {
       let info = null;
       try { info = JSON.parse(await fsp.readFile(path.join(dir, 'info.json'), 'utf8')); }

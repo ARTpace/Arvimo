@@ -81,6 +81,9 @@ test('链接识别覆盖笔记 / 主页 / 短链 / 裸 id', () => {
 test('笔记解析带出全量图片、视频与标签', () => {
   const note = parseXhsNote(extractXhsState(NOTE_HTML), 'abc');
   assert.equal(note.title, '测试笔记');
+  assert.equal(note.publishedAt, undefined);
+  const timedState = { note: { noteDetailMap: { abc: { note: { noteId: 'abc', time: 1733001600000, lastUpdateTime: 1735680000000 } } } } };
+  assert.equal(parseXhsNote(timedState).publishedAt, 1733001600000);
   assert.equal(note.author, '作者甲');
   assert.deepEqual(note.tags, ['unity', '素材']);
   assert.equal(note.images.length, 2);

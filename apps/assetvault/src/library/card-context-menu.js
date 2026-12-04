@@ -167,7 +167,7 @@ const menuSpec = (title, subtitle, groups) => {
     const rows = (group.items || []).filter(Boolean);
     if (!rows.length) continue;
     if (items.length) items.push({separator: true});
-    items.push({group: group.label});
+    if (group.label) items.push({group: group.label});
     items.push(...rows);
   }
   return {title, subtitle, items};
@@ -180,7 +180,7 @@ export function groupMenuItems(ctx) {
     title: row?.name || '资产合集',
     subtitle: `${row?.children?.length || 0} 项资产`,
     items: [
-      {icon: 'folder', label: '打开合集', run: () => ctx.card.click()},
+      {icon: 'folder', label: '打开合集', run: ctx.onPreview || (() => ctx.card.click())},
       ctx.onDissolve && {icon: 'minus', label: '解散整个合集', danger: true,
         confirm: '解散后成员回到全部资产，原资产保留', run: () => ctx.onDissolve()},
     ].filter(Boolean),
@@ -199,17 +199,30 @@ export function groupMenuItems(ctx) {
  */
 export function assetMenuItems(ctx) {
   const {model, uid, canDownload, revealId, canExport, favorite, inLibrary, isTrash, isVisitor, notify = () => {}, realm = 'library'} = ctx;
+  if (isTrash) return menuSpec(model?.name || '资产', '回收站', [{items: isVisitor ? [] : [
+    {icon: 'rotate', label: '恢复到资产库', action: 'restore', attrs: {uid}},
+    {icon: 'trash', label: '彻底删除记录', action: 'purge', attrs: {uid}, danger: true},
+  ]}]);
+  if (ctx.importedLabel) return menuSpec(model.name, ctx.importedLabel, [
+    {label: '常用', items: [
+      {icon: 'eye', label: '打开预览', run: ctx.onPreview},
+      ctx.onReveal && {icon: 'folder', label: '打开所在文件夹', run: ctx.onReveal},
+      uid && {icon: 'heart', label: favorite ? '取消收藏' : '收藏', action: 'favorite', attrs: {uid}},
+    ]},
+    {label: '整理', items: [ctx.onManage && {icon: 'tag', label: ctx.manageLabel, run: ctx.onManage}]},
+    {label: '删除', items: [{icon: 'trash', label: '移除资源卡…', run: ctx.onRemoveImported, danger: true}]},
+  ]);
   const isDiscover = realm === 'discover';
   const url = model?.url || model?.artworkUrl || '';
   // 打开与获取：发现页是「看 / 抓到手」，资产库是「看 / 取本地 / 发到软件」。
   const sendToCanvas = ctx.onSendToCanvas && {icon: 'grid', label: '发送到画布', run: () => ctx.onSendToCanvas([uid])};
   const open = isDiscover ? [
-    {icon: 'eye', label: '打开预览', action: 'preview', attrs: {uid}},
+    {icon: 'eye', label: '打开预览', ...(ctx.onPreview ? {run: ctx.onPreview} : {action: 'preview', attrs: {uid}})},
     canDownload && {icon: 'download', label: '下载到本地', action: 'download', attrs: {uid}},
     url && {icon: 'external', label: '在浏览器打开官方页面', run: () => openExternalLink(url)},
     sendToCanvas,
   ] : [
-    {icon: 'eye', label: '打开预览', action: 'preview', attrs: {uid}},
+    {icon: 'eye', label: '打开预览', ...(ctx.onPreview ? {run: ctx.onPreview} : {action: 'preview', attrs: {uid}})},
     canDownload && !revealId && !ctx.onReveal && {icon: 'download', label: '下载到本地', action: 'download', attrs: {uid}},
     revealId && {icon: 'folder', label: '打开下载文件夹', action: 'reveal-download', attrs: {id: revealId}},
     // 「重新定位」进来的库内资产（storageMode='linked'）在磁盘上有确切路径：直接定位到那个文件。
@@ -220,7 +233,7 @@ export function assetMenuItems(ctx) {
     sendToCanvas,
   ];
   // 整理：发现页只做「存进库 + 记元数据 + 取源链接」，不给画板 / 重新定位（都依赖本地资产身份）。
-  const organize = isTrash ? [] : (isDiscover ? [
+  const organize = isDiscover ? [
     {icon: 'heart', label: favorite ? '取消收藏' : '收藏', action: 'favorite', attrs: {uid}},
     // 发现页只给「加入模型库」（把在线资产收进库）；已在库里就不给「移除」——那是库内管理动作。
     !isVisitor && !inLibrary && {icon: 'save', label: '加入模型库', action: 'collect', attrs: {uid}},
@@ -237,12 +250,10 @@ export function assetMenuItems(ctx) {
     ctx.onSimilar && {icon: 'search', label: '找相似资产', run: () => ctx.onSimilar(uid)},
     url && {icon: 'link', label: '复制官方链接', run: () => copyText(url).then(ok => notify(ok ? '链接已复制' : '复制失败，请手动复制'))},
     ctx.canRelink && {icon: 'folder', label: '重新定位链接文件…', run: () => ctx.onRelink?.()},
-  ]);
+  ];
   // 危险操作：仅资产库（发现页不提供本地删除 / 回收站操作）。
   const danger = isDiscover ? [] : [
-    !isTrash && !isVisitor && inLibrary && {icon:'trash',label:'移入回收站（保留文件）',action:'remove',attrs:{uid}},
-    isTrash && {icon: 'rotate', label: '放回模型库', action: 'restore', attrs: {uid}},
-    isTrash && {icon: 'trash', label: '彻底删除记录', action: 'purge', attrs: {uid}, danger: true},
+    !isVisitor && inLibrary && {icon:'trash',label:'移入回收站（保留文件）',action:'remove',attrs:{uid}},
     ctx.onDelete && !isVisitor && {icon: 'trash', label: ctx.deleteLabel || '删除资产及本地文件…', confirm: ctx.deleteConfirm || '再点一次，连本地文件一起删除', danger: true, run: () => ctx.onDelete()},
   ];
   return menuSpec(model?.name || '资产', platformLabel(model?.platform), [
@@ -252,6 +263,17 @@ export function assetMenuItems(ctx) {
   ]);
 }
 
+export function selectionMenuItems({count, trash, onTrash, onRestore, onPurge, onBoard, onEdit, onDelete}) {
+  return menuSpec(`已选择 ${count} 个资产`, trash ? '回收站' : '', [{items: [
+    onBoard && {icon: 'layers', label: '批量加入画板…', run: onBoard},
+    onEdit && {icon: 'tag', label: '批量整理…', run: onEdit},
+    onTrash && {icon: 'trash', label: `移入回收站（${count}）`, run: onTrash},
+    onDelete && {icon: 'trash', label: '批量删除…', run: onDelete, danger: true},
+    onRestore && {icon: 'rotate', label: `恢复到资产库（${count}）`, run: onRestore},
+    onPurge && {icon: 'trash', label: `彻底删除记录（${count}）`, run: onPurge, danger: true},
+  ]}]);
+}
+
 /** 本地素材包卡（.model-card[data-package]）。
  *  登记 / 补原图由 ctx.onPackageAction 直接执行 —— 卡片上那两颗文字键已收进菜单，
  *  不能再靠模拟点击一个不存在的按钮。 */
@@ -259,7 +281,7 @@ export function packageMenuItems(ctx) {
   const {pkg, canRegister, notify = () => {}} = ctx;
   const key = `${pkg?.root}|${pkg?.rel}`;
   const open = [
-    {icon: 'eye', label: '打开素材包', run: () => clickInside(ctx.card, '.preview-hit')},
+    {icon: 'eye', label: '打开素材包', run: ctx.onPreview || (() => clickInside(ctx.card, '.preview-hit'))},
     ctx.onAlbumBoard && {icon:'layers',label:'图集加入画板…',run:()=>ctx.onAlbumBoard()},
     {icon: 'download', label: '下载为 ZIP', run: () => clickInside(ctx.card, '[data-package-download]')},
     pkg?.remote && {icon: 'download', label: '下载原图', run: () => ctx.onPackageAction?.(key, 'fetch')},
@@ -304,7 +326,7 @@ export function sequenceMenuItems(ctx) {
 export function fileMenuItems(ctx) {
   const {file, notify = () => {}} = ctx;
   const open = [
-    {icon: 'eye', label: '打开文件', run: () => ctx.card.click()},
+    {icon: 'eye', label: '打开文件', run: ctx.onPreview || (() => ctx.card.click())},
     ctx.onReveal && {icon: 'folder', label: '打开所在文件夹', run: () => ctx.onReveal()},
     ctx.onCustomCategory && {icon:'layers',label:'归入自定义子类…',run:()=>ctx.onCustomCategory()},
     file?.rel && {icon: 'link', label: '复制路径', run: () => copyText(file.rel).then(ok => notify(ok ? '路径已复制' : '复制失败，请手动复制'))},

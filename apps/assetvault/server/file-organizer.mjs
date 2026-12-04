@@ -94,7 +94,7 @@ export function createFileOrganizer({storage,importRoots,beforeEnable=async()=>{
     for(const item of plan.affected) {
       const location=conn.all('SELECT * FROM file_locations WHERE location_id=?',[item.locationId])[0];
       if(!location||location.asset_uid!==item.uid||location.root_id!==plan.rootId||location.rel!==item.from)throw fail('资产定位已变化，保留恢复任务');
-      const row=conn.all('SELECT rowid,payload,name,author,platform,note,tags_text,category_text FROM assets WHERE uid=?',[item.uid])[0];
+      const row=conn.all('SELECT rowid,payload,name,author,platform,note,tags_text,category_text,ocr_text FROM assets WHERE uid=?',[item.uid])[0];
       if(!row)throw fail('资产已删除，保留恢复任务');
       const model=locationModel(JSON.parse(row.payload),{...location,path:plan.root,rel:item.to,availability:'online'});
       const entry=treeByRel.get(item.from===plan.from?'':item.from.slice(plan.from.length+1));
@@ -107,7 +107,7 @@ export function createFileOrganizer({storage,importRoots,beforeEnable=async()=>{
       if(model.name!==row.name) {
         conn.run('DELETE FROM assets_fts WHERE rowid=?',[row.rowid]);
         conn.run('INSERT INTO assets_fts (rowid,uid,body) VALUES (?,?,?)',[row.rowid,item.uid,
-          [model.name,row.author,row.platform,row.note,row.tags_text,row.category_text].filter(Boolean).join(' \u0001 ')]);
+          [model.name,row.author,row.platform,row.note,row.tags_text,row.category_text,row.ocr_text].filter(Boolean).join(' \u0001 ')]);
       }
     }
     conn.run("UPDATE file_operations SET state='completed',error=NULL,updated_at=? WHERE operation_id=?",[stamp,id]);

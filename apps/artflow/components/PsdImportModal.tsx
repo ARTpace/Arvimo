@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import type { PsdParseResult } from '../plugin-runtime/format-handlers';
+import { BpIcon } from './BpIcon';
 
 interface PsdImportModalProps {
     isOpen: boolean;
@@ -64,10 +65,7 @@ export const PsdImportModal: React.FC<PsdImportModalProps> = ({
                         className="p-1.5 rounded-full text-neutral-400 hover:text-white hover:bg-white/10 transition-colors"
                         aria-label={t('common.close')}
                     >
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                            <line x1="18" y1="6" x2="6" y2="18"></line>
-                            <line x1="6" y1="6" x2="18" y2="18"></line>
-                        </svg>
+                        <BpIcon name="ui.close" size={20} />
                     </button>
                 </div>
 
@@ -121,11 +119,7 @@ export const PsdImportModal: React.FC<PsdImportModalProps> = ({
                         </div>
                         <div className="space-y-0.5">
                             <div className="text-sm font-semibold flex items-center gap-2">
-                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-blue-400">
-                                    <rect width="18" height="18" x="3" y="3" rx="2" ry="2"/>
-                                    <circle cx="9" cy="9" r="2"/>
-                                    <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>
-                                </svg>
+                                <BpIcon name="element.image" size={16} className="text-blue-400" />
                                 {t('psdImport.importMerged')}
                             </div>
                             <p className="text-xs text-neutral-400 leading-relaxed">
@@ -152,11 +146,7 @@ export const PsdImportModal: React.FC<PsdImportModalProps> = ({
                         </div>
                         <div className="space-y-1 w-full">
                             <div className="text-sm font-semibold flex items-center gap-2">
-                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-blue-400">
-                                    <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
-                                    <polyline points="2 17 12 22 22 17"></polyline>
-                                    <polyline points="2 12 12 17 22 12"></polyline>
-                                </svg>
+                                <BpIcon name="topbar.layers" size={16} className="text-blue-400" />
                                 {t('psdImport.importLayers')}
                                 <span className="text-xs font-normal px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300">
                                     {t('psdImport.layersBadge', psdData.layers.length)}
@@ -206,9 +196,7 @@ export const PsdImportModal: React.FC<PsdImportModalProps> = ({
                         className="px-5 py-2 text-sm rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-medium shadow-lg shadow-blue-600/30 transition-colors flex items-center gap-1.5"
                     >
                         <span>{t('psdImport.confirm')}</span>
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                            <polyline points="9 18 15 12 9 6"></polyline>
-                        </svg>
+                        <BpIcon name="ui.chevron-right" size={16} strokeWidth={2.5} />
                     </button>
                 </div>
             </div>

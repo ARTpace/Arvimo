@@ -69,6 +69,10 @@ export function createLibraryStorage(dataDir, downloads, options = {}) {
       return new Set(Array.isArray(list) ? list.filter(item => typeof item === 'string') : []);
     } catch { return new Set(); }
   }
+  async function writeDropped(dropped) {
+    await fs.mkdir(stateDir, {recursive: true});
+    await fs.writeFile(path.join(stateDir, 'dropped-uids.json'), JSON.stringify([...dropped]));
+  }
   async function readLegacy() {
     if (legacyChecked) return legacyValues;
     legacyChecked = true;
@@ -424,7 +428,12 @@ export function createLibraryStorage(dataDir, downloads, options = {}) {
         });
       }
       const jobs = (downloads?.snapshot().jobs || []).filter(job => job.state === 'saved' && job.fileExists);
-      const result = {...await restoreLibraryCovers(values, jobs.map(job => ({...job, addedAt: job.finishedAt || Date.now(), downloadable: true})), path.join(dataDir, 'http-cache', 'json')), scanIndex: true};
+      // 显式删过的资产不许靠「下载任务还在」复活：recovered 是给入库写丢时兜底的，
+      // 用户在回收站彻底删除 / 定点删除后，任务与文件按设计保留，
+      // 不过滤的话每次刷新都会把这条资产重新 asset:add 回目录（删了跟没删一样）。
+      const dropped = await readDropped();
+      const liveJobs = dropped.size ? jobs.filter(job => !dropped.has(job.uid)) : jobs;
+      const result = {...await restoreLibraryCovers(values, liveJobs.map(job => ({...job, addedAt: job.finishedAt || Date.now(), downloadable: true})), path.join(dataDir, 'http-cache', 'json')), scanIndex: true};
       /**
        * ADR-09：按页启动的读视图不再携带整份目录。回收站（trashed）小而完整，照旧随主状态
        * 一起给；models 交给 GET /api/library/catalog/page 分批取。DB 没起来时不给瘦身视图，
@@ -465,13 +474,28 @@ export function createLibraryStorage(dataDir, downloads, options = {}) {
      * derived=false：只改与派生表无关的字段（搜索历史 / 任务 / 选项）时用 ——
      * 省掉整表重建（50 万资产时重建要 242 秒）。
      */
+    /**
+     * 只记名单、不动目录：供「回收站彻底删除」这类已经自己删过 DB 行的通道补一笔，
+     * 让 load() 的下载恢复跳过这些 uid。写入排进 save 队列，与 dropCatalog 串行不打架。
+     */
+    async noteDropped(uids) {
+      const list = [...new Set((Array.isArray(uids) ? uids : []).map(item => String(item || '')).filter(Boolean))];
+      if (!list.length) return {dropped: 0};
+      const write = queue.then(async () => {
+        const dropped = await readDropped();
+        let added = 0;
+        for (const uid of list) if (!dropped.has(uid)) { dropped.add(uid); added++; }
+        if (added) await writeDropped(dropped);
+        return {dropped: added};
+      });
+      queue = write.catch(() => {}); return write;
+    },
     async dropCatalog(uids) {
       const list = [...new Set((Array.isArray(uids) ? uids : []).map(item => String(item || '')).filter(Boolean))];
       if (!list.length) return {dropped: 0};
       const dropped = await readDropped();
       for (const uid of list) dropped.add(uid);
-      await fs.mkdir(stateDir, {recursive: true});
-      await fs.writeFile(path.join(stateDir, 'dropped-uids.json'), JSON.stringify([...dropped]));
+      await writeDropped(dropped);
       await this.mutate(values => {
         const blob = parseMainState(values[MAIN_STATE_KEY]);
         const keep = item => !dropped.has(item?.uid);

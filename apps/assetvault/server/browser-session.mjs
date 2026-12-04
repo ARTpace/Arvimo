@@ -19,7 +19,7 @@ let lastLoginError = ''; // 窗口关掉后仍要能说明「为什么没登录�
 let chain = Promise.resolve();
 let interactionVersion=0;
 
-function serialize(fn) {
+export function serialize(fn) {
   const run = chain.then(fn, fn);
   chain = run.then(() => {}, () => {});
   return run;

@@ -93,7 +93,7 @@ function civitaiFileSelect(m){
  return `<select class="civitai-file" data-civitai-file="${esc(m.uid)}" aria-label="Civitai 下载文件" title="选择这个版本要下载的文件">${m.civitaiFiles.map(file=>`<option value="${esc(file.id)}"${String(file.id)===String(current)?' selected':''}>${esc(String(file.name||file.id).slice(0,60))}</option>`).join('')}</select>`;
 }
 function card(m,{gallery=false}={}){
- if(m.albumPackage&&albumCard)return albumCard(m);
+ if(m.albumPackage&&albumCard&&state?.filter!=='trash')return albumCard(m);
  const pictureMode=state.route==='discover'&&m.platform==='artstation'&&!state.modelOnly;
  const art=m.platform==='artstation',art3d=art&&artstationUI().has3dScene(m),saved=state.favorites.has(m.uid),selected=state.selected.has(m.uid),backendJobs=downloadsUI()?.jobs||[],task=backendJobs.findLast(t=>t.uid===m.uid)||state.tasks.findLast(t=>t.uid===m.uid);
  // 所有模型平台（含 ArtStation 图片模式）都登记成可收藏目标：图片模式以前不画心形键，
@@ -185,10 +185,10 @@ const downloadButton=(downloaded&&!isVisitor)||m.platform==='local'?'':`<button 
  const ratingMark=meta.rating?`<div class="card-rating" title="我的评分 ${meta.rating} 星${meta.note?` · ${esc(meta.note.slice(0,120))}`:''}"><span class="stars">${Array.from({length:5},(_,i)=>`<span class="${i<meta.rating?'on':''}">${icon('star')}</span>`).join('')}</span></div>`:'';
  const factLines=[typeText,sourceName&&m.platform!=='sketchfab'?sourceName:'',m.license||''].filter(Boolean);
  const factsBtn=`<button type="button" class="card-facts-btn" data-card-facts title="查看信息" aria-label="查看信息">${icon('help')}</button><div class="card-facts">${factLines.map(line=>`<p>${esc(line)}</p>`).join('')}${ratingMark}</div>`;
- // 回收站视图（筛选=回收站）里给「放回模型库 / 彻底删除」一对，访客没有写身份，整块不给。
+ // 回收站视图（筛选=回收站）里给「恢复到资产库 / 彻底删除」一对，访客没有写身份，整块不给。
  // 正常视图下的「从模型库移除」键已按用户要求撤掉（2026-10-29）：封面上只留导出动作，
  // 移除走详情面板 / 模型库筛选页，不再占用卡片寸土。
- const trashActions=state.filter==='trash'?`<button class="remove-model restore-model" data-action="restore" data-uid="${m.uid}" title="放回模型库" aria-label="放回模型库">${icon('rotate')}</button><button class="remove-model purge-model" data-action="purge" data-uid="${m.uid}" title="彻底删除记录（不会删除已下载文件）" aria-label="彻底删除记录">${icon('close')}</button>`:'';
+ const trashActions=state.filter==='trash'?`<button class="remove-model restore-model" data-action="restore" data-uid="${m.uid}" title="恢复到资产库" aria-label="恢复到资产库">${icon('rotate')}</button><button class="remove-model purge-model" data-action="purge" data-uid="${m.uid}" title="彻底删除记录（不会删除已下载文件）" aria-label="彻底删除记录">${icon('close')}</button>`:'';
  // 结构统一走 card-shell：卡片的 DOM 只有一份，远端资产和本地素材包长得一样。
 // 这里只负责算出「填什么」，不再拼 article 骨架。
   // UI 元素（Uiverse）没有可用的封面图（官方 CDN 在很多网络下连不上），
@@ -214,8 +214,8 @@ const downloadButton=(downloaded&&!isVisitor)||m.platform==='local'?'':`<button 
   keyValue:m.uid,
   className:[selected?'selected':'',needsFullThumb(m)?'thumb-contain':'',isUiElement?'ui-element-card':''].filter(Boolean).join(' '),
   media,
- overlay:`${previewHit}${typeLabel}${favoriteButton}${selectLabel}${factsBtn}`,
- titleAttrs:`title="${esc(m.name)}" data-action="preview" data-uid="${m.uid}"`,
+ overlay:`${typeLabel}${selectLabel}${state.filter==='trash'?'':previewHit+favoriteButton+factsBtn}`,
+ titleAttrs:state.filter==='trash'?'':`title="${esc(m.name)}" data-action="preview" data-uid="${m.uid}"`,
  title:esc(m.name),
  // 图片类资产常常没有作者，占位「未知作者」不如直接让位给来源平台名。
  byline:((imageLike&&!(m.author||'').trim())?'':byline)+sourceBadge,
@@ -225,7 +225,7 @@ const downloadButton=(downloaded&&!isVisitor)||m.platform==='local'?'':`<button 
  // 「软件选择 + 导出」——软件选择始终在导出键左边，底部因此不再多占一行。
  metaActions:materialResolution+galleryDownload,
  // 「发送到」是库专属动作（要有本地文件才能发到 Blender 等），发现页一律不显示；发现页只留下载。
- actions:`${state.route!=='discover'?exportControl:''}${downloadButton}${state.route!=='discover'&&!isVisitor?trashActions:''}`,
+ actions:state.filter==='trash'?(isVisitor?'':trashActions):`${state.route!=='discover'?exportControl:''}${downloadButton}`,
 });
 }
  return {imageUrl,card,materialResolutionSelect,materialFormatSelect,civitaiFileSelect};

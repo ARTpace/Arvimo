@@ -105,7 +105,7 @@ export function createLibraryDb({Database, file, now = Date.now, onWarn = WARN} 
       bytes = excluded.bytes, color_h = excluded.color_h, duration = excluded.duration,
       content_hash = excluded.content_hash, updated_at = excluded.updated_at, tags_text = excluded.tags_text,
       category_text = excluded.category_text, downloadable = excluded.downloadable`);
-  const selAssetRow = db.prepare('SELECT rowid, uid, rating, note, favorite, name, author, platform FROM assets WHERE uid = ?');
+  const selAssetRow = db.prepare('SELECT rowid, uid, rating, note, favorite, name, author, platform, ocr_text FROM assets WHERE uid = ?');
   const insertTag = db.prepare('INSERT OR IGNORE INTO tags (uid, kind, tag) VALUES (?, ?, ?)');
   const delPlatformTags = db.prepare("DELETE FROM tags WHERE uid = ? AND kind = 'platform'");
   const delAssetTags = db.prepare('DELETE FROM asset_tags WHERE uid = ?');
@@ -458,7 +458,7 @@ export function createLibraryDb({Database, file, now = Date.now, onWarn = WARN} 
       if (!current) continue;
       delFts.run(current.rowid);
       insertFts.run(current.rowid, row.uid,
-        [current.name, current.author, current.platform, current.note, text].filter(Boolean).join(' \u0001 '));
+        [current.name, current.author, current.platform, current.note, text, current.ocr_text].filter(Boolean).join(' \u0001 '));
     }
     for (const termId of touchedTerms) {
       const count = countTerm.get(termId).n;

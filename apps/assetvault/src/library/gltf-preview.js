@@ -235,13 +235,8 @@ const DEFAULT_CAPTION='';
   renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:false});
   renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));
   renderer.setSize(w,h||465,false);
-  renderer.toneMapping=THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure=1.05;
-  renderer.outputColorSpace=THREE.SRGBColorSpace;
-  // PMREM 环境光：Poly Haven 的 PBR 材质里有金属/粗糙度，没有环境贴图会渲染成一片黑。
-  const pmrem=new THREE.PMREMGenerator(renderer);
-  baseEnvironment=pmrem.fromScene(new RoomEnvironment(),0.04).texture;
-  pmrem.dispose();
+  configureMaterialRenderer(renderer);
+  baseEnvironment=createRoomLighting(renderer);
   scene=new THREE.Scene();
   scene.background=new THREE.Color(0x0d1117);
   scene.environment=baseEnvironment;
@@ -251,9 +246,10 @@ const DEFAULT_CAPTION='';
   // 方向光挂进 lightRig：Shift+左键拖动就是转这个 rig（八猴的 rotate lights），
   // 绕着视线中心 controls.target 转，明暗关系随手可调。半球光留 scene 不动。
   lightRig=new THREE.Group();scene.add(lightRig);
-  keyLight=new THREE.DirectionalLight(0xffffff,1.7);keyLight.position.set(3,5,4);lightRig.add(keyLight);
-  fillLight=new THREE.DirectionalLight(0xbcd0ff,0.7);fillLight.position.set(-4,2,-3);lightRig.add(fillLight);
-  hemiLight=new THREE.HemisphereLight(0xdfe8ff,0x2b3440,1.1);scene.add(hemiLight);
+  const lights=previewLights();
+  ({key:keyLight,fill:fillLight,hemi:hemiLight}=lights);
+  lightRig.add(keyLight,fillLight);
+  scene.add(hemiLight);
   // w/h 来自上面 canvasSize()：画布此刻已经亮出（有真实高度），不要退回写死的 465。
   camera=new THREE.PerspectiveCamera(45,w/(h||465),0.01,2000);
   camera.position.set(1.6,1.2,1.9);
@@ -1201,45 +1197,10 @@ async function showPackModel(manifest,token){
 
  async function showPackTexture(manifest,token){
   revokeBlobs();
-  const loader=new THREE.TextureLoader();
-  /** 单张贴图的兜底超时：包里的 height / ao 动辄几 MB，某一张卡住时
-   *  `Promise.all` 会永远不 resolve —— 画面就一直停在空白，连错误都看不到。 */
-  const TEX_TIMEOUT_MS=45000;
-  const loadTex=async(entry,srgb)=>{
-   if(!entry)return null;
-   const url=await toLocalBlobUrl(entry.url);
-   return new Promise((res,rej)=>{
-    const timer=setTimeout(()=>rej(new Error(`贴图解码超时：${entry.name||entry.role||''}`)),TEX_TIMEOUT_MS);
-    loader.load(url,t=>{
-     clearTimeout(timer);
-     if(srgb)t.colorSpace=THREE.SRGBColorSpace;
-     t.wrapS=t.wrapT=THREE.RepeatWrapping;
-     t.anisotropy=renderer.capabilities.getMaxAnisotropy();
-     res(t);
-    },undefined,event=>{clearTimeout(timer);rej(new Error(`贴图解码失败：${entry.name||entry.role||''}`));});
-   });
-  };
-  const role=r=>manifest.entries.find(e=>e.role===r);
-  /** 辅助通道（法线 / 粗糙 / 金属 / AO / 高度）缺一张不该让整套材质报废：
-   *  任何一张失败就退化成「只有基础色」，而不是整块预览变白。基础色仍然必须成功。 */
-  const optional=(entry,srgb)=>loadTex(entry,srgb).catch(()=>null);
-  // 六张贴图并行下载 + 解码：原来逐个 await，墙钟时间等于六次往返之和。
-  const [base,nor,rough,metal,ao,disp]=await Promise.all([
-   loadTex(role('base'),true),optional(role('nor')),optional(role('rough')),
-   optional(role('metal')),optional(role('ao')),optional(role('height')),
-  ]);
-  if(!base)throw new Error('资源包里没有基础色贴图');
-  if(token!==loadToken)return false;
+  const mat=await loadPackMaterial(manifest,{resolveUrl:toLocalBlobUrl,anisotropy:renderer.capabilities.getMaxAnisotropy(),height:materialHeight});
+  if(token!==loadToken){disposeObject(new THREE.Mesh(undefined,mat));return false;}
   clearRoot();
   setHint('');
-  // 挂上真实通道图才把 roughness/metalness 放满 1，否则漫反射会被当成纯金属渲染成黑块。
-  const mat=new THREE.MeshStandardMaterial({roughness:rough?1:0.9,metalness:metal?1:0});
-  mat.map=base;
-  if(nor){mat.normalMap=nor;mat.normalScale=new THREE.Vector2(1,1);}
-  if(rough)mat.roughnessMap=rough;
-  if(metal)mat.metalnessMap=metal;
-  if(ao)mat.aoMap=ao;
-  if(disp){mat.displacementMap=disp;mat.displacementScale=materialHeight;mat.displacementBias=-materialHeight/2;}
   const groundMat=mat.clone();
   for(const key of ['map','aoMap','roughnessMap','metalnessMap','normalMap','displacementMap']){
    const t=groundMat[key];
@@ -1332,6 +1293,16 @@ async function showPackModel(manifest,token){
    setHint(manifest.note);
    return true;
   }catch(error){if(token===loadToken)fail('SimReady USD 预览失败：'+error.message,error);return false;}
+ }
+
+ async function loadLocalMaterial({entries, key}){
+  const token=++loadToken;
+  beginAsset(`local-material:${key}`);
+  if(!prepareStage('左键旋转 · 滚轮缩放 · 双击重置视角','正在加载材质贴图…'))return false;
+  resetEnvironment();
+  setChannelAvailable(false);
+  try{return await showPackTexture({entries},token);}
+  catch(error){if(token===loadToken)fail(`无法预览材质：${error.message}`,error);return false;}
  }
 
  async function loadLocalModel({url,name='模型'}){
@@ -2431,7 +2402,7 @@ function updateEnvironmentPreview(texture){
   playAnimation(0);
  }
 
- return {loadSimready,load,loadFreestylized,loadSubstance,loadLocalModel,loadLocalEnvironment,loadPolyfork,setPolyforkColors,bakePolyfork,polyforkLive:()=>!!pf?.gen,fetchPolyforkParams,close,resize:resizeIfLive,canPreview:type=>true};
+ return {loadSimready,load,loadFreestylized,loadSubstance,loadLocalMaterial,loadLocalModel,loadLocalEnvironment,loadPolyfork,setPolyforkColors,bakePolyfork,polyforkLive:()=>!!pf?.gen,fetchPolyforkParams,close,resize:resizeIfLive,canPreview:type=>true};
 }
 function polyhavenAssetType(value){return value==='textures'||value==='hdris'?value:'models';}
 /** 换资产时释放上一帧的 GPU 资源。只 remove 不 dispose 的话，纹理与几何会一直挂在
@@ -2446,4 +2417,92 @@ function disposeObject(object){
     material.dispose();
   }
  });
+}
+
+async function loadPackMaterial(manifest,{resolveUrl=url=>url,anisotropy=1,height=0.1}={}){
+  const loader=new THREE.TextureLoader();
+  /** 单张贴图的兜底超时：包里的 height / ao 动辄几 MB，某一张卡住时
+   *  `Promise.all` 会永远不 resolve —— 画面就一直停在空白，连错误都看不到。 */
+  const TEX_TIMEOUT_MS=45000;
+  const loadTex=async(entry,srgb)=>{
+   if(!entry)return null;
+   const url=await resolveUrl(entry.url);
+   return new Promise((res,rej)=>{
+    const timer=setTimeout(()=>rej(new Error(`贴图解码超时：${entry.name||entry.role||''}`)),TEX_TIMEOUT_MS);
+    loader.load(url,t=>{
+     clearTimeout(timer);
+     if(srgb)t.colorSpace=THREE.SRGBColorSpace;
+     t.wrapS=t.wrapT=THREE.RepeatWrapping;
+     t.anisotropy=anisotropy;
+     res(t);
+    },undefined,event=>{clearTimeout(timer);rej(new Error(`贴图解码失败：${entry.name||entry.role||''}`));});
+   });
+  };
+  const role=r=>manifest.entries.find(e=>e.role===r);
+  /** 辅助通道（法线 / 粗糙 / 金属 / AO / 高度）缺一张不该让整套材质报废：
+   *  任何一张失败就退化成「只有基础色」，而不是整块预览变白。基础色仍然必须成功。 */
+  const optional=(entry,srgb)=>loadTex(entry,srgb).catch(()=>null);
+  // 六张贴图并行下载 + 解码：原来逐个 await，墙钟时间等于六次往返之和。
+  const [base,nor,rough,metal,ao,disp]=await Promise.all([
+   loadTex(role('base'),true),optional(role('nor')),optional(role('rough')),
+   optional(role('metal')),optional(role('ao')),optional(role('height')),
+  ]);
+  if(!base)throw new Error('资源包里没有基础色贴图');
+  // 挂上真实通道图才把 roughness/metalness 放满 1，否则漫反射会被当成纯金属渲染成黑块。
+  const mat=new THREE.MeshStandardMaterial({roughness:rough?1:0.9,metalness:metal?1:0});
+  mat.map=base;
+  if(nor){mat.normalMap=nor;mat.normalScale=new THREE.Vector2(1,role('nor')?.flipY?-1:1);}
+  if(rough)mat.roughnessMap=rough;
+  if(metal)mat.metalnessMap=metal;
+  if(ao)mat.aoMap=ao;
+  if(disp){mat.displacementMap=disp;mat.displacementScale=height;mat.displacementBias=-height/2;}
+  return mat;
+}
+
+let materialCoverStage;
+export async function renderMaterialCover(entries){
+ if(!materialCoverStage){
+  const renderer=new THREE.WebGLRenderer({antialias:true});
+  renderer.setSize(384,384,false);
+  configureMaterialRenderer(renderer);
+  const scene=new THREE.Scene();
+  scene.background=new THREE.Color(0x0d1117);
+  scene.environment=createRoomLighting(renderer);
+  const {key,fill,hemi}=previewLights();
+  scene.add(key,fill,hemi);
+  const camera=new THREE.PerspectiveCamera(45,1,0.05,200);
+  camera.position.set(0,0,2.97);
+  camera.lookAt(0,0,0);
+  materialCoverStage={renderer,scene,camera};
+ }
+ const {renderer,scene,camera}=materialCoverStage;
+ const mat=await loadPackMaterial({entries},{anisotropy:renderer.capabilities.getMaxAnisotropy()});
+ for(const value of Object.values(mat))if(value?.isTexture)value.repeat.set(2,2);
+ const mesh=new THREE.Mesh(new THREE.SphereGeometry(1,96,64),mat);
+ scene.add(mesh);
+ try{
+  renderer.render(scene,camera);
+  return renderer.domElement.toDataURL('image/webp',0.92);
+ }finally{scene.remove(mesh);disposeObject(mesh);}
+}
+
+function configureMaterialRenderer(renderer){
+ renderer.toneMapping=THREE.ACESFilmicToneMapping;
+ renderer.toneMappingExposure=1.05;
+ renderer.outputColorSpace=THREE.SRGBColorSpace;
+}
+
+function createRoomLighting(renderer){
+ const pmrem=new THREE.PMREMGenerator(renderer);
+ const room=new RoomEnvironment();
+ try{return pmrem.fromScene(room,0.04).texture;}
+ finally{room.dispose();pmrem.dispose();}
+}
+
+function previewLights(){
+ const key=new THREE.DirectionalLight(0xffffff,1.7);
+ key.position.set(3,5,4);
+ const fill=new THREE.DirectionalLight(0xbcd0ff,0.7);
+ fill.position.set(-4,2,-3);
+ return {key,fill,hemi:new THREE.HemisphereLight(0xdfe8ff,0x2b3440,1.1)};
 }

@@ -38,9 +38,7 @@ export const HoverInfoButton: React.FC<{
       onFocus={show} onBlur={() => setAnchor(null)}
       onClick={() => { setAnchor(null); if (onClick) onClick(); else show(); }}
       className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md outline-offset-1 hover:bg-white/10 focus-visible:outline focus-visible:outline-2 ${warning ? 'text-amber-200' : success ? 'text-emerald-200' : 'text-neutral-400 hover:text-neutral-100'}`}>
-      <svg aria-hidden="true" viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.6">
-        <circle cx="10" cy="10" r="7.25" /><path d="M10 8.8v4.6M10 6.1h.01" strokeLinecap="round" />
-      </svg>
+      <BpIcon name="ui.info" strokeWidth={1.6} className="h-4 w-4" />
     </button>
     {anchor && typeof document !== 'undefined' && createPortal(
       <div id={tooltipId} role="tooltip" data-bp-plugin-hint=""

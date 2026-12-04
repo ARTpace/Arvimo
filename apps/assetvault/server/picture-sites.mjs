@@ -13,6 +13,7 @@ import {MUSIC_RESOLVERS} from './music-sites.mjs';
 import {readPublic} from './public-http.mjs';
 import {resolvePinterest} from './pinterest-proxy.mjs';
 import {THREEJS_CATEGORIES,THREEJS_GAME_CATEGORIES} from '../src/library/platforms.js';
+import {extractReferences} from '../src/library/description-links.js';
 import {renderDom, headlessAvailable} from './headless-dom.mjs';
 import {renderHtml, capturePage, syncCookies, releaseProfile, harvestCookies} from './browser-session.mjs';
 // 挑战 cookie 保活：站酷这类站的 cookie 一过期，纯 HTTP 就掉回挑战页，只能退回 15~20s 渲染。
@@ -2271,7 +2272,7 @@ function xhsNoteResult(note, pageUrl, limit) {
     thumb: image.url,
     // 多图同属一篇笔记：pageUrl 相同，只有 key 能区分，交给 collect-search 做身份键。
     key: `${note.noteId}:${index}`,
-    title: total > 1 ? `${note.title || '小红书笔记'} (${index + 1}/${total})` : (note.title || '小红书笔记'),
+    title: note.title || '小红书笔记',
     author: note.author,
     authorUrl,
     pageUrl,
@@ -2303,6 +2304,8 @@ function xhsNoteResult(note, pageUrl, limit) {
     const pairId=`${note.noteId}:live:${index}`,picture=items[index+(note.videoUrl?1:0)];if(picture)picture.pairId=pairId;
     items.push({url:image.liveVideoUrl,alternates:image.liveVideoAlternates||[],thumb:image.url,type:'video',pairId,title:note.title||'实况图',author:note.author,authorUrl,pageUrl,tags:note.tags,description:note.desc||''});
   }
+  for(const item of items)item.referenceLinks=extractReferences(item.description||'');
+  if(note.publishedAt)for(const item of items)item.publishedAt=note.publishedAt;
   if(typeof note.collected==='boolean')for(const item of items)item.collected=note.collected;
   return {
     items,

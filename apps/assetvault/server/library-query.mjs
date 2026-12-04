@@ -67,6 +67,9 @@ export function normalizeRows(assetRows = [], tagRows = []) {
       // 检索文本 ≠ 展示标签：展示只给用户当初打的字，检索额外带上词表标准名与别名。
       // 排序规则与 SQL 侧一致（码点序），保证两条路径拼出的字符串逐字节相同。
       searchTags: vocab.searchValues(allTags),
+      // 图内文字（OCR）：只参与检索，不参与展示排序。空串而不是 undefined，
+      // 是为了让 fieldText 的默认分支与 SQL 侧的 COALESCE 完全同义。
+      ocrText: text(row.ocr_text),
       tagKinds: tags.kinds, categories: categoriesOf(model), kind: kindOf(model), model,
       // 从 payload 派生，不动 SQLite schema：DB 与内存降级两条路径天然同形。
       formats,
@@ -98,6 +101,7 @@ export function fieldText(row, field) {
     case 'author': return row.author;
     case 'platform': return row.platform;
     case 'category': return [...row.categories, row.kind].join(' ');
+    case 'ocr': return row.ocrText || '';
     case 'format': return [...(row.formats || []), ...(row.formatGroups || [])].join(' ');
     case 'rating': return String(row.rating);
     case 'color': {
@@ -115,7 +119,7 @@ export function fieldText(row, field) {
     case 'duration': return String(numericValue(row.probe, 'duration') ?? '');
     case 'path': return [row.model.filePath, row.model.root, row.model.rel, row.model.folder].map(text).filter(Boolean).join(' ');
     case 'metadata': return [JSON.stringify(row.model), row.note].join(' ');
-    default: return [row.name, row.author, row.platform, row.note, tagText].join(' ');
+    default: return [row.name, row.author, row.platform, row.note, tagText, row.ocrText || ''].join(' ');
   }
 }
 

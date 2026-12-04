@@ -29,6 +29,8 @@ const ALIASES = Object.freeze({
   aspect: 'aspect', ratio: 'aspect', aspect_ratio: 'aspect',
   width: 'width', height: 'height', resolution: 'resolution', longedge: 'longEdge', long_edge: 'longEdge',
   duration: 'duration', length: 'duration',
+  // 图内文字：ocr:提示词 / 图内:角色设定 —— 只在 OCR 索引建成后才有内容。
+  ocr: 'ocr', 图内: 'ocr',
 });
 
 export const SEARCH_FIELDS = Object.freeze([...new Set(Object.values(ALIASES))]);

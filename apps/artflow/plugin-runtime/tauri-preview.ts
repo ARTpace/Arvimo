@@ -16,6 +16,8 @@ type Value = unknown;
  */
 
 export function installTauriPreviewBridge(target: Window = window): boolean {
+  // Embedded canvases use the browser bridge supplied by the parent application.
+  if (target.parent && target.parent !== target) return false;
   const tauri = (target as unknown as {
     __TAURI__?: {
       core?: { invoke?: Invoke };

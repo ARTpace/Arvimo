@@ -136,3 +136,14 @@ test('native transition captures first, commits in its update, and ignores super
  assert.equal(f.document.documentElement.hasAttribute('data-search-layout-transition'),false);
  assert.equal(f.document.querySelectorAll('#asset-query').length,1);
 });
+
+test('island mode folds the mode rail into the result heading and restores it',()=>{
+ const {document}=parseHTML('<html><body><div class="search-sticky"><nav id="content-kind-tabs"><button>图片</button></nav><section id="search-panel"><form id="asset-search-form"><input id="asset-query"><button id="search-button" type="submit">搜索</button></form></section></div><section id="library-view"><div class="library-heading"><h2 id="library-title">94 个</h2><div class="heading-right"><button id="display-mode">视图</button></div></div></section></body></html>');
+ const values=new Map([['av-search-layout','island']]),storage={getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v)};
+ initSearchIsland(document.querySelector('#search-panel'),{storage});
+ const tabs=document.querySelector('#content-kind-tabs'),heading=document.querySelector('.library-heading');
+ assert.equal(tabs.parentElement,heading,'island mode should co-locate the rail with the result heading');
+ assert.equal(heading.querySelector('.heading-right').previousElementSibling,tabs,'the rail sits between the count and the right-side controls');
+ document.querySelector('#search-layout-toggle').click();
+ assert.equal(tabs.parentElement.className,'search-sticky','normal mode should restore the rail above the search panel');
+});

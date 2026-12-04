@@ -104,23 +104,33 @@ export function trashModels(state,uids){
  for(const uid of set){state.favorites?.delete(uid);state.selected?.delete(uid);if(state.userMeta)delete state.userMeta[uid];if(state.userTags)delete state.userTags[uid];}
  return moving.length;
 }
-export function restoreModels(state,uids){
- const set=new Set(uids),back=(state.trashed||[]).filter(m=>set.has(m.uid));
- if(!back.length)return {restored:0,refused:0};
- state.trashed=(state.trashed||[]).filter(m=>!set.has(m.uid));
- const result=collectModels(state.models,back.map(({trashedAt,userMeta:_meta,userTags:_tags,...model})=>model));
+export function restoreModels(state,uids,limit=LIBRARY_LIMIT){
+ const set=new Set(uids),current=new Set(state.models.map(m=>m.uid));
+ let slots=Math.max(0,limit-current.size),refused=0;
+ const back=(state.trashed||[]).filter(m=>{
+  if(!set.has(m.uid))return false;
+  if(current.has(m.uid))return true;
+  if(!slots){refused++;return false;}
+  slots--;return true;
+ });
+ if(!back.length)return {restored:0,refused};
+ const restored=new Set(back.map(m=>m.uid));
+ state.trashed=state.trashed.filter(m=>!restored.has(m.uid));
+ const result=collectModels(state.models,back.map(({trashedAt,userMeta:_meta,userTags:_tags,...model})=>model),limit);
  state.models=result.models;
  const addedAt=new Map(back.filter(m=>m.addedAt).map(m=>[m.uid,m.addedAt]));
  if(addedAt.size)state.models=state.models.map(m=>addedAt.has(m.uid)?{...m,addedAt:addedAt.get(m.uid)}:m);
  for(const m of back){
+  state.selected?.delete(m.uid);
   if(m.userMeta&&(m.userMeta.rating||m.userMeta.note))setUserMeta(state,m.uid,m.userMeta);
   if(Array.isArray(m.userTags)&&m.userTags.length)state.userTags={...state.userTags,[m.uid]:mergeTags(state.userTags?.[m.uid]||[],m.userTags)};
  }
- return {restored:back.length,refused:result.refused};
+ return {restored:back.length,refused};
 }
 export function purgeModels(state,uids){
  const set=new Set(uids),before=(state.trashed||[]).length;
  state.trashed=(state.trashed||[]).filter(m=>!set.has(m.uid));
+ for(const uid of set)state.selected?.delete(uid);
  return before-state.trashed.length;
 }
 /** 读取界面开关。存读取不了（隐私模式 / 存储满）时静默回落到默认值，不能因此挡住启动。 */

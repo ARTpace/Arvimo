@@ -43,23 +43,17 @@ test('trash / restore 的 model 可选，uid 以 op 为准；patch 仍禁止改 
   assert.throws(() => normalizeAssetOps({op: 'asset:unknown', uid: a}), AssetOpRejected);
 });
 
-// ------------------------------------------------------------------ 单卡删除路径守卫
-test('单卡删除能访问共享服务端函数，真实执行定点回收站写入',async()=>{
+// ------------------------------------------------------------------ Shared card and selection action
+test('single and batch removal only send owned records to the trash endpoint',async()=>{
  const src=fs.readFileSync(new URL('../src/library/app.js',import.meta.url),'utf8').replaceAll('\r\n','\n');
- const start=src.indexOf('async function trashOnServer(uids){'),setup=src.indexOf('async function setup(){');
- assert.ok(start>=0&&start<setup,'共享删除函数必须在模块作用域，不能藏在 setup 内');
- const end=src.indexOf('async function deleteLibraryAsset(',start),calls=[];
- const context=vm.createContext({state:{},withRemovalMotion:async(cards,run)=>run(),removalCards:()=>[],trashModels(){},persist(){},renderGrid(){},counts(){},toast(){},fetch:async(url,opt)=>calls.push({url,body:JSON.parse(opt.body)})});
+ const start=src.indexOf('async function trashOnServer(uids){'),end=src.indexOf('function restoreAssetCards(',start),calls=[];
+ assert.ok(start>=0&&end>start&&end<src.indexOf('async function setup(){'));
+ const state={models:[A,B],trashed:[]};
+ const context=vm.createContext({state,visitor:false,TRASH_LIMIT:200,withRemovalMotion:async(cards,run)=>run(),removalCards:()=>[],trashModels:(_,uids)=>uids.length,persistNow(){},renderGrid(){},counts(){},toast(){},fetch:async(url,opt)=>calls.push({url,body:JSON.parse(opt.body)})});
  vm.runInContext(src.slice(start,end)+'this.remove=removeAssetCard;',context);
- await context.remove(a);
- assert.deepEqual(calls,[{url:'/api/library/assets/mutate',body:{ops:[{op:'asset:trash',uid:a}]}}]);
-});
-
-test('单卡右键「移入回收站」必须同步到服务端，否则刷新后服务端目录会把记录合并回来', () => {
-  const src = fs.readFileSync(new URL('../src/library/app.js', import.meta.url), 'utf8');
-  const fn = src.match(/async function removeAssetCard\(uid\)\{([\s\S]*?)\n\}/);
-  assert.ok(fn, '能定位到 removeAssetCard 单卡删除函数');
-  assert.match(fn[1], /trashOnServer\(\[uid\]\)/, '单卡路径必须像批量路径一样写 asset:trash 到 DB');
+ await context.remove([a]);
+ await context.remove([a,b,'unknown']);
+ assert.deepEqual(calls,[[a],[a,b]].map(uids=>({url:'/api/library/assets/mutate',body:{ops:uids.map(uid=>({op:'asset:trash',uid}))}})));
 });
 
 // ------------------------------------------------------------------ 翻译层
@@ -175,4 +169,16 @@ test('trash / restore 改 state + trashed_at、保留 position/rev、syncBlob �
     db.close();
     fs.rmSync(dir, {recursive: true, force: true});
   }
+});
+
+test('batch restore keeps overflow records and their selection in trash',async()=>{
+ const {restoreModels,purgeModels}=await import('../src/library/library-state.js');
+ const first='a'.repeat(32),second='b'.repeat(32);
+ const state={models:[],trashed:[{uid:first},{uid:second}],selected:new Set([first,second])};
+ assert.deepEqual(restoreModels(state,[first,second],1),{restored:1,refused:1});
+ assert.deepEqual(state.models.map(m=>m.uid),[first]);
+ assert.deepEqual(state.trashed.map(m=>m.uid),[second]);
+ assert.deepEqual([...state.selected],[second]);
+ assert.equal(purgeModels(state,[second]),1);
+ assert.equal(state.selected.size,0);
 });

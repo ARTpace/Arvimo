@@ -5,6 +5,7 @@ import {claimIndex,isClaimed,isPendingClaim} from './asset-claim.mjs';
 import {auditLibrary,repairLibrary} from './library-audit.mjs';
 import {createResourceUsage} from './resource-usage.mjs';
 import {FORMATS} from '../src/library/format-registry.js';
+import {inspectAssetFormat} from './image-sniff.mjs';
 import {createPlatformSettings,platformForPath} from './platform-settings.mjs';
 import {createAuth} from './auth.mjs';
 import {isExportWorkerRequest} from './export-worker.mjs';
@@ -42,7 +43,12 @@ import {repairAssetTypes} from './asset-type-repair.mjs';
 import {repairAiMeta} from './ai-meta-repair.mjs';
 import {createWebdavSync} from './webdav-sync.mjs';
 import {createVectorIndex} from './vector-index.mjs';
+import {createOcrIndex} from './ocr-index.mjs';
 import {listLocalFolder,resolveLocalFile,resolveLocalTarget,localMime,parseRange} from './local-browse.mjs';
+import {sendBlenderMaterialBundle} from './blender-import.mjs';
+import {MATERIAL_SLOTS,materialImage} from '../src/library/material-groups.js';
+import {inspectMaterialDrop,materialSphereCover} from './material-pixels.mjs';
+import {modelSuggestions} from '../src/library/model-groups.js';
 import {listArchiveEntries,extractArchiveEntry} from './archive.mjs';
 import {scanLibraryPackages,catalogUidsForRemovedPaths} from './local-assets.mjs';
 import {writePictureBoardCard,isBoardUid} from './picture-board.mjs';
@@ -89,6 +95,7 @@ import {startLogin,loginStatus,closeLogin,syncCookies,sessionStatus,capturePage,
 import {cookieStats,clearCookies,cookieHeaderFor,browserProfileDir,loginStateFor} from './cookie-jar.mjs';
 import {warmStatus,warmHost} from './cookie-warmer.mjs';
 import {renderDom} from './headless-dom.mjs';
+import {demoScreenshot,canEmbed} from './demo-screenshot.mjs';
 import {dependencyReport,updateSetup,setBlenderPath,applyBlenderOverride} from './setup.mjs';
 import { coverLadder, artstationRenditionUrl, ARTSTATION_COVER_RENDITIONS } from './artstation-cdn.mjs';
 import { openPublic, validateUrl, isSketchfabHost, isArtstationHost } from './public-http.mjs';
@@ -504,7 +511,9 @@ export function createLibraryServer({scan=scanPage,search=searchPage,open=openPu
   } catch (error) { console.warn(`[AssetVault] 资产库标识写入失败：${error.message}`); }
   // ADR-15：语义索引。向量住独立表，随 embedding 模型重建，绝不改资产权威表。
   const semantic=createVectorIndex({storage:libraryStorage,ai,onWarn:message=>console.warn(`[AssetVault] ${message}`)});
-  const libraryApi=createLibraryApi({storage:libraryStorage,backups:libraryBackups,importRoots,dataDir:cacheDir||downloads?.dataDir||resolveDataDir(root).dir,downloadDir:userPaths.downloadDir,archiveRoot:userPaths.archiveRoot,storeBase:userPaths.base,semantic,allowLocalRoot:folder=>allowLocalRoot(folder),onWarn:message=>console.warn(`[AssetVault] ${message}`)});
+  // 图内文字索引与语义索引同级：都只写派生数据，都在 AI 接入里自愿构建。
+  const ocr=createOcrIndex({storage:libraryStorage,ai,onWarn:message=>console.warn(`[AssetVault] ${message}`)});
+  const libraryApi=createLibraryApi({storage:libraryStorage,backups:libraryBackups,importRoots,dataDir:cacheDir||downloads?.dataDir||resolveDataDir(root).dir,downloadDir:userPaths.downloadDir,archiveRoot:userPaths.archiveRoot,storeBase:userPaths.base,semantic,ocr,allowLocalRoot:folder=>allowLocalRoot(folder),onWarn:message=>console.warn(`[AssetVault] ${message}`)});
   // 智能收集画板：规则 / 待合并队列 / 守卫 / 执行器 / 调度器。
   // 规则与队列放独立文件，不碰主状态 blob —— 采集失败或内核缺失都不该影响资产库本身。
   const collectDir=downloads?.dataDir||resolveDataDir(root).dir;
@@ -677,13 +686,63 @@ export function createLibraryServer({scan=scanPage,search=searchPage,open=openPu
         if(!demo)return json(res,404,{error:'此案例没有网页演示'});
         const target=new URL(demo);
         if(target.protocol!=='https:'||target.username||target.password)return json(res,400,{error:'此演示需要在浏览器中打开'});
-        const src=target.href.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+        const safeHref=target.href.replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+        const safeCase=encodeURIComponent(slug);
+        // 分流：站点允许被跨源嵌入就继续用 iframe（可交互，旧行为）；被 X-Frame-Options / CSP 拒绝才退化成截图。
+        // 别一刀切全走截图 —— 本来能玩的案例也被降级成静态图，用户就会看到「全都变成这样」。
+        if(await canEmbed(target.href)){
+          res.writeHead(200,{
+            'Content-Type':'text/html; charset=utf-8',
+            'Content-Security-Policy':`default-src 'none'; style-src 'unsafe-inline'; frame-src ${target.origin}; frame-ancestors 'self'; base-uri 'none'`,
+            'Cache-Control':'no-store',
+          });
+          return res.end(`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>网页演示</title><style>body{margin:0;background:#101419}iframe{position:absolute;inset:0;width:100%;height:100%;border:0}</style><iframe title="网页演示" src="${safeHref}" sandbox="allow-scripts allow-same-origin allow-pointer-lock" allow="fullscreen" allowfullscreen referrerpolicy="no-referrer"></iframe></html>`);
+        }
+        // 站点明确拒绝嵌入：同源 wrapper 异步取服务端 Chromium 截的图 + 「打开完整交互版」外链，前端零改动。
         res.writeHead(200,{
           'Content-Type':'text/html; charset=utf-8',
-          'Content-Security-Policy':`default-src 'none'; style-src 'unsafe-inline'; frame-src ${target.origin}; frame-ancestors 'self'; base-uri 'none'`,
+          'Content-Security-Policy':`default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src blob: data:; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'`,
           'Cache-Control':'no-store',
         });
-        return res.end(`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>网页演示</title><style>body{margin:0;background:#101419}iframe{position:absolute;inset:0;width:100%;height:100%;border:0}</style><iframe title="网页演示" src="${src}" sandbox="allow-scripts allow-same-origin allow-pointer-lock" allow="fullscreen" allowfullscreen referrerpolicy="no-referrer"></iframe></html>`);
+        return res.end(`<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>网页演示预览</title><style>
+body{margin:0;height:100vh;background:#101419;color:#c8d4e0;font:14px system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;overflow:hidden}
+#shot{max-width:100%;max-height:calc(100vh - 56px);object-fit:contain;display:none}
+#msg{padding:20px;text-align:center;line-height:1.8}
+.bar{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center;gap:14px;padding:10px;background:#0b0f14e6;border-top:1px solid #26333f;font-size:12px;color:#93a6b8}
+.bar a{color:#7cc4ff;text-decoration:none;padding:6px 14px;border:1px solid #35547a;border-radius:8px;white-space:nowrap}
+.bar a:hover{background:#1c2c3e}
+.spin{display:inline-block;width:14px;height:14px;border:2px solid #3a4a5a;border-top-color:#7cc4ff;border-radius:50%;animation:spin .8s linear infinite;vertical-align:-2px;margin-right:8px}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.spin{animation:none}}
+</style>
+<div id="msg"><span class="spin"></span>正在生成演示截图…</div>
+<img id="shot" alt="网页演示截图">
+<div class="bar"><span>第三方站点限制内嵌，此处仅显示静态预览</span><a href="${safeHref}" target="_blank" rel="noopener noreferrer">打开完整交互版 ↗</a></div>
+<script>
+const img=document.getElementById('shot'),msg=document.getElementById('msg');
+fetch('/api/threejs/demo-shot?case=${safeCase}')
+ .then(r=>r.ok?r.blob():r.json().then(e=>Promise.reject(new Error(e.error||'截图失败'))))
+ .then(b=>{img.onload=()=>{msg.hidden=true;img.style.display='block'};img.onerror=()=>{msg.textContent='截图解码失败，请点下方按钮查看'};img.src=URL.createObjectURL(b)})
+ .catch(e=>{msg.textContent='无法生成演示截图：'+(e.message||'未知错误')+'，请点下方按钮查看'});
+</script></html>`);
+      }
+      // 演示截图：服务端 Chromium 直连 demoUrl 取一帧，绕开站点对 iframe 的 X-Frame-Options/CSP 限制。
+      // 与 /api/threejs/demo 共用同一套 demoUrl 解析和安全校验（https、无账号密码）。
+      if(req.method==='GET'&&u.pathname==='/api/threejs/demo-shot'){
+        const slug=u.searchParams.get('case')||'';
+        if(!/^[a-z0-9][a-z0-9-]{0,179}$/i.test(slug))return json(res,400,{error:'无效的案例编号'});
+        try{
+          const result=await collectPictureAssets('threejs',{url:`https://threejs.cc/item/${slug}/`},{maxItems:1,signal:AbortSignal.timeout(15000)});
+          const demo=result.items[0]?.demoUrl;
+          if(!demo)return json(res,404,{error:'此案例没有网页演示'});
+          const target=new URL(demo);
+          if(target.protocol!=='https:'||target.username||target.password)return json(res,400,{error:'此演示需要在浏览器中打开'});
+          const buffer=await demoScreenshot(target.href);
+          res.writeHead(200,{'Content-Type':'image/jpeg','Cache-Control':'private,max-age=600','Content-Length':buffer.length});
+          return res.end(buffer);
+        }catch(e){
+          return json(res,502,{error:'生成演示截图失败：'+(e?.message||'未知错误')});
+        }
       }
       if(req.method==='GET'&&u.pathname==='/api/picture-site/resolve'){
         if(req.headers['x-sfx-local']!=='1')return json(res,403,{error:'缺少本地请求标识'});
@@ -1102,6 +1161,7 @@ export function createLibraryServer({scan=scanPage,search=searchPage,open=openPu
           if(u.pathname==='/api/ai/expand')return json(res,200,await ai.expand(input.query));
           if(u.pathname==='/api/ai/parse-local')return json(res,200,await ai.parseLocal(input.query));
           if(u.pathname==='/api/ai/brainstorm')return json(res,200,await ai.brainstorm(input.query));
+          if(u.pathname==='/api/ai/tool-lookup')return json(res,200,await ai.toolLookup(input,controller.signal));
         }
         return json(res,404,{error:'AI 接口不存在'});
       }
@@ -1490,9 +1550,15 @@ export function createLibraryServer({scan=scanPage,search=searchPage,open=openPu
           const deletable=[...new Set([...roots,...importRoots.valid().map(folder=>path.resolve(folder)),managedImportDir])];
           const inside=file=>deletable.some(root=>{const full=path.resolve(file);return full!==root&&full.startsWith(root+path.sep);});
           const removed=[];
+          // 没删成的候选单独记：文件还躺在盘上却回「已删除」，用户刷新就会看到它复活。
+          // 只记真实存在的路径 —— 本来就没有本地文件的资产（远程收藏）不算没删成。
+          const skipped=[];
           const rmAsset=async file=>{
             const full=path.resolve(file);
-            if(!inside(full))return;
+            if(!inside(full)){
+              try{await fs.stat(full);skipped.push(full);}catch{/* 目标本来就不在盘上 */}
+              return;
+            }
             // 派生缩略图必须在删文件之前清：缓存名靠「设备号:inode:创建时间」算，
             // 文件一落地删掉就再也对不上了，这些图只会白占几十 MB 直到过期。
             await dropThumbCache(full).catch(()=>{});
@@ -1514,8 +1580,8 @@ export function createLibraryServer({scan=scanPage,search=searchPage,open=openPu
           }
           const root=String(input?.root||''),rel=String(input?.rel||'').replace(/\\/g,'/');
           if(root&&rel&&!rel.split('/').some(part=>!part||part==='..')){
-            const full=path.resolve(root,...rel.split('/'));
-            if(inside(full))await rmAsset(full);
+            // inside 判定交给 rmAsset 统一做：够不着时它会把路径记进 skipped 回给前端。
+            await rmAsset(path.resolve(root,...rel.split('/')));
           }
           if(uid){
             const visit=async(dir,depth)=>{
@@ -1551,13 +1617,13 @@ export function createLibraryServer({scan=scanPage,search=searchPage,open=openPu
 
           }
           // Path-only deletion must also remove registered catalog cards, not only disk files.
-          const removedUids=await libraryStorage.withDb(conn=>catalogUidsForRemovedPaths(conn.all('SELECT uid, payload FROM assets'),removed));
-          if(uid)removedUids.push(uid);
+          const matchedUids=await libraryStorage.withDb(conn=>catalogUidsForRemovedPaths(conn.all('SELECT uid, payload FROM assets'),removed));
+          const removedUids=[...new Set([...(matchedUids||[]),...(uid?[uid]:[])])];
           await libraryStorage.dropCatalog(removedUids);
           downloads.jobs=downloads.jobs.filter(item=>!removedUids.includes(item.uid)&&item.id!==input?.jobId&&!removed.includes(item.filePath));
           downloads.save();
           invalidateScanCache();
-          return json(res,200,{ok:true,removed,removedUids});
+          return json(res,200,{ok:true,removed,removedUids,skipped:[...new Set(skipped)]});
         }catch(error){
           const code=String(error?.code||'');
           const message=/EPERM|EACCES|EBUSY/.test(code)?'文件被占用或没有删除权限':error.message;
@@ -1654,6 +1720,83 @@ export function createLibraryServer({scan=scanPage,search=searchPage,open=openPu
           return json(res,404,{error:`打不开这个位置：${error.message}`});
         }
       }
+      if(['/api/local/material/drop','/api/local/material/drop/commit'].includes(u.pathname)&&req.method==='POST'){
+        if(req.lanVisitor||!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)||req.headers['x-sfx-local']!=='1'||req.headers['sec-fetch-site']==='cross-site'||req.headers.origin&&req.headers.origin!==`http://${req.headers.host}`)return json(res,403,{error:'仅主机同源页面可以拖入材质目录'});
+        try{
+          if(u.pathname.endsWith('/commit')){
+            const {kind,group}=await bodyLarge(req);
+            return json(res,200,await dropImporter.copyGroup(kind,group,isLocalRootAllowed));
+          }
+          const {folder, paths}=await body(req);
+          const inputs=paths??[folder];
+          if(!Array.isArray(inputs)||!inputs.length||inputs.length>2000)throw Error('无效的拖入批次');
+          const scans=[], loose=new Map(), failures=[];
+          for(const input of new Set(inputs)){
+            try{
+              if(typeof input!=='string'||!path.isAbsolute(input))throw Error('路径无效');
+              const stat=await fs.stat(input);
+              if(stat.isFile()){
+                const root=await fs.realpath(path.dirname(input)),rel=path.basename(input);
+                if(!loose.has(root))loose.set(root,{folder:root,files:[],isLoose:true});
+                loose.get(root).files.push({rel,name:rel,bytes:stat.size,formatCheck:inspectAssetFormat(input)});
+              }else if(stat.isDirectory()){
+                const scan=await listLocalFolder({folder:await fs.realpath(input),limit:20000,maxFilesAllowed:20000});
+                if(scan.truncated)throw Error('目录文件过多，请分别拖入子目录');
+                scans.push(scan);
+              }
+            }catch(error){failures.push(error.message);}
+          }
+          const result={groups:[],reviews:[],files:[],models:[],failures};
+          for(const scan of [...scans,...loose.values()]){
+            // 模型优先于材质（与 classifyAsset 一致）：模型组的贴图是附件，不再另出材质卡。
+            const models=scan.isLoose?[]:modelSuggestions(scan.files.map(file=>({...file,root:scan.folder})));
+            const modelMembers=new Set(models.flatMap(group=>group.files.map(file=>file.rel)));
+            const rest=scan.files.filter(file=>!modelMembers.has(file.rel));
+            const {groups,reviews}=await inspectMaterialDrop(rest.map(file=>({...file,root:scan.folder})),path.basename(scan.folder),async part=>{
+              const {file}=resolveLocalFile(part);
+              const real=await fs.realpath(file);
+              const relative=path.relative(scan.folder,real);
+              if(relative==='..'||relative.startsWith('..'+path.sep)||path.isAbsolute(relative))return [];
+              const sharp=(await import('sharp')).default;
+              return sharp(real,{limitInputPixels:80_000_000}).resize(48,48,{fit:'inside'}).toColourspace('srgb').removeAlpha().raw().toBuffer();
+            });
+            const members=new Set([...groups,...reviews].flatMap(group=>group.parts.map(part=>part.rel)));
+            const files=rest.filter(file=>!members.has(file.rel)).map(file=>({root:scan.folder,rel:file.rel,name:scan.isLoose?file.rel:`${path.basename(scan.folder)}/${file.rel}`,bytes:file.bytes,formatCheck:file.formatCheck}));
+            if(models.length||groups.length||reviews.length||files.length)allowLocalRoot(scan.folder);
+            result.groups.push(...groups.map(group=>({...group, fullScan:!scan.isLoose})));
+            result.reviews.push(...reviews);
+            result.files.push(...files);
+            result.models.push(...models);
+          }
+          return json(res,200,result);
+        }catch(error){return json(res,400,{error:error.message});}
+      }
+      if(['/api/local/material/check','/api/local/material/send-blender'].includes(u.pathname)&&req.method==='POST'){
+        if(!['127.0.0.1','::1','::ffff:127.0.0.1'].includes(req.socket.remoteAddress)||req.headers['x-sfx-local']!=='1')return json(res,403,{error:'仅支持本机操作'});
+        try{
+          const {name,parts}=await body(req);
+          if(!Array.isArray(parts)||!parts.length||parts.length>Object.keys(MATERIAL_SLOTS).length)throw Error('无效的贴图列表');
+          const maps={},missing=[];
+          const slots=new Set();
+          for(const part of parts){
+            if(!part||typeof part.root!=='string'||!part.root||typeof part.rel!=='string'||!materialImage(part)||!Object.hasOwn(MATERIAL_SLOTS,part.slot)||slots.has(part.slot))throw Error('无效的贴图槽位或路径');
+            slots.add(part.slot);
+            try{
+              if(!isLocalRootAllowed(part.root))throw Error('目录未索引');
+              const {file}=resolveLocalFile(part);
+              const real=await fs.realpath(file);
+              const relative=path.relative(await fs.realpath(part.root),real);
+              if(!relative||relative==='..'||relative.startsWith('..'+path.sep)||path.isAbsolute(relative)||!(await fs.stat(real)).isFile())throw Error('贴图路径无效');
+              maps[part.slot]=real;
+            }catch{missing.push(part.rel);}
+          }
+          if(u.pathname.endsWith('/check'))return json(res,200,{missing});
+          if(missing.length)return json(res,400,{error:`贴图缺失或无法访问：${missing.join('、')}`});
+          const title=typeof name==='string'?name.trim().slice(0,120):'';
+          if(!title)throw Error('请输入材质名称');
+          return json(res,200,await sendBlenderMaterialBundle({name:title,maps}));
+        }catch(error){return json(res,400,{error:error.message});}
+      }
       if(u.pathname==='/api/local/file'&&req.method==='GET'){
         const root=u.searchParams.get('root');
         if(!isLocalRootAllowed(root))return json(res,403,{error:'请先索引这个文件夹，再预览里面的文件'});
@@ -1739,11 +1882,25 @@ export function createLibraryServer({scan=scanPage,search=searchPage,open=openPu
         try{
           const original=u.searchParams.get('full')==='1';
           const out=await thumbFor(target.file,{width,format:original?'png':'webp',root,original});
-          const etag='"'+createHash('sha1').update(out.buffer).digest('hex')+'"';
+          const sphere=u.searchParams.get('shape')==='sphere';
+          let buffer=out.buffer;
+          if(sphere){
+            const readMap=async slot=>{
+              const rel=u.searchParams.get(slot);
+              if(!rel)return null;
+              try{
+                const map=resolveLocalFile({root,rel});
+                return (await thumbFor(map.file,{width:LIST_THUMB_SIZE,format:'png',root})).buffer;
+              }catch{return null;}
+            };
+            const [normal,normalDX,roughness]=await Promise.all(['normal','normalDX','roughness'].map(readMap));
+            buffer=await materialSphereCover(buffer,{normal:normal||normalDX,flipNormalY:!normal&&!!normalDX,roughness});
+          }
+          const etag='"'+createHash('sha1').update(buffer).digest('hex')+'"';
           const cacheHeaders={'ETag':etag,'Cache-Control':Number(u.searchParams.get('v'))>0?'private,max-age=86400':'private,max-age=0,must-revalidate'};
           if(req.headers['if-none-match']===etag){res.writeHead(304,cacheHeaders);return res.end();}
-          res.writeHead(200,{...cacheHeaders,'Content-Type':out.mime||'image/png','Content-Length':out.buffer.length});
-          return res.end(out.buffer);
+          res.writeHead(200,{...cacheHeaders,'Content-Type':sphere?'image/webp':out.mime||'image/png','Content-Length':buffer.length});
+          return res.end(buffer);
         }catch(error){
           // A card must never decode the full source as a thumbnail fallback.
           // The client retries transient failures, then keeps an actionable placeholder.
@@ -2432,7 +2589,13 @@ export function createLibraryServer({scan=scanPage,search=searchPage,open=openPu
         const policy=u.pathname==='/model-preview.html'
           ?CONTENT_SECURITY_POLICY.replace("frame-ancestors 'none'","frame-ancestors 'self'")
           :CONTENT_SECURITY_POLICY;
-        res.setHeader('Content-Security-Policy',policy);
+        const desktop = !req.lanVisitor && process.env.SFX_REPLACE_LIBRARY_OWNER === '1';
+        const reloadPort = Number(process.env.ARVIMO_DEV_RELOAD_PORT);
+        const reloadOrigin = desktop && Number.isInteger(reloadPort) && reloadPort > 0 && reloadPort <= 65535
+          ? ` http://127.0.0.1:${reloadPort}` : '';
+        res.setHeader('Content-Security-Policy',desktop
+          ? policy.replace("connect-src 'self' blob: data:", `connect-src 'self' blob: data: http://ipc.localhost${reloadOrigin}`)
+          : policy);
         const file=u.pathname==='/'?'/index.html':u.pathname;
         const bytes=await fs.readFile(path.join(staticRoot,file));
         // 代码文件一律「每次校验」：以前这里没写 Cache-Control，WebView2 会按 URL 做

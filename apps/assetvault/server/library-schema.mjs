@@ -14,6 +14,7 @@ import {V8_SQL} from './schema/v8-tag-backfill.mjs';
 import {V9_SQL} from './schema/v9-tag-management.mjs';
 import {V10_SQL} from './schema/v10-label-rules.mjs';
 import {V11_SQL} from './schema/v11-seed-key-compat.mjs';
+import {V12_SQL} from './schema/v12-ocr-text.mjs';
 import {V2_SQL} from './schema/v2-scale.mjs';
 import {V3_SQL} from './schema/v3-query-index.mjs';
 import {V4_SQL} from './schema/v4-tag-cover-index.mjs';
@@ -115,6 +116,7 @@ export const MIGRATIONS = Object.freeze([
   entry(9, 'custom-tag-management', V9_SQL),
   entry(10, 'taxonomy-split-rules', V10_SQL),
   entry(11, 'legacy-v8-seed-key-compat', V11_SQL),
+  entry(12, 'image-text-index', V12_SQL),
 ]);
 export const SUPPORTED_SCHEMA_VERSION = MIGRATIONS.at(-1).version;
 

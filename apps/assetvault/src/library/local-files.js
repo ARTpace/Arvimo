@@ -265,11 +265,11 @@ export function createLocalFiles({activeBoardId=()=>'',$,icon,esc,gltfPreview,no
  function sequenceCard(seq){
   const cover=seq.cover||seq.frames[0];
   const thumb=`/api/local/thumb?w=384&root=${encodeURIComponent(cover.root||seq.root)}&rel=${encodeURIComponent(cover.rel)}`;
-  return `<article class="local-file-card local-sequence-card" data-sequence="${esc(seq.key)}" data-uid="${esc(seq.uid)}" tabindex="0" role="button"
-   aria-label="播放图片序列 ${esc(seq.label)}，共 ${seq.count} 帧" title="${esc(`${seq.dir?`${seq.dir}/`:''}${seq.prefix}*`)} · ${seq.count} 帧 · ${esc(fmtBytes(seq.bytes))} · ${esc(fmtTime(seq.mtime))}">
-   <div class="local-seq-cover"><img src="${thumb}" loading="lazy" alt=""><span class="local-seq-badge">${icon('play')}${seq.count}</span></div>
-   <div class="local-file-copy"><strong>${esc(seq.label)}</strong><small>图片序列 · ${esc(fmtBytes(seq.bytes))}</small></div>
-  </article>`;
+  return assetCard({keyName:'sequence',keyValue:esc(seq.key),selectionUid:esc(seq.uid),
+   media:cardMedia({src:esc(thumb),alt:esc(seq.label)}),
+   overlay:`<button class="preview-hit" aria-label="播放 ${esc(seq.label)}"></button><span class="local-seq-badge">${icon('play')}${seq.count}</span>`,
+   title:esc(seq.label),byline:`<span class="card-author">${seq.count} 帧 · ${esc(fmtBytes(seq.bytes))}</span>`,
+  });
  }
 
  // 播放器只有一个实例：换序列/关弹窗都要停掉上一个的定时器与键盘监听。
@@ -385,7 +385,7 @@ export function createLocalFiles({activeBoardId=()=>'',$,icon,esc,gltfPreview,no
   const uid=favoriteUid('file',keyOf(file));
   registerFavoriteTarget(uid,{uid,name:file.name,platform:'local',assetType:model?'models':file.kind,thumbnail:src,localRoot:file.root,localRel:file.rel},{skipCollect:true});
   const facts=[`${label} · ${file.ext||'—'}`,fmtBytes(file.bytes),fmtTime(file.mtime),file.rel];
-  return assetCard({keyName:'file',keyValue:esc(keyOf(file)),className:`thumb-contain local-asset-card${model?' local-model-card':''}`,
+  return assetCard({keyName:'file',keyValue:esc(keyOf(file)),selectionUid:esc(uid),className:`thumb-contain local-asset-card${model?' local-model-card':''}`,
    media:cardMedia({src:esc(src),alt:esc(file.name),className:model?'thumbnail model-thumb':'thumbnail',icon:icon(KIND_ICON[file.kind]||'grid'),text:esc(file.ext||label)}),
    overlay:`<button class="preview-hit" aria-label="预览 ${esc(file.name)}"></button>${favoriteButtonHtml({uid,saved:favorites().has(uid),icon,esc})}<button type="button" class="card-facts-btn" data-card-facts title="查看信息" aria-label="查看信息">${icon('help')}</button><div class="card-facts">${facts.map(line=>`<p>${esc(line)}</p>`).join('')}</div>`,
    title:esc(file.name),titleAttrs:`title="${esc(file.rel)}"`});
@@ -393,7 +393,7 @@ export function createLocalFiles({activeBoardId=()=>'',$,icon,esc,gltfPreview,no
 
  /** 一个资产包一张卡：封面是官方缩略图或包内图片，点开看包内文件或直接进 3D 预览。
   *  DOM 与远端资产卡共用 card-shell，下载键、标题行、类型角标的位置和样式都一样。 */
-function packageCard(pkg){
+function packageCard(pkg, referenceUid){
   const label=PACKAGE_LABEL[pkg.category]||'资产';
   const kindIcon=icon(PACKAGE_ICON[pkg.category]||'cube');
  // 登记 / 补原图这些低频动作已收进右键菜单，不在卡片信息面板里摆中文文字键。
@@ -440,6 +440,7 @@ function packageCard(pkg){
   return assetCard({
    keyName:'package',
    keyValue:esc(packageKey(pkg)),
+   selectionUid:esc(referenceUid||favUid),
    className:collage?`pkg-collection pkg-c${collage}${collage===6&&localStorage.getItem(`${collageKey(pkg)}:wide`)==='1'?' pkg-wide':''}`:'thumb-contain',
    media,
    overlay,
@@ -562,7 +563,7 @@ function openGallery(pkg,images,index=0){
  $('#file-preview-title').innerHTML=`${icon(PACKAGE_ICON[pkg.category]||'image')}图片预览`;
  // 这一行「资产包预览 · 只读」压在画面正中，纯噪音，直接留空。
  $('#file-preview-hint').textContent='';
- stage.innerHTML=`<div class="local-gallery-main" data-gallery-main data-preview-pan>
+ stage.innerHTML=`${pkg.sourcePageUrl?`<a class="gallery-source-link" title="打开原网页" aria-label="打开原网页" href="${esc(pkg.sourcePageUrl)}" target="_blank" rel="noopener noreferrer">${icon('external')}</a>`:''}<div class="local-gallery-main" data-gallery-main data-preview-pan>
    <img class="local-gallery-photo" alt="" draggable="false">
    <video class="local-gallery-video" controls playsinline loop preload="auto" hidden></video>
    <iframe data-gallery-viewer title="交互式 3D 预览" allow="fullscreen" allowfullscreen hidden style="position:absolute;inset:0;width:100%;height:100%;border:0"></iframe>
@@ -1298,22 +1299,26 @@ function unlockPageScroll(){document.documentElement.classList.remove('file-prev
   }
  }
 
- function openFromEvent(event){
-  const seqCard=event.target.closest('[data-sequence]');
-  if(seqCard){
-   const seq=sequences.find(item=>item.key===seqCard.dataset.sequence);
-   if(seq){openSequence(seq);return true;}
+ function resolveCard(target){
+  const card=target?.closest?.('[data-sequence],[data-package],[data-file]');
+  if(!card)return null;
+  const {sequence,package:pkgKey,file:fileKey}=card.dataset;
+  if(sequence){
+   const seq=sequences.find(item=>item.key===sequence);
+   return seq?{seq,open:()=>openSequence(seq)}:null;
   }
-  const card=event.target.closest('[data-package]');
-  if(card){
-   const pkg=packages.find(entry=>packageKey(entry)===card.dataset.package)||albumReferences.get(card.dataset.package);
-   if(pkg){openPackage(pkg);return true;}
+  if(pkgKey){
+   const indexed=packages.find(item=>packageKey(item)===pkgKey);
+   const pkg=indexed||albumReferences.get(pkgKey);
+   return pkg?{pkg,indexed,open:()=>openPackage(pkg)}:null;
   }
-  const item=event.target.closest('[data-file]');
-  if(!item)return false;
-  const file=files.find(entry=>keyOf(entry)===item.dataset.file);
-  if(!file)return false;
-  openFile(file);
+  const file=files.find(item=>keyOf(item)===fileKey);
+  return file?{file,open:()=>openFile(file)}:null;
+ }
+ function openCard(target){
+  const resource=resolveCard(target);
+  if(!resource)return false;
+  resource.open();
   return true;
  }
 
@@ -1396,7 +1401,7 @@ function unlockPageScroll(){document.documentElement.classList.remove('file-prev
      return;
     }
     // 登记 / 补原图已收进右键菜单（走 packageAction），这里只留整包下载一颗卡片按键。
-    if(openFromEvent(event))event.preventDefault();
+    if(openCard(event.target))event.preventDefault();
    });
    grid.addEventListener('keydown',event=>{
     if(event.key!=='Enter'&&event.key!==' ')return;
@@ -1404,7 +1409,7 @@ function unlockPageScroll(){document.documentElement.classList.remove('file-prev
     const folder=event.target.closest('[data-album-folder]');
     if(folder){event.preventDefault();albumHistory.push(albumFolder);albumFolder=folder.dataset.albumFolder;onBrowse?.();return;}
     if(event.target.closest?.('[data-package-download]'))return;
-    if(openFromEvent(event))event.preventDefault();
+    if(openCard(event.target))event.preventDefault();
    });
   }
   // 缩略图与大图同在一个弹窗里，点击用弹窗级委托：换图只改 src，元素不重建。
@@ -1453,7 +1458,7 @@ function unlockPageScroll(){document.documentElement.classList.remove('file-prev
   });
  }
 
- function openImageGallery({title,images,index=0,onChange,note=false,noteLoading=false,relatedNotes}){
+ function openImageGallery({title,images,index=0,onChange,note=false,noteLoading=false,relatedNotes,sourcePageUrl}){
   const items=images.map((item,i)=>({...item,rel:String(i),name:item.title||`图片 ${i+1}`}));
   // v=2 与卡片缩略图保持同一套版本戳：之前服务端把一次 4xx 的图连同 7 天 max-age 一起发回去，
   // 浏览器就把「裂图」记了一周。卡片早就加了 v=2 绕开，预览和缩略图条没加，于是卡片正常、
@@ -1463,7 +1468,7 @@ function unlockPageScroll(){document.documentElement.classList.remove('file-prev
   const imgUrl=(rel,useThumb)=>{const it=items[Number(rel)]||{};const local=String(it.localThumb||'');const raw=(useThumb||noteLoading)&&local.startsWith('/api/personal-content/media?')?local:useThumb&&it.thumb?it.thumb:it.url;return /^\/(?!\/)/.test(String(raw||''))?raw:`/api/image?url=${encodeURIComponent(raw)}&v=3&preview=1${useThumb?'':'&full=1'}`;};
   const thumbUrl=rel=>imgUrl(rel,true);
   const videoUrls=rel=>{const it=items[Number(rel)]||{};return [...new Set([it.play||it.url,...(it.alternates||[])].filter(Boolean))].map(url=>/^\/(?!\/)/.test(url)?url:`/api/video?url=${encodeURIComponent(url)}`);};
-  openGallery({title,category:'images',note,noteLoading,relatedNotes,imageUrl:imgUrl,thumbUrl,videoUrl:rel=>videoUrls(rel)[0],videoUrls,details:onChange},items,index);
+  openGallery({title,category:'images',note,noteLoading,relatedNotes,sourcePageUrl,imageUrl:imgUrl,thumbUrl,videoUrl:rel=>videoUrls(rel)[0],videoUrls,details:onChange},items,index);
  }
  /** 右键菜单直接调动作，不再靠卡片上隐藏按钮的模拟点击。key = root|rel。 */
  function packageAction(key,action){
@@ -1481,6 +1486,6 @@ function unlockPageScroll(){document.documentElement.classList.remove('file-prev
   if(seq)openSequence(seq);
   return !!seq;
  }
- function referenceCard(model){const key=packageKey(model.albumPackage);const pkg=packages.find(entry=>packageKey(entry)===key)||model.albumPackage;albumReferences.set(key,pkg);return packageCard(pkg).replace('<article ',`<article data-uid="${esc(model.uid)}" `);}
- return {referenceCard,resetAlbumFolder:()=>{albumFolder='';albumHistory.length=0;const nav=document.getElementById('album-folder-nav');if(nav)nav.hidden=true;},albumFolderActive:()=>!!albumFolder,albumFolderScope:()=>albumFolder,searchPackageImages,packageImages,organizePackages,folderCard,setup,scan,matches,matchesPackage,card,packageCard,openFile,openPackage,openImageGallery,sequences:()=>sequences,sequenceMembers:()=>sequenceMembers,sequenceCard,openSequence,findSequence,openSequenceByUid,entries:()=>files,packages:()=>packages,count:()=>files.length,truncated:()=>truncated,loading:()=>loading,packageAction};
+ function referenceCard(model){const key=packageKey(model.albumPackage);const pkg=packages.find(entry=>packageKey(entry)===key)||model.albumPackage;albumReferences.set(key,pkg);return packageCard(pkg,model.uid);}
+ return {resolveCard,openCard,referenceCard,resetAlbumFolder:()=>{albumFolder='';albumHistory.length=0;const nav=document.getElementById('album-folder-nav');if(nav)nav.hidden=true;},albumFolderActive:()=>!!albumFolder,albumFolderScope:()=>albumFolder,searchPackageImages,packageImages,organizePackages,folderCard,setup,scan,matches,matchesPackage,card,packageCard,openFile,openPackage,openImageGallery,sequences:()=>sequences,sequenceMembers:()=>sequenceMembers,sequenceCard,openSequence,findSequence,openSequenceByUid,entries:()=>files,packages:()=>packages,count:()=>files.length,truncated:()=>truncated,loading:()=>loading,packageAction};
 }

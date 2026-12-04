@@ -713,7 +713,10 @@ async function prepareBridge(blender){
 /** 材质导入：在已打开的 Blender 里建一个接好贴图的材质球。
  *  ZIP 交付解到压缩包旁的持久目录，贴图路径长期有效，导入后不做清理。 */
 export async function launchBlenderMaterialImport(location,{blender=blenderPath}={}){
- const bundle=findMaterialBundle(location);
+ return sendBlenderMaterialBundle(findMaterialBundle(location),{blender});
+}
+
+export async function sendBlenderMaterialBundle(bundle,{blender=blenderPath}={}){
  await prepareBridge(blender);
  const result=await bridgeRequest({op:'material',name:bundle.name,maps:bundle.maps,preview:true,assignSelection:true},{timeout:BRIDGE_IMPORT_TIMEOUT});
  return {ok:true,mode:'existing-blender',kind:'material',bridgePort:BRIDGE_PORT,name:bundle.name,dir:bundle.dir,maps:Object.keys(bundle.maps),material:result.material??null,applied:result.applied??null,receivedAt:Date.now()};

@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect, useLayoutEffect, useMemo } from 'react';
 import type { Element, FrameElement } from '../types';
 import { flattenLayerElements, getVirtualRowWindow } from '../utils/layerPanelModel';
+import { BpIcon } from './BpIcon';
 
 const PANEL_ROW_HEIGHT = 34;
 const PANEL_ROW_OVERSCAN = 8;
@@ -26,60 +27,37 @@ interface SidePanelProps {
 }
 
 
+/** 图层素材类型图标统一走 BpIcon：皮肤/插件可覆盖，不再内联 SVG。
+ *  图标本体在 plugin-runtime/icon-registry.ts 的 BUILTIN_ICONS（element.* / tool.*）。 */
 const getElementIcon = (element: Element): React.ReactNode => {
-    const commonProps = {
-        width: "16",
-        height: "16",
-        viewBox: "0 0 24 24",
-        fill: "none",
-        stroke: "currentColor",
-        strokeWidth: "2",
-        strokeLinecap: "round" as const,
-        strokeLinejoin: "round" as const,
-    };
-
+    let name: string;
     switch (element.type) {
-        case 'image': 
-            return <svg {...commonProps}><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>;
-        case 'video': 
-            return <svg {...commonProps}><path d="m22 8-6 4 6 4V8Z"/><rect x="2" y="6" width="14" height="12" rx="2" ry="2"/></svg>;
-        case 'audio':
-            return <svg {...commonProps}><path d="M9 18V5l12-2v13" /><circle cx="6" cy="18" r="3" /><circle cx="18" cy="16" r="3" /></svg>;
-        case 'markdown':
-            return <svg {...commonProps}><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>;
-        case 'code':
-            return <svg {...commonProps}><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>;
-        case 'bookmark':
-            return <svg {...commonProps}><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>;
-        case 'font':
-            return <svg {...commonProps}><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg>;
-        case 'model3d':
-            return <svg {...commonProps}><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>;
-        case 'file':
-            return <svg {...commonProps}><path d="M13 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><polyline points="13 2 13 9 20 9"/></svg>;
-        case 'text': 
-            return <svg {...commonProps}><polyline points="4 7 4 4 20 4 20 7"></polyline><line x1="9" y1="20" x2="15" y2="20"></line><line x1="12" y1="4" x2="12" y2="20"></line></svg>;
+        case 'image': name = 'element.image'; break;
+        case 'video': name = 'element.video'; break;
+        case 'audio': name = 'element.audio'; break;
+        case 'markdown': name = 'element.markdown'; break;
+        case 'code': name = 'element.code'; break;
+        case 'bookmark': name = 'element.bookmark'; break;
+        case 'font': name = 'element.font'; break;
+        case 'model3d': name = 'element.model3d'; break;
+        case 'file': name = 'element.file'; break;
+        case 'text': name = 'tool.text'; break;
         case 'shape':
             switch (element.shapeType) {
-                case 'rectangle': return <svg {...commonProps}><rect x="3" y="3" width="18" height="18" rx="2" ry="2" /></svg>;
-                case 'circle': return <svg {...commonProps}><circle cx="12" cy="12" r="10" /></svg>;
-                case 'triangle': return <svg {...commonProps}><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>;
+                case 'rectangle': name = 'tool.rectangle'; break;
+                case 'circle': name = 'tool.circle'; break;
+                case 'triangle': name = 'tool.triangle'; break;
+                default: name = 'tool.shapes';
             }
             break;
-        case 'group': 
-            return <svg {...commonProps}><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>;
-        case 'frame': 
-            return <svg {...commonProps} strokeDasharray="2 4"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect></svg>;
-        case 'path': 
-            return <svg {...commonProps}><path d="M12 20h9"></path><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path></svg>;
-        case 'arrow': 
-            return <svg {...commonProps}><line x1="5" y1="12" x2="19" y2="12"></line><polyline points="12 5 19 12 12 19"></polyline></svg>;
-        case 'line': 
-            return <svg {...commonProps}><line x1="5" y1="19" x2="19" y2="5"></line></svg>;
-        default: 
-            return <svg {...commonProps}><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path></svg>;
+        case 'group': name = 'element.group'; break;
+        case 'frame': name = 'element.frame'; break;
+        case 'path': name = 'element.path'; break;
+        case 'arrow': name = 'tool.arrow'; break;
+        case 'line': name = 'tool.line'; break;
+        default: name = 'tool.shapes';
     }
-    return <svg {...commonProps}><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"></path></svg>;
+    return <BpIcon name={name} size={16} />;
 };
 
 const LayerItem: React.FC<{
@@ -119,11 +97,6 @@ const LayerItem: React.FC<{
         }
     };
     
-    const iconProps = {
-        width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", 
-        stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round" as const, strokeLinejoin: "round" as const
-    };
-
     return (
         <div
             draggable
@@ -156,9 +129,9 @@ const LayerItem: React.FC<{
                     className={`p-1 rounded-full hover:bg-white/20 ${element.isLocked ? 'text-[var(--ui-text)]' : 'text-[var(--bp-text-muted)]'}`}
                     title={element.isLocked ? "Unlock" : "Lock"}
                 >
-                    {element.isLocked ? 
-                        <svg {...iconProps}><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg> : 
-                        <svg {...iconProps}><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 9.9-1"></path></svg>
+                    {element.isLocked
+                        ? <BpIcon name="ui.lock" size={16} />
+                        : <BpIcon name="ui.lock-open" size={16} />
                     }
                 </button>
                 <button
@@ -166,9 +139,9 @@ const LayerItem: React.FC<{
                     className="p-1 rounded-full hover:bg-white/20 text-gray-400"
                     title={element.isVisible === false ? "Show" : "Hide"}
                 >
-                    {element.isVisible === false ? 
-                        <svg {...iconProps}><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path><line x1="1" y1="1" x2="23" y2="23"></line></svg> : 
-                        <svg {...iconProps}><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                    {element.isVisible === false
+                        ? <BpIcon name="ui.eye-off" size={16} />
+                        : <BpIcon name="ui.eye" size={16} />
                     }
                 </button>
             </div>
@@ -277,7 +250,7 @@ export const LayerPanel: React.FC<SidePanelProps> = ({
                     </button>
                 </div>
                 <button onClick={onClose} className="rounded-lg p-1 text-[var(--bp-text-muted)] hover:bg-[var(--ui-hover)] hover:text-[var(--ui-text)]">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                    <BpIcon name="ui.close" size={18} strokeWidth={2.5} />
                 </button>
             </div>
             {activeTab === 'layers' ? (
@@ -344,7 +317,7 @@ export const LayerPanel: React.FC<SidePanelProps> = ({
                                             onClick={() => onSelectFrame(frame.id)}
                                             className="flex flex-grow items-center gap-2 truncate text-left text-sm text-[var(--ui-text)] transition-colors"
                                         >
-                                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="flex-shrink-0"><path d="M6 9V5a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v4"/><path d="M3 13h18"/><path d="M18 17v4a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-4"/></svg>
+                                            <BpIcon name="ui.archive" size={16} className="flex-shrink-0" />
                                             <span className="truncate">{frame.name}</span>
                                         </button>
                                         <button
@@ -352,7 +325,7 @@ export const LayerPanel: React.FC<SidePanelProps> = ({
                                             title={t('sidePanel.deleteFrame')}
                                             className="ml-2 flex-shrink-0 rounded-full p-1 text-red-300 opacity-0 transition-opacity hover:bg-red-500/50 group-hover:opacity-100"
                                         >
-                                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+                                            <BpIcon name="ui.trash" size={14} />
                                         </button>
                                     </div>
                                 );

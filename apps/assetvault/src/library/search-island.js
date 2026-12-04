@@ -60,6 +60,84 @@ export function initSearchIsland(panel,{storage}={}){
  let island=false,requestedIsland=false,modeRevision=0,modeTransition=null;
  const modeAnimations=new Map();
  const reduced=doc.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)');
+ // 宽度弹簧：CSS 过渡一旦启动就锁死参数，中途反向只能重新计时，速度也丢。
+ // 这里每帧积分一次：展开欠阻尼（允许过冲），收起临界阻尼（干脆不回弹），
+ // 目标变了只换 target、保留当前速度 —— 所以展开到一半收手会顺着惯性拐弯，不会顿一下。
+ const ISLAND_WIDTH={base:320,near:332,hover:340,notice:460,open:720,tasks:{2:470,3:560,4:650}};
+ // 悬停意图：停留 200ms 才展开（不抢焦点，输入法不会弹），期间先胀大做预告；离开 120ms 就收。
+ const HOVER_INTENT=200,LEAVE_DELAY=120;
+ const SPRING_OPEN={k:330,zeta:.70},SPRING_CLOSE={k:620,zeta:1};
+ let springX=0,springV=0,springTarget=0,springFrame=0,springLast=0,springSlot=null,springMax=0;
+ const slotWatch=doc.defaultView?.ResizeObserver?new doc.defaultView.ResizeObserver(()=>syncIslandWidth(true)):null;
+ function watchIslandSlot(){
+  const box=panel.parentElement;
+  if(!slotWatch||!box||box===springSlot)return false;
+  if(springSlot)slotWatch.unobserve(springSlot);
+  springSlot=box;slotWatch.observe(box);
+  return true;
+ }
+ function islandMaxWidth(){
+  const box=panel.parentElement;
+  return Math.max(180,box?.clientWidth||doc.documentElement.clientWidth||360);
+ }
+ function islandTargetWidth(){
+  const max=springMax||islandMaxWidth();
+  if(panel.classList.contains('island-open'))return Math.min(ISLAND_WIDTH.open,max);
+  // 进度槽位在胶囊里并排，条数越多岛体越宽；class 由 island-progress 维护，面板的 MutationObserver 会跟着重算。
+  for(const size of [4,3,2])if(panel.classList.contains(`island-tasks-${size}`))return Math.min(ISLAND_WIDTH.tasks[size],max);
+  if(panel.classList.contains('island-busy')||panel.classList.contains('island-fail'))return Math.min(ISLAND_WIDTH.notice,max);
+  if(panel.classList.contains('island-hover'))return Math.min(ISLAND_WIDTH.hover,max);
+  return Math.min(panel.classList.contains('island-near')?ISLAND_WIDTH.near:ISLAND_WIDTH.base,max);
+ }
+ function paintIslandWidth(){
+  panel.style.width=`${springX.toFixed(2)}px`;
+ }
+ function springTick(now){
+  springFrame=0;
+  const dt=Math.min(Math.max((now-(springLast||now))/1000,0),.1);
+  springLast=now;
+  const cfg=springTarget>springX?SPRING_OPEN:SPRING_CLOSE;
+  const omega=Math.sqrt(cfg.k),damp=2*cfg.zeta*omega;
+  // 子步长 ≤1/480 s：30 Hz 与 144 Hz 走同一条轨迹，掉一帧也不会一步跨太远。
+  const steps=Math.min(48,Math.max(1,Math.ceil(dt*480))),h=dt/steps;
+  for(let i=0;i<steps;i++){
+   springV+=(-cfg.k*(springX-springTarget)-damp*springV)*h;
+   springX+=springV*h;
+  }
+  // 每帧只写 width，不再读布局（容器宽度缓存在 springMax，尺寸变化时刷新）。
+  const max=springMax||springX;
+  if(springX>max){springX=max;springV=0;}
+  else if(springX<0){springX=0;springV=0;}
+  paintIslandWidth();
+  // 收敛阈值按目标宽度取相对值（2% 位置 / 2%·宽度每秒），大小屏停下来的手感一致。
+  const eps=Math.max(.35,springTarget*.002);
+  if(Math.abs(springTarget-springX)<eps&&Math.abs(springV)<Math.max(6,springTarget*.02)){springX=springTarget;springV=0;paintIslandWidth();return;}
+  springFrame=doc.defaultView.requestAnimationFrame(springTick);
+ }
+ function syncIslandWidth(immediate){
+  // 换了容器（预览借用 / 还回首页）就直接跳到位，别让弹簧做一次横跨屏幕的滑行。
+  const moved=watchIslandSlot();
+  if(panel.closest('.search-sticky')?.dataset.searchLayout!=='island'){
+   if(springFrame)doc.defaultView.cancelAnimationFrame(springFrame);
+   springFrame=0;springX=0;springV=0;
+   panel.style.removeProperty('width');
+   return;
+  }
+  springMax=islandMaxWidth();
+  springTarget=islandTargetWidth();
+  if(immediate||moved||reduced?.matches||doc.hidden){
+   if(springFrame)doc.defaultView.cancelAnimationFrame(springFrame);
+   springFrame=0;springX=springTarget;springV=0;paintIslandWidth();
+   return;
+  }
+  if(!springX)springX=springTarget;
+  if(!springFrame){springLast=0;springFrame=doc.defaultView.requestAnimationFrame(springTick);}
+ }
+ new MutationObserver(()=>syncIslandWidth(false)).observe(panel,{attributes:true,attributeFilter:['class']});
+ // 预览借用 / 还回同一个岛时父容器会变，类名不一定变，这里给个明确的重新定宽入口。
+ panel.addEventListener('search-island-relayout',()=>syncIslandWidth(true));
+ doc.defaultView?.addEventListener?.('resize',()=>syncIslandWidth(true));
+ reduced?.addEventListener?.('change',()=>syncIslandWidth(true));
  function stopModeMotion(){
   modeTransition?.skipTransition();
   for(const animation of [...modeAnimations.values()])animation.cancel();
@@ -88,7 +166,7 @@ export function initSearchIsland(panel,{storage}={}){
    transition.finished.then(finish,finish);
    return;
   }
-  const nodes=[panel,sticky.querySelector('#content-kind-tabs'),doc.getElementById('library-view')].filter(node=>node?.animate);
+  const nodes=[panel,doc.getElementById('content-kind-tabs'),doc.getElementById('library-view')].filter(node=>node?.animate);
   const moving=!reduced?.matches&&!doc.hidden;
   // Read the currently displayed geometry before cancelling an interrupted transition.
   const starts=moving?nodes.map(node=>node.getBoundingClientRect()):[];
@@ -115,10 +193,25 @@ export function initSearchIsland(panel,{storage}={}){
   if(modeAnimations.size)sticky.dataset.layoutMotion='true';
   else sticky.classList.remove('search-layout-morphing');
  }
+ // 灵动岛下把模式轨并进结果标题行：左计数 / 中类别 / 右「每批条数 + 视图键」。
+ // 搬的是原节点，不是副本 —— content-kind-tabs 的渲染器与事件都还挂在同一个 host 上；
+ // 退出岛模式再放回搜索卡片上方，普通布局一个字节都不变。
+ const tabs=doc.getElementById('content-kind-tabs');
+ const heading=doc.querySelector('#library-view .library-heading');
+ const headingRight=heading?.querySelector('.heading-right');
+ const stickySlot=sticky.querySelector('.search-island-slot');
+ const tabsHome=tabs&&heading&&headingRight&&stickySlot?{parent:sticky,next:stickySlot}:null;
+ function placeTabs(inIsland){
+  if(!tabsHome)return;
+  if(inIsland){if(tabs.parentElement!==headingRight)headingRight.before(tabs);}
+  else if(tabs.parentElement!==sticky)tabsHome.parent.insertBefore(tabs,tabsHome.next);
+ }
  function setMode(value){
   island=value==='island';sticky.dataset.searchLayout=island?'island':'normal';
+  placeTabs(island);
   toggle.title=island?'恢复完整搜索':'切换为灵动岛模式';
   toggle.setAttribute('aria-label',toggle.title);toggle.setAttribute('aria-pressed',String(island));
+  syncIslandWidth(true);
  }
  let saved='normal';try{storage??=globalThis.localStorage;saved=storage?.getItem(MODE_KEY);}catch{}
  setMode(saved);
@@ -129,26 +222,78 @@ export function initSearchIsland(panel,{storage}={}){
  reduced?.addEventListener?.('change',()=>{if(reduced.matches)stopModeMotion();});
  doc.addEventListener('visibilitychange',()=>{if(doc.hidden)stopModeMotion();});
  let failTimer=0,collapseTimer=0;
+ // 收起态带上「上一次搜的词」，比一句固定的「搜索完成」有信息量。
+ let lastQuery='';
+ form.addEventListener('submit',()=>{
+  const value=input.value.trim().replace(/\s+/g,' ');
+  lastQuery=value?value.slice(0,24):'';
+  setTimeout(paintLine,0);
+ },true);
  const theme=panel.querySelector('#theme-results');
  const bubble=panel.querySelector('#search-mascot-bubble');
  function paintLine(){
+  // 预览弹窗借用同一个岛显示 AI 解析文案时，不让搜索状态把自己覆盖回去。
+  const aiLine=panel.dataset.aiInsightLine;
   const hint=bubble?.classList.contains('show')?bubble.querySelector('.update-bubble-text')?.textContent?.trim():'';
-  if(panel.classList.contains('island-busy'))line.textContent=status.textContent||'正在搜索…';
-  else if(panel.classList.contains('island-fail'))line.textContent=doc.getElementById('scan-status')?.textContent?.trim()||status.textContent||'搜索未完成';
-  else line.textContent=hint||'想找什么素材？告诉我吧';
+  const last=lastQuery?`「${lastQuery}」`:'';
+  const next=aiLine||(panel.classList.contains('island-busy')?status.textContent||`正在搜${last}…`:panel.classList.contains('island-fail')?doc.getElementById('scan-status')?.textContent?.trim()||status.textContent||'搜索未完成':hint||(last?`${last} · 点开继续`:'想找什么素材？告诉我吧'));
+  if(line.textContent!==next){
+   line.textContent=next;
+   if(!reduced?.matches){
+    line.getAnimations?.().forEach(animation=>animation.cancel());
+    line.animate([{opacity:0,transform:'translateY(2px)'},{opacity:1,transform:'none'}],{duration:200,easing:'cubic-bezier(.2,.8,.2,1)'});
+   }
+  }
   // The island already displays this text; repeating it in a tooltip covers the tabs.
   line.removeAttribute('title');
  }
+ let hoverTimer=0,hoverHold=false;
  function wantsOpen(){
-  return panel.contains(doc.activeElement)||!!panel.querySelector('.search-image-query:not([hidden])')||!!panel.querySelector('#filter-drawer:not([hidden])');
+  return hoverHold||panel.contains(doc.activeElement)||!!panel.querySelector('.search-image-query:not([hidden])')||!!panel.querySelector('#filter-drawer:not([hidden])');
  }
  function scheduleCollapse(){
   clearTimeout(collapseTimer);
-  collapseTimer=setTimeout(()=>{if(!wantsOpen())panel.classList.remove('island-open');},300);
+  collapseTimer=setTimeout(()=>{if(!wantsOpen())panel.classList.remove('island-open');},LEAVE_DELAY);
  }
- panel.addEventListener('pointerleave',scheduleCollapse);
+ // 悬停意图：岛上停够 200ms 才自动展开，但不 focus 输入框（自绘面板没有焦点，Web 上抢焦点会弹输入法）；
+ // 等待期间先给一点胀大做预告，所以「路过」不会突然张开一大片。
+ panel.addEventListener('pointerenter',event=>{
+  // 预览里借用同一个岛只展示解析文案，悬停别再把它张开成搜索框。
+  if(panel.dataset.aiInsight||event.pointerType==='touch'||reduced?.matches)return;
+  panel.classList.add('island-hover');
+  clearTimeout(collapseTimer);clearTimeout(hoverTimer);
+  if(panel.classList.contains('island-open'))return;
+  hoverTimer=setTimeout(()=>{
+   if(panel.dataset.aiInsight||!panel.matches(':hover'))return;
+   hoverHold=true;
+   panel.classList.add('island-open');
+  },HOVER_INTENT);
+ });
+ panel.addEventListener('pointerleave',()=>{
+  clearTimeout(hoverTimer);
+  panel.classList.remove('island-hover');
+  hoverHold=false;
+  scheduleCollapse();
+ });
  panel.addEventListener('focusin',event=>{
   if(event.target===input)panel.classList.add('island-open');
+ });
+ // 悬停展开时刻意不抢焦点（Web 上抢焦点会弹输入法），所以补两条兜底：
+ // 点岛体空白就把光标交给输入框，直接敲字也不会被吞。
+ panel.addEventListener('click',event=>{
+  if(!panel.classList.contains('island-open')||doc.activeElement===input)return;
+  if(event.target.closest?.('button,a,input,select,label,textarea,[contenteditable],[role="button"]'))return;
+  input.focus();
+ });
+ panel.addEventListener('keydown',event=>{
+  if(!panel.classList.contains('island-open')||event.isComposing)return;
+  if(event.target===input||event.target.closest?.('input,textarea,select,[contenteditable]'))return;
+  if(event.metaKey||event.ctrlKey||event.altKey||event.key.length!==1)return;
+  event.preventDefault();
+  input.focus();
+  const start=input.selectionStart??input.value.length,end=input.selectionEnd??start;
+  input.setRangeText(event.key,start,end,'end');
+  input.dispatchEvent(new Event('input',{bubbles:true}));
  });
  // ponytail: use the existing slot for proximity feedback; never move the click targets.
  slot.addEventListener('pointermove',event=>{
@@ -182,7 +327,44 @@ export function initSearchIsland(panel,{storage}={}){
   if(event.target.closest('#history-pop,[data-picker-menu],#filter-drawer'))return;
   doc.activeElement?.blur();
  });
- panel.addEventListener('keydown',event=>{
-  if(island&&event.key==='Escape'&&!event.isComposing)doc.activeElement?.blur();
+ // 主题词条从岛底滑出而不是硬闪：只做位移与透明度，不搬 DOM、不改高度（长高会盖住结果首行）。
+ const breakdown=theme?.closest('#theme-breakdown');
+ if(breakdown){
+  let shown=!breakdown.hidden;
+  const reveal=()=>{
+   const now=!breakdown.hidden;
+   if(now&&!shown&&!reduced?.matches&&!doc.hidden&&breakdown.offsetHeight){
+    breakdown.getAnimations?.().forEach(animation=>animation.cancel());
+    breakdown.animate([
+     {opacity:0,transform:'translateY(-8px) scale(.985)'},
+     {opacity:1,transform:'none'},
+    ],{duration:280,easing:'cubic-bezier(.24,1.06,.32,1)'});
+   }
+   shown=now;
+  };
+  new MutationObserver(reveal).observe(breakdown,{attributes:true,attributeFilter:['hidden'],childList:true});
+ }
+ // Esc：直接收起再失焦，不用等 120ms 的离开延迟；岛被预览借用时让给弹窗自己处理。
+ doc.addEventListener('keydown',event=>{
+  if(event.isComposing||event.key!=='Escape')return;
+  if(!island||panel.dataset.aiInsight||!panel.classList.contains('island-open'))return;
+  if(doc.querySelector('dialog[open]'))return;
+  if(!panel.contains(doc.activeElement)&&!panel.matches(':hover'))return;
+  event.preventDefault();
+  hoverHold=false;
+  clearTimeout(collapseTimer);
+  panel.classList.remove('island-open');
+  doc.activeElement?.blur();
+ });
+ // ⌘/Ctrl+K：任何地方唤起岛（必要时先切到岛模式、带原有过渡）并聚焦输入框。
+ doc.addEventListener('keydown',event=>{
+  if(event.isComposing||(event.key!=='k'&&event.key!=='K'))return;
+  if(!(event.metaKey||event.ctrlKey)||event.altKey||event.shiftKey)return;
+  if(doc.querySelector('dialog[open]'))return;
+  event.preventDefault();
+  if(!island)switchMode({detail:1});
+  hoverHold=true;
+  panel.classList.add('island-open');
+  input.focus();input.select();
  });
 }

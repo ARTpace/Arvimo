@@ -13,6 +13,7 @@ import {withRemovalMotion} from './removal-motion.js';
 import {removeCustomCategory,customCategories,addCustomCategory,assignCustomCategory,categoriesForAsset,categoryParentLabel,isCustomCategory,matchesCustomCategory,customCategoryValue,customCategoryOf} from './custom-categories.js';
 import {createResourceUsagePanel} from './resource-usage.js';
 import {compactPreview,setupPreviewSidebarToggle} from './preview-sidebar.js';
+import {bindPreviewCopyMenu} from './preview-copy-menu.js';
 import {createPlatformSettingsCard} from './platform-settings.js';
 import {askText,askConfirm,askNotice,askChoice} from './ask-dialog.js';
 import {visualTagSrc,sizedThumbSrc} from './image-src.js';
@@ -37,7 +38,7 @@ import {createContentKindTabs,contentMatchesKind,kindById,modeAllowsLocalKind,mo
 import {MODE_PRESETS,modePresetById,platformPoolFor,loadModePlatforms,rememberModePlatform,pickModePlatform} from './mode-presets.js';
 import {combine,statusText,subtitleText,pageInfoNote,loadMoreLabel,describeRequest,feedErrorMessage} from './discovery-view.js';
 import {galleryAvailable,galleryActive,aspectRatioStyle} from './gallery-view.js';
-import {loadLibrary,saveLibrary,mergeModels,collectModels,UID,LIBRARY_LIMIT,loadDiscovery,saveDiscovery,trashModels,restoreModels,purgeModels,setUserMeta,userMetaFor} from './library-state.js';
+import {loadLibrary,saveLibrary,mergeModels,collectModels,UID,LIBRARY_LIMIT,TRASH_LIMIT,loadDiscovery,saveDiscovery,trashModels,restoreModels,purgeModels,setUserMeta,userMetaFor} from './library-state.js';
 import {applyLocalFileMoves} from './local-file-moves.js';
 import {enhanceSelects,watchSelects} from './picker.js';
 import {openSiteLogin,loginStates,loginTargets} from './site-login.js';
@@ -58,6 +59,9 @@ import {resetPolyforkDetails} from './polyfork-params.js';
 import {createLazyPreview} from './lazy-preview.js';
 import {createLocalFiles,packageImageUrl} from './local-files.js';
 import {createLocalImport} from './local-import.js';
+import {materialGroupUI,materialImage,materialVariants,materialPreviewEntries} from './material-groups.js';
+import {modelGroupUI} from './model-groups.js';
+import {showActionCard} from './action-card.js';
 import {setupDropImport,isDropImporting} from './drop-import.js';
 import {openRelinkFile} from './relink-file.js';
 import {createRangeSelect} from './range-select.js';
@@ -100,6 +104,8 @@ import {createStorePanel} from './store-panel.js';
 import {createSemanticSearch} from './semantic-search.js';
 import {initSearchMotion} from './search-motion.js';
 import {initSearchIsland,showIslandNotice} from './search-island.js';
+import {initIslandProgress,showIslandProgress,hideIslandProgress} from './island-progress.js';
+import {progressView} from './download-progress.js';
 import {createMascotAssistant} from './mascot-assistant.js';
 import {setupMascotDeveloper} from './mascot-developer.js';
 import {createAssistantDownloads} from './assistant-downloads.js';
@@ -113,7 +119,7 @@ import {setupDialogBackdropDismiss} from './dismiss-outside.js';
 import {setupColorPickers} from './color-picker.js';
 import {setupTooltips} from './tooltip.js';
 import {setupMediaPlayers} from './media-player.js';
-import {setupCardContextMenu,assetMenuItems,packageMenuItems,fileMenuItems,pictureMenuItems,sequenceMenuItems,groupMenuItems,copyText} from './card-context-menu.js';
+import {setupCardContextMenu,assetMenuItems,selectionMenuItems,packageMenuItems,fileMenuItems,pictureMenuItems,sequenceMenuItems,groupMenuItems,copyText} from './card-context-menu.js';
 import {bindLocalSearch,createLocalQueryParser,createThemeBrainstorm,createTagSuggester} from './search-translation.js';
 import {bindImageReveal} from './image-reveal.js';
 import {bindLoadingFeedback,trackLoading} from './loading-feedback.js';
@@ -289,6 +295,8 @@ const localFiles=createLocalFiles({activeBoardId:()=>boardHub?.store.activeId,$,
 // 资产包/文件都不是 state.models 的成员（那份数据要求 32 位 hex uid），只在绘制层接在网格后面，
 // 搜索词与类型筛选跟着资产库工具条走。已有下载任务或已在库里的资产不再从磁盘重复出一张卡。
 let cardGroups=null;
+let materialGroups=null;
+let modelGroups=null;
 function extraCards(){
  if(boardHub?.store.activeId){localFiles.resetAlbumFolder?.();return [];}
  if(state.filter==='trash')return [];
@@ -306,7 +314,9 @@ function extraCards(){
  // 目录维度只在本地生效：选中的目录按「包相对根的第一段」比对，空数组 = 不筛。
  const folders=Array.isArray(state.folders)?state.folders:[];
  const inFolders=pkg=>!folders.length||folders.includes(folderOf(pkg.rel));
+ const scannedParts=new Set((materialGroups?.scanned()||[]).flatMap(row=>row.parts.map(part=>`${part.root}|${part.rel}`)));
  const matchingPackages=localFiles.packages()
+  .filter(pkg=>pkg.type!=='folder'||!pkg.entries?.length||!pkg.entries.every(entry=>scannedParts.has(`${pkg.root}|${pkg.rel?pkg.rel+'/':''}${entry.rel}`)))
   .filter(pkg=>!cardGroups||cardGroups.acceptsPackage(pkg))
   .filter(inFolders)
   .filter(pkg=>state.filter!=='favorites'||state.favorites.has(/^[a-f0-9]{32}$/i.test(pkg.uid||'')?pkg.uid:favoriteUid('package',pkg.root+'|'+pkg.rel)))
@@ -324,6 +334,7 @@ function extraCards(){
  const rest=localFiles.entries()
   .filter(file=>!cardGroups||cardGroups.acceptsFile(file))
   // 已折叠成序列的帧不再单独出卡，否则一条 60 帧序列会把整屏占满。
+  .filter(file=>!scannedParts.has(`${file.root}|${file.rel}`))
   .filter(file=>!members.has(`${file.root}|${file.rel}`))
   .filter(inFolders)
   .filter(file=>!state.localCategory||(isCustomCategory(state.localCategory)?matchesCustomCategory(state.options,file,state.localCategory):categoryMatches(localAssetCategories(file),state.localCategory)))
@@ -342,7 +353,9 @@ function extraCards(){
  // 「最近入库」按磁盘更新时间倒序，paintGrid 再把这批本地卡片和模型的 addedAt 按同一条时间线混排；
  // 名称排序时跟着名字走；其余排序保持扫描顺序（追加在模型后面）。
  const order=state.sort==='recent'?(a,b)=>b.mtime-a.mtime:state.sort==='name'?(a,b)=>a.name.localeCompare(b.name,'zh'):null;
- return [...(order?packages.sort(order):packages),...(order?localCards.sort(order):localCards),...(cardGroups?.extras()||[])];
+ const materials=!visitor&&!folders.length&&!state.localCategory&&(!kind||kind==='textures')&&modeAllowsLocalKind(modeKind,'packages',{category:'textures'})?materialGroups?.cards()||[]:[];
+ const modelCards=!visitor&&!folders.length&&!state.localCategory&&(!kind||kind==='models')?modelGroups?.cards(modeKind)||[]:[];
+ return [...(order?packages.sort(order):packages),...(order?localCards.sort(order):localCards),...(cardGroups?.extras()||[]),...materials,...modelCards];
 }
 /** 远程收藏卡上的「下载原图」：把平台原图抓回本机。
  *  服务端按 uid 找到这张卡所在的目录并原地接管（见 resumeRemoteBoard），
@@ -377,6 +390,9 @@ async function scanLibraryFiles(manual=false){
   if(manual)await state.onRemoteRefresh?.();
   const result=await localFiles.scan({force:manual});
   if(!result)return;
+  const packageTextures=result.packages.filter(pkg=>pkg.type==='folder'&&!pkg.uid&&['material','images'].includes(pkg.category))
+   .flatMap(pkg=>(pkg.entries||[]).map(entry=>({root:pkg.root,rel:pkg.rel?`${pkg.rel}/${entry.rel}`:entry.rel})));
+  materialGroups?.scan([...result.files,...packageTextures]);
   if(!visitor&&collectModelFolders(state.options,result.files,state.models))persistNow();
   const count=result.packages.length,loose=result.files.length;
   const total=count+loose;
@@ -392,7 +408,7 @@ async function scanLibraryFiles(manual=false){
 // 阶段 4：高级检索激活时「加载更多」改走服务端按页取数，回调由 advanced-query.js 挂到 state 上。
 const paging=createLibraryPaging({$,state,onMore:()=>renderGrid(),onRemoteMore:()=>state.onRemoteMore?.(),icon});
 const libraryScope=()=>boardHub?.store.activeId?'board:'+boardHub.store.activeId:cardGroups?.scope()||(localFiles.albumFolderActive()?'folder:'+localFiles.albumFolderScope():'library');
-const view=createLibraryView({libraryScope,activeBoardId:()=>boardHub?.store.activeId,$,icon,esc,fmt,pageRows:rows=>paging.slice(rows,{scope:libraryScope(),local:localFiles.albumFolderActive()&&!state.search&&!boardHub?.store.activeId}),localTags:model=>tagsFor(state,model),localPackages:()=>localFiles.packages(),localEntries:()=>localFiles.entries(),openImageGallery:options=>localFiles.openImageGallery(options),state,onAddCustomCategory:createCustomCategory,onDeleteCustomCategory:deleteCustomCategory,onPickCustomCategory:pickCustomCategory,queuePulse,cardView,composite,filtered,activeModes,galleryActive,categories:CATEGORIES,describeArt:request=>artstation.describe(request),artstationUI:()=>artstation,downloadsUI:()=>downloads,filterTreesUI:()=>filterTrees,mergedFiltersUI:()=>mergedFilters,findModel,sendControl,isVisitor:visitor,imageDownload,gltfPreview,extraCards,toast,openPictureBoard:board=>feed.openPictureBoard(board),openPictureAuthor:(url,platform)=>feed.openPictureAuthor(url,platform),onFabSeller:name=>searchFabSeller(name),backToPictureBoards:()=>feed.backToPictureBoards(),reloadPictureSite:()=>feed.reloadPictureSite(),openPictureUrl:(url,platform,options)=>feed.openPictureUrl(url,platform,options),refreshAssets:()=>scanLibraryFiles(true),applyLocalType,notifyCategory:label=>assistant.notify({type:'category',label})});
+const view=createLibraryView({libraryScope,activeBoardId:()=>boardHub?.store.activeId,$,icon,esc,fmt,pageRows:rows=>paging.slice(rows,{scope:libraryScope(),local:localFiles.albumFolderActive()&&!state.search&&!boardHub?.store.activeId}),localTags:model=>tagsFor(state,model),localPackages:()=>localFiles.packages(),localModelGroupTypes:()=> (state.options.localModelGroups||[]).map(row=>({rel:row.main.rel,assetType:'models'})),localEntries:()=>localFiles.entries(),openImageGallery:options=>localFiles.openImageGallery(options),state,onAddCustomCategory:createCustomCategory,onDeleteCustomCategory:deleteCustomCategory,onPickCustomCategory:pickCustomCategory,queuePulse,cardView,composite,filtered,activeModes,galleryActive,categories:CATEGORIES,describeArt:request=>artstation.describe(request),artstationUI:()=>artstation,downloadsUI:()=>downloads,filterTreesUI:()=>filterTrees,mergedFiltersUI:()=>mergedFilters,findModel,sendControl,isVisitor:visitor,imageDownload,gltfPreview,extraCards,toast,openPictureBoard:board=>feed.openPictureBoard(board),openPictureAuthor:(url,platform)=>feed.openPictureAuthor(url,platform),onFabSeller:name=>searchFabSeller(name),backToPictureBoards:()=>feed.backToPictureBoards(),reloadPictureSite:()=>feed.reloadPictureSite(),openPictureUrl:(url,platform,options)=>feed.openPictureUrl(url,platform,options),refreshAssets:()=>scanLibraryFiles(true),applyLocalType,notifyCategory:label=>assistant.notify({type:'category',label})});
 // 画板视图：Artflow 完整应用以 iframe 装载（见 artflow-embed.js）。
 // 这里只负责「资产 → 画布」的解析与工具条动作；画布上的选择、框选、吸附、编队、
 // 撤销、便签/文字/形状/绘制等全部由 Artflow 自己提供，交互行为与它独立运行时一致。
@@ -523,7 +539,7 @@ if(!visitor){
  $('#settings-button')?.before(resourceEntry);
  toolCheckPanel=createResourceUsagePanel({entry:resourceEntry,notify:toast,audit:{esc,notify:toast,fmtNumber:value=>Number(value||0).toLocaleString('zh-CN')}});
 }
-for(const id of ['#preview-dialog','#file-preview-dialog'])setupPreviewSidebarToggle($(id));
+for(const id of ['#preview-dialog','#file-preview-dialog']){setupPreviewSidebarToggle($(id));bindPreviewCopyMenu($(id),toast);}
 const similarAssets=createSimilarAssets({dialog:$('#preview-dialog'),state,
  candidates:()=>[...state.models,...Object.values(state.feeds).flatMap(feed=>feed.rows)],
  imageUrl:model=>cardView.imageUrl(model),onPreview:uid=>preview(uid)});
@@ -570,8 +586,13 @@ let localSearch,imageSearch,semanticSearch;
 let expandSearchQuery=async()=>{};
 const failedIslandDownloads=new Set();
 const assistantDownloads=createAssistantDownloads((event,failedIds=[])=>{
- if(event.phase==='completed'&&showIslandNotice(`${event.count} 个文件已下载`))return;
+ if(event.phase==='started')showIslandProgress({id:'download',name:'AssetVault',label:`下载中 · ${event.count||''} 项`,value:'rolling'});
+ if(event.phase==='completed'){
+  showIslandProgress({id:'download',state:'done',label:`${event.count} 个文件已下载`,doneLabel:'下载完成'});
+  if(showIslandNotice(`${event.count} 个文件已下载`))return;
+ }
  if(event.phase==='failed'){
+  hideIslandProgress('download');
   for(const id of failedIds)failedIslandDownloads.add(id);
   if(showIslandNotice(`下载失败 · ${failedIslandDownloads.size} 项`,async()=>{
    for(const id of [...failedIslandDownloads]){
@@ -593,16 +614,30 @@ async function startSearch(options){
  const token=++searchMotionToken,panel=$('#search-panel');
  updateRelatedTopics($('#asset-query').value.trim());
  panel?.dispatchEvent(new CustomEvent('search-motion-state',{detail:{busy:true}}));
+ showIslandProgress({id:'search',name:'AssetVault',label:'正在检索',value:'rolling'});
  try{if(options?.record)await expandSearchQuery();const result=await runSearch(options);if(token===searchMotionToken&&state.route==='discover'){
   const ok=!activeModes().some(mode=>state.feeds[mode]?.error)&&!state.pictureSite?.error;
   panel?.dispatchEvent(new CustomEvent('search-motion-state',{detail:{busy:false,ok}}));
   if(ok&&$('#asset-query').value.trim()){
    const count=state.pictureSite?.total??state.pictureSite?.items?.length??composite().rows.length;
+   showIslandProgress({id:'search',state:'done',label:`找到 ${count} 项`,doneLabel:'搜索完成',action:{label:'导出',onClick:()=>{
+    const rows=state.pictureSite?.items||composite().rows||[];
+    try{
+     const blob=new Blob([JSON.stringify(rows,null,2)],{type:'application/json'});
+     const url=URL.createObjectURL(blob),a=document.createElement('a');
+     a.href=url;a.download=`assetvault-results-${Date.now()}.json`;a.click();
+     setTimeout(()=>URL.revokeObjectURL(url),1000);
+     toast(`已导出 ${rows.length} 项`);
+    }catch(e){toast(`导出失败：${e.message}`);}
+   }}});
    showIslandNotice(count?`找到 ${count} 项`:'没有找到匹配项');
   }
   if(ok&&$('#asset-query').value.trim()&&!state.pictureSite&&!composite().rows.length)assistant?.notify({type:'empty'});
- }return result;}
- catch(error){if(token===searchMotionToken&&state.route==='discover')panel?.dispatchEvent(new CustomEvent('search-motion-state',{detail:{busy:false,ok:false}}));throw error;}
+  // 没出结果、条件不成立时也必须收掉胶囊，否则会一直挂在 90% 下不来
+  if(!ok||!$('#asset-query').value.trim())hideIslandProgress('search');
+ }else if(token===searchMotionToken)hideIslandProgress('search');  // 换了路由也要收，不然胶囊跟着走丢
+ return result;}
+ catch(error){if(token===searchMotionToken)hideIslandProgress('search');if(token===searchMotionToken&&state.route==='discover'){panel?.dispatchEvent(new CustomEvent('search-motion-state',{detail:{busy:false,ok:false}}));}throw error;}
 }
 function fillIcons(){document.querySelectorAll('[data-icon]').forEach(el=>{el.innerHTML=icon(el.dataset.icon).replace(/^<i>|<\/i>$/g,'');});}
 
@@ -635,13 +670,131 @@ async function trashOnServer(uids){
   await fetch('/api/library/assets/mutate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ops:list.map(uid=>({op:'asset:trash',uid}))})});
  }catch{}
 }
-async function removeAssetCard(uid){
- await withRemovalMotion(removalCards({uid}),async()=>{trashModels(state,[uid]);persist();renderGrid();counts();await trashOnServer([uid]);});
- toast('已移入回收站 · 点工具栏的回收站图标可查看并恢复');
+function ownedSelection(uids, trash=state.filter==='trash'){
+ const selected=new Set(uids);
+ return (trash?state.trashed||[]:state.models).filter(model=>selected.has(model.uid)).map(model=>model.uid);
 }
-async function deleteLibraryAsset(payload){
- try{
-  await withRemovalMotion(removalCards(payload),async()=>{
+async function removeAssetCard(uids){
+ if(visitor||state.filter==='trash')return;
+ const targets=ownedSelection(uids,false);
+ if(!targets.length)return;
+ await withRemovalMotion(removalCards({uids:targets}),async()=>{
+  const current=ownedSelection(targets,false);
+  if((state.trashed||[]).length+current.length>TRASH_LIMIT){
+   toast(`回收站最多存放 ${TRASH_LIMIT} 条记录，请先恢复或清理部分记录`);return;
+  }
+  const moved=trashModels(state,current);
+  if(!moved)return;
+  persistNow();renderGrid();counts();await trashOnServer(current);
+  toast(`已将 ${moved} 个资产移入回收站`);
+ });
+}
+function restoreAssetCards(uids){
+ if(visitor||state.filter!=='trash')return;
+ const {restored,refused}=restoreModels(state,uids);
+ if(restored){persistNow();renderGrid();counts();}
+ if(restored||refused)toast(refused?`已恢复 ${restored} 个，${refused} 个因资产库已满留在回收站`:`已恢复 ${restored} 个资产`);
+}
+async function purgeAssetCards(uids){
+ if(visitor||state.filter!=='trash')return;
+ const targets=ownedSelection(uids,true);
+ if(!targets.length)return;
+ if(!await askConfirm({title:`彻底删除 ${targets.length} 条记录`,message:'记录删除后不可恢复。磁盘文件会保留。',confirmText:'彻底删除',danger:true}))return;
+ const removed=purgeModels(state,targets);
+ if(removed){persistNow();renderGrid();counts();toast(`已彻底删除 ${removed} 条记录`);}
+}
+function selectedDiskAssets(selected, owned){
+ const targets=new Map();
+ for(const card of document.querySelectorAll('#grid [data-uid][data-file],#grid [data-uid][data-package]')){
+  if(!selected.has(card.dataset.uid)||owned.has(card.dataset.uid))continue;
+  const key=card.dataset.file||card.dataset.package;
+  const resource=resolveResourceCard(card);
+  const item=resource?.file||resource?.indexed;
+  if(item)targets.set(key,{root:item.root,rel:item.rel,selectionUid:card.dataset.uid});
+ }
+ return [...targets.values()];
+}
+function previewImportedMaterial(row){
+ const variants=materialVariants(row.parts);
+ const specs=[...variants.keys()].filter(spec=>variants.get(spec).has('baseColor'));
+ if(!specs.length)return toast('缺少基础色贴图，请在「编辑贴图」中关联');
+ const details=$('#model-details');
+ delete details.dataset.tagUid;
+ details.classList.add('pv-sidebar');
+ details.innerHTML=`<h2>${esc(row.name)}</h2><label class="field">规格<select>${specs.map(spec=>`<option>${esc(spec)}</option>`).join('')}</select></label>`;
+ const select=details.querySelector('select');
+ compactPreview(details,row);
+ const dialog=$('#preview-dialog');
+ if(!dialog.open)dialog.showModal();
+ const load=()=>{
+  const maps=variants.get(select.value);
+  const entries=materialPreviewEntries(maps);
+  void gltfPreview.loadLocalMaterial({entries,key:row.id}).catch(error=>toast(error.message));
+ };
+ select.onchange=load;
+ load();
+}
+// Each imported group source supplies its storage fields and supported actions here.
+function importedGroupSources(){
+ return [
+  {kind:'material',label:'本地材质',field:'localMaterialGroups',ignored:'ignoredMaterialGroups',ui:materialGroups,
+   file:row=>row.parts.find(part=>part.slot==='baseColor')||row.parts[0],
+   preview:previewImportedMaterial,edit:row=>materialGroups.open(row.id),favorite:true},
+  {kind:'model',label:'本地模型',field:'localModelGroups',ignored:'ignoredModelGroups',ui:modelGroups,file:row=>row.main,preview:row=>modelGroups.preview(row),edit:row=>modelGroups.open(row.id)},
+ ];
+}
+function importedGroupFor(uid){
+ const [kind,id]=(uid||'').split(':');
+ const source=importedGroupSources().find(item=>item.kind===kind&&item.ui);
+ const row=source&&(source.kind==='material'?materialGroups.find(id):(state.options[source.field]||[]).find(item=>item.id===id));
+ return row?{source,row,uid}:null;
+}
+async function deleteSelectedAssets(uids, files, groups){
+ if(visitor||state.route!=='library'||state.filter==='trash')return;
+ const details=[];
+ if(uids.length)details.push(`${uids.length} 条资产记录将移入回收站。`);
+ if(files.length)details.push(`${files.length} 个本地文件或素材包将从磁盘删除，无法撤销。`);
+ if(groups.length)details.push(`${groups.length} 张导入资源卡将移除，保留源文件。`);
+ if(!await askConfirm({title:'移除所选资源',message:details.join(''),confirmText:'确认移除',danger:true}))return;
+ if(groups.length){
+  const previous=state.options;
+  const next={...previous};
+  for(const {source,row} of groups){
+   next[source.field]=(next[source.field]||[]).filter(item=>item.id!==row.id);
+   if(row.key)next[source.ignored]=[...new Set([...(next[source.ignored]||[]),row.key])];
+  }
+  state.options=next;
+  if(!persistNow()){state.options=previous;return;}
+  for(const group of groups)state.selected.delete(group.uid);
+ }
+ let deleted=0;
+ for(const {selectionUid,...payload} of files){
+  try{await requestAssetDeletion(payload);state.selected.delete(selectionUid);deleted++;}catch{/* 留下失败项供重试 */}
+ }
+ if(uids.length)await removeAssetCard(uids);
+ await downloads?.refresh?.();
+ await scanLibraryFiles(true);
+ renderGrid();counts();
+ toast(`已移除 ${groups.length} 张导入资源卡，已删除 ${deleted} 个本地项目${deleted<files.length?`，${files.length-deleted} 个失败或不在可删除目录`:''}`);
+}
+function selectionForContext(card){
+ const uid=card.dataset.uid;
+ const trash=state.filter==='trash';
+ if(visitor||state.route!=='library'||!state.selected.has(uid)||state.selected.size<2)return null;
+ const uids=ownedSelection(state.selected,trash);
+ const files=trash?[]:selectedDiskAssets(state.selected,new Set(uids));
+ const groups=trash?[]:[...state.selected].map(importedGroupFor).filter(Boolean);
+ if(!uids.length&&!files.length&&!groups.length)return null;
+ return selectionMenuItems({count:state.selected.size,trash,
+  onDelete:files.length||groups.length?()=>deleteSelectedAssets(uids,files,groups):null,
+  onTrash:!trash&&uids.length?()=>removeAssetCard(uids):null,
+  onRestore:trash?()=>restoreAssetCards(uids):null,
+  onPurge:trash?()=>purgeAssetCards(uids):null,
+  onBoard:!trash&&uids.length&&boardHub?()=>boardHub.pickBoards(uids,{mode:'add'}):null,
+  onEdit:!trash&&uids.length&&boardHub?()=>boardHub.batchEdit.open(uids):null,
+ });
+}
+async function requestAssetDeletion(payload){
   const uid=payload.uid||'';
   const model=uid?findModel(uid)||(state.trashed||[]).find(item=>item.uid===uid):null;
   const response=await fetch('/api/library/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,thumbnail:model?.thumbnail||''})});
@@ -659,10 +812,19 @@ async function deleteLibraryAsset(payload){
    if(state.aiTags)delete state.aiTags[uid];
    persistNow();
   }
+ return data;
+}
+async function deleteLibraryAsset(payload){
+ try{
+  await withRemovalMotion(removalCards(payload),async()=>{
+  const data=await requestAssetDeletion(payload);
   await downloads?.refresh?.();
   await scanLibraryFiles(true);
   renderGrid();
-  toast('已删除');
+  // 服务端够不着的本地文件（不在下载 / 导入目录内）只摘了记录、文件还留在原处，
+  // 不能弹一句「已删除」让用户以为文件也没了——那种文件下次扫到还会冒出来。
+  const skipped=Array.isArray(data.skipped)?data.skipped:[];
+  toast(skipped.length?`记录已删除，但 ${skipped.length} 个本地文件不在可删除目录内、没有删掉（仍在原处）`:'已删除');
   });
  }catch(error){toast(error.message||'删除失败');}
 }
@@ -687,7 +849,41 @@ const groupSplitOf=card=>{
  const ref=cardGroups.refOf?.(card);
  return ref?()=>cardGroups.split(ref):null;
 };
+function resolveResourceCard(card){
+ const uid=card?.dataset.uid;
+ const imported=importedGroupFor(uid);
+ if(imported)return {uid,imported,open:()=>imported.source.preview(imported.row)};
+ const local=localFiles.resolveCard(card);
+ if(local)return {uid,...local};
+ if(uid&&!card.matches('[data-package],[data-file],[data-sequence]'))return {uid,open:()=>preview(uid)};
+ return null;
+}
+function previewResourceCard(card){
+ if(state.route==='library'&&state.filter==='trash')return;
+ return resolveResourceCard(card)?.open();
+}
 function cardContextItems(card){
+ const selection=selectionForContext(card);
+ if(selection)return selection;
+ if(state.filter==='trash'&&state.route==='library'){
+  const uid=card.dataset.uid;
+  const model=(state.trashed||[]).find(item=>item.uid===uid);
+  return model?assetMenuItems({model,uid,isTrash:true,isVisitor:visitor}):null;
+ }
+ const resource=resolveResourceCard(card);
+ const imported=resource?.imported;
+ if(imported&&state.route==='library'){
+  const {source,row}=imported;
+  const uid=source.favorite?favoriteUid(source.kind,row.id):null;
+  const file=source.file(row);
+  return assetMenuItems({model:row,uid,importedLabel:source.label,favorite:state.favorites.has(uid),
+   onPreview:()=>previewResourceCard(card),
+   onReveal:file?()=>revealLocal(file.root,file.rel):null,
+   onManage:source.edit?()=>source.edit(row):null,
+   manageLabel:source.kind==='material'?'管理贴图…':'查看模型文件…',
+   onRemoveImported:()=>deleteSelectedAssets([],[],[imported]),
+  });
+ }
  if(card.classList.contains('xhs-note-context')){
   const collection=view.xhsCollectionMenu({pid:card.dataset.xhsNote,collected:card.dataset.xhsCollected==='true'});
   return collection?{items:[{icon:'star',label:collection.collected?'取消小红书收藏':'收藏到小红书',run:collection.run}]}:null;
@@ -701,50 +897,35 @@ function cardContextItems(card){
  }
  // 本地图片序列卡：data-uid 形如 seq:root|dir|prefix|ext，data-sequence 是原始分组键。
  // 序列是资产，画板是容器——右键给「播放 / 加入画板 / 复制路径」，与模型卡同源。
- const seqUid=card.dataset.uid&&card.dataset.uid.startsWith('seq:')?card.dataset.uid:null;
- if(seqUid){
-  const seq=localFiles.findSequence(seqUid);
-  if(!seq)return null;
+ if(resource?.seq){
+  const {seq,uid:seqUid}=resource;
   const path=`${seq.dir?seq.dir+'/':''}${seq.prefix}*`;
   return sequenceMenuItems({
    seq,uid:seqUid,notify:toast,
-   onOpen:uid=>localFiles.openSequenceByUid(uid),
+   onOpen:()=>previewResourceCard(card),
    onReveal:()=>revealLocal(seq.root,seq.cover?.rel||''),
    onSendToCanvas:sendToCanvas,
    onBoardPicker:state.route==='library'&&!visitor&&boardHub?(uids,options)=>boardHub.pickBoards(uids,options):null,
    onCopyPath:()=>copyText(path).then(ok=>toast(ok?'路径已复制':'复制失败，请手动复制')),
   });
  }
- const uid=card.dataset.uid;
- if(uid){
-  // 回收站里的卡片，模型已经不在 state.models 里（挪到 state.trashed），findModel 找不到，
-  // 这里补一次查找 —— 否则回收站里的卡片右键会没有菜单。
-  const model=findModel(uid)||(state.trashed||[]).find(m=>m.uid===uid);
+ const uid=resource?.uid;
+ if(uid&&!resource.pkg&&!resource.file){
+  const model=findModel(uid);
   if(!model)return null;
   // 「打开下载文件夹」按钮已从卡片收进右键，revealId 直接由任务表算，别再读 DOM 节点。
   const savedJob=(downloads?.jobs||[]).findLast(j=>j.uid===uid&&j.state==='saved'&&j.fileExists!==false&&j.id);
   const revealId=savedJob?.id||'';
-  // 右键点在「框选出来的那一批」上时，删除应当整批生效（见下面 onDelete）。
-  const multiSel=!!state.selected&&state.selected.size>1&&state.selected.has(uid);
-  // 同一张卡在「发现」与「资产库」两种视图下右键菜单功能不同：发现页只给「看 / 抓 / 存进库」，
-  // 资产库页才追加本地管理（打开文件夹 / 发送给 / 画板 / 重新定位 / 移除 / 删除）。realm 直接由 route 决定。
   return assetMenuItems({
-   card,model,uid,onCustomCategory:!visitor&&state.route==='library'?()=>categorizeAsset(model):null,notify:toast,realm:state.route==='library'?'library':'discover',
+   card,model,uid,onPreview:()=>previewResourceCard(card),onCustomCategory:!visitor&&state.route==='library'?()=>categorizeAsset(model):null,notify:toast,realm:state.route==='library'?'library':'discover',
    canDownload:!!card.querySelector('[data-action="download"]'),
    revealId,
    canExport:!!card.querySelector('.export-control'),
    favorite:state.favorites.has(uid),
    inLibrary:state.models.some(m=>m.uid===uid),
-   isTrash:state.filter==='trash',
    inBoard:!!boardHub?.store.activeId,
    isVisitor:visitor,
-   // 右键落在「已框选的一批」里时，删除直接作用于整批：单卡删除在多选场景下
-   // 只会删掉鼠标下那一个，其余选中项纹丝不动，用户会以为批量删除坏了。
-   onDelete:state.route==='library'&&!visitor?(multiSel
-     ?()=>deleteSelectedCards({files:true,rest:true})
-     :()=>deleteLibraryAsset({jobId:revealId,uid})):null,
-   deleteLabel:multiSel?`删除选中的 ${state.selected.size} 个`:'',
-   deleteConfirm:multiSel?`再点一次，删除选中的 ${state.selected.size} 个（有本地文件的连文件一起删）`:'',
+   onDelete:state.route==='library'&&!visitor?()=>deleteLibraryAsset({jobId:revealId,uid}):null,
    onGroupSplit:groupSplitOf(card),
    onBoardPicker:state.route==='library'&&!visitor&&boardHub?(uids,options)=>boardHub.pickBoards(uids,options):null,
    onSimilar:state.route==='library'&&!visitor&&semanticSearch?uid=>semanticSearch.similar(uid):null,
@@ -762,18 +943,14 @@ function cardContextItems(card){
   if(img)return pictureMenuItems({card,img,notify:toast,xhsCollection:view.xhsCollectionMenu(img.dataset),onBookmark:state.pictureSite?.platform==='xiaohongshu'&&state.pictureSite?.mode!=='boards'?()=>view.bookmarkCurrentPicture().catch(error=>toast(error.message)):null});
  }
  // 本地素材包卡：key 是「根目录|相对路径」，回列表里找回对象才能拿到标题与路径。
- const pkgKey=card.dataset.package;
- if(pkgKey){
-  const pkg=(localFiles.packages()||[]).find(p=>`${p.root}|${p.rel}`===pkgKey);
-  if(!pkg)return null;
-  return packageMenuItems({card,pkg,onGroupSplit:groupSplitOf(card),onAlbumBoard:!visitor&&pkg.category==='images'?()=>addAlbumToBoard(pkg):null,onCustomCategory:!visitor?()=>categorizeAsset({...pkg,assetType:pkg.category}):null,notify:toast,canRegister:pkg.type==='folder'&&!pkg.hasMeta,onPackageAction:(key,action)=>localFiles.packageAction(key,action),onReveal:()=>revealLocal(pkg.root,pkg.rel),onDelete:state.route==='library'&&!visitor?()=>deleteLibraryAsset({root:pkg.root,rel:pkg.rel,uid:pkg.uid}):null});
+ if(resource?.pkg){
+  const {pkg}=resource;
+  return packageMenuItems({card,pkg,onPreview:()=>previewResourceCard(card),onGroupSplit:groupSplitOf(card),onAlbumBoard:!visitor&&pkg.category==='images'?()=>addAlbumToBoard(pkg):null,onCustomCategory:!visitor?()=>categorizeAsset({...pkg,assetType:pkg.category}):null,notify:toast,canRegister:pkg.type==='folder'&&!pkg.hasMeta,onPackageAction:(key,action)=>localFiles.packageAction(key,action),onReveal:()=>revealLocal(pkg.root,pkg.rel),onDelete:state.route==='library'&&!visitor&&resource.indexed?()=>deleteLibraryAsset({root:pkg.root,rel:pkg.rel,uid:pkg.uid}):null});
  }
  // 资产库里没登记成任务的文件（用户自己拷进来的素材）。
- const fileKey=card.dataset.file;
- if(fileKey){
-  const file=(localFiles.entries()||[]).find(f=>`${f.root}|${f.rel}`===fileKey);
-  if(!file)return null;
-  return fileMenuItems({card,file,onGroupSplit:groupSplitOf(card),onCustomCategory:!visitor?()=>categorizeAsset({...file,assetType:file.kind}):null,notify:toast,onReveal:()=>revealLocal(file.root,file.rel),onDelete:state.route==='library'&&!visitor?()=>deleteLibraryAsset({root:file.root,rel:file.rel}):null});
+ if(resource?.file){
+  const {file}=resource;
+  return fileMenuItems({card,file,onPreview:()=>previewResourceCard(card),onGroupSplit:groupSplitOf(card),onCustomCategory:!visitor?()=>categorizeAsset({...file,assetType:file.kind}):null,notify:toast,onReveal:()=>revealLocal(file.root,file.rel),onDelete:state.route==='library'&&!visitor?()=>deleteLibraryAsset({root:file.root,rel:file.rel}):null});
  }
  return null;
 }
@@ -822,7 +999,7 @@ function filtered(){
   // 回收站：走 state.trashed 而不是 models。userTags 已随记录搬进 trashed 里，搜索要拼回去。
   if(state.filter==='trash'){
    const trashed=(state.trashed||[]).filter(model=>!state.contentKind||contentMatchesKind(model,state.contentKind)).map(m=>({...m,tags:mergeTags(m.tags||[],m.userTags||[])}));
-   return restrict(filterLocalAssets(trashed.filter(m=>matchesCustomCategory(state.options,m,state.localCategory)),{kind:activeLocalKind(),category:isCustomCategory(state.localCategory)?'':state.localCategory||'',search:keyword,english:state.searchEnglish||'',imageTerms:state.imageTerms||[]},null));
+   return filterLocalAssets(trashed.filter(m=>matchesCustomCategory(state.options,m,state.localCategory)),{kind:activeLocalKind(),category:isCustomCategory(state.localCategory)?'':state.localCategory||'',search:keyword,english:state.searchEnglish||'',imageTerms:state.imageTerms||[]},null);
   }
  let models=state.models.filter(m=>matchesCustomCategory(state.options,m,state.localCategory)).filter(m=>state.filter!=='favorites'||state.favorites.has(m.uid));
  // 顶部模式轨选中的类型（文本 / 视频这类没有 #local-kind 选项的走这里）。
@@ -964,6 +1141,8 @@ function renderPlatformOptions(){
  const ordered=sortByPins(visible,platformPins,ALL,current.id);
  select.dataset.pinnable='true';
  select.dataset.pinExclude=ALL;
+ // 平台菜单的 hint 会写进按钮 title，长句悬停时挡住下方按键；这里统一用短文案。
+ select.dataset.shortTitle='选择平台';
  // 登录图标：只有登记过登录入口的平台才带 data-login（后端 PICTURE_LOGIN_URLS 是权威名单），
  // 其余平台这一项不渲染图标，免登录的站不会多出一枚点不动的键。
  select.dataset.loginable='true';
@@ -1755,16 +1934,16 @@ async function setup(){
  setupMediaPlayers();
  setupCardContextMenu({icon,notify:toast,
   targetOf:target=>target.closest?.('.xhs-note-context,.model-card,[data-package],[data-file],[data-sequence]')||libraryBackgroundTarget(target,state.route),
-  buildItems:target=>libraryBackgroundTarget(target,state.route)?libraryBackgroundItems({
+  buildItems:target=>libraryBackgroundTarget(target,state.route)?(state.filter==='trash'?null:libraryBackgroundItems({
    gallery:!!state.gallery,cards:libraryVisibility?.mode()||'all',canCreate:!visitor&&!!boardHub,
    onCreate:()=>$('#board-deck-new')?.click(),onSmart:()=>$('#board-deck-smart')?.click(),onImport:()=>$('#local-import')?.click(),
    onDisplay:mode=>{if((mode==='gallery')!==!!state.gallery)$('#display-mode')?.click();},
    onCards:mode=>libraryVisibility?.setMode(mode),
-  }):cardContextItems(target),
+  })):cardContextItems(target),
  });
  restoreDiscoveryFilters();
  refreshTopicStrip();
- downloads=createDownloadUI({$,icon,esc,toast,legacy:()=>state.tasks,requestLegacy:uid=>requestDownload([uid]),isVisible:()=>state.route==='downloads',onUpdate:changed=>{assistantDownloads(downloads.jobs);counts();if(changed){if(state.route!=='downloads')renderGrid();const key=downloads.jobs.filter(job=>job.state==='saved'||job.fileExists).map(job=>`${job.id}:${job.state==='saved'?'saved':'files'}`).sort().join('|');if(key!==downloadedAssetsKey){downloadedAssetsKey=key;void scanLibraryFiles(true);}}}});downloads.setup();
+ downloads=createDownloadUI({$,icon,esc,toast,legacy:()=>state.tasks,requestLegacy:uid=>requestDownload([uid]),isVisible:()=>state.route==='downloads',onUpdate:changed=>{assistantDownloads(downloads.jobs);const activeJobs=downloads.jobs.filter(job=>progressView(job).active);if(activeJobs.length){const views=activeJobs.map(job=>progressView(job)),known=views.filter(view=>view.percent!==null),value=known.length?known.reduce((sum,view)=>sum+view.percent,0)/known.length/100:null;showIslandProgress({id:'download',name:'AssetVault',label:views[0].label,value:value??'rolling'});}else hideIslandProgress('download');counts();if(changed){if(state.route!=='downloads')renderGrid();const key=downloads.jobs.filter(job=>job.state==='saved'||job.fileExists).map(job=>`${job.id}:${job.state==='saved'?'saved':'files'}`).sort().join('|');if(key!==downloadedAssetsKey){downloadedAssetsKey=key;void scanLibraryFiles(true);}}}});downloads.setup();
  // 桌面版：卡片可以直接拖到别的软件里（浏览器版这里会自己跳过，什么都不挂）。
  setupDragOut({toast,jobs:()=>downloads.jobs,download:uid=>enqueueImmediate([findModel(uid)].filter(Boolean)),send:sendToTarget,targetById,packages:()=>localFiles.packages(),
   // 普通资产在窗口内拖到画板；到窗口边缘交给系统拖放，Alt 可立即拖出。
@@ -1782,7 +1961,7 @@ const toggleTrash=()=>{
  const select=$('#local-feature');if(select)select.value=state.filter;
  state.selected.clear();
  renderGrid();counts();
- toast(into?'回收站：右键卡片「放回模型库」可恢复':'已返回全部资产');
+ toast(into?'回收站：右键卡片「恢复到资产库」可恢复':'已返回全部资产');
 };
  libraryVisibility=createLibraryVisibility({state,activeBoard:()=>!!boardHub?.store.activeId,onChange:mode=>{if(mode!=='assets'&&boardHub?.store.activeId)boardHub.openAll();persistNow();renderGrid();},onTrash:toggleTrash});libraryVisibility.setup();
 // 导入文件夹：加/删根目录后强制重扫一次，让新目录里的资产包立刻出现在网格里。
@@ -1797,15 +1976,36 @@ backupPanel.setup();
 storePanel=createStorePanel({esc,toast,isVisitor:visitor,pickFolder:initial=>downloads.pickFolder(initial)});
 storePanel.setup();
  // 网格框选 / Shift 连选：只加高亮 class，pointerup 才提交 state.selected，拖动中不重绘卡片。
- const rangeSelect=createRangeSelect({grid:$('#grid'),state,renderGrid,onSelectionChange:()=>syncSelectionUI(),keyboardManaged:true});
+ const rangeSelect=createRangeSelect({grid:$('#grid'),state,renderGrid,onSelectionChange:()=>syncSelectionUI(),onPreview:previewResourceCard,keyboardManaged:true});
 rangeSelect.setup();
-// 选中态每次变化都顺带维护批量栏那颗「连文件删除」：只有选中里真有本地文件时才出现。
-// 少一颗常驻的危险按钮，就少一次误伤 —— 磁盘文件删了不可恢复。
-const countSelectedLocal=()=>{let n=0;for(const model of state.models)if(state.selected.has(model.uid)&&(model.filePath||model.root&&model.rel))n++;return n;};
+ $('#grid').addEventListener('click',event=>{
+  const button=event.target.closest('[data-group-preview]');
+  if(!button)return;
+  previewResourceCard(button.closest('.model-card'));
+ });
+if(!visitor)materialGroups=materialGroupUI({state,$,esc,icon,toast,persist:persistNow,render:renderGrid,showActionCard,
+ allowed:()=>state.route==='library'&&state.filter!=='trash'&&!boardHub?.store.activeId,
+ selectedFiles:()=>[...state.selected].map(uid=>findModel(uid)).map(model=>({root:model?.localRoot,rel:model?.localRel})).filter(file=>file.root&&materialImage(file))});
+if(!visitor)modelGroups=modelGroupUI({state,$,esc,toast,persist:persistNow,render:renderGrid,showActionCard,
+ allowed:()=>state.route==='library'&&state.filter!=='trash'&&!boardHub?.store.activeId,
+ openModel:file=>localFiles.openFile(file)});
 syncSelectionUI=()=>{
  rangeSelect.syncSelection();
- const files=$('#delete-selected-files');
- if(files){const n=countSelectedLocal();files.hidden=!n;files.textContent=n?`删除文件 (${n})`:'删除文件';}
+ materialGroups?.refresh();
+ const trash=state.filter==='trash';
+ const local=state.route==='library';
+ const count=!visitor&&local&&state.selected.size?ownedSelection(state.selected,trash).length:0;
+ const show=(selector,visible,label)=>{
+  const button=$(selector);
+  if(!button)return;
+  button.hidden=!visible;
+  if(label&&visible)button.textContent=`${label} (${count})`;
+ };
+ show('#delete-selected',count>0&&!trash,'移入回收站');
+ show('#restore-selected',count>0&&trash,'恢复到资产库');
+ show('#purge-selected',count>0&&trash,'彻底删除记录');
+ show('#selection-bar .bd-selection-btn',count>0&&!trash);
+ show('#selection-bar .be-open',count>0&&!trash);
 };
  $('#local-rescan')?.addEventListener('click',()=>scanLibraryFiles(true));
  artstation=createArtstationUI({enabled:()=>platformEnabled('artstation'),$,icon,esc,toast,state,requestFeed});const artFilters=artstation.setup();
@@ -1852,6 +2052,8 @@ syncSelectionUI=()=>{
  fabCategoryTree.render();
  if(categoryGroup&&!categoryGroup.isConnected)$('#filters-sketchfab').append(categoryGroup);
  enhanceSelects('#search-panel select:not(.ftree-native), #filter-rows select:not(.ftree-native), #discovery-controls select:not(.ftree-native)');   // 原生下拉的系统弹出层改不了样式，这里统一换成自绘的；顶部功能栏的「每批条数」也在范围内，否则深色界面里会弹出浅色系统菜单；树里的控件另有显示层，跳过
+ // 地球图标和平台下拉合成一枚按键：图标挪进 trigger，点图标也能开菜单，hover 整块一起亮。
+ (()=>{const trigger=document.getElementById('search-platform-trigger'),globe=document.querySelector('#search-panel .platform-select i[data-icon="globe"]');if(trigger&&globe)trigger.prepend(globe);})();
  // 其余还没升级的（设置 / AI 接入 / 团队 / 依赖准备等弹窗，以及运行时新插入的表单）
  // 交给全局监听补齐，避免每个弹窗打开时再弹一次系统的浅色下拉。
  watchSelects();
@@ -1877,7 +2079,10 @@ syncSelectionUI=()=>{
     renderPlatformOptions();
     toast(`${name} 登录窗口已关闭，登录状态已更新`);
    }});
-  }catch(error){ toast(error?.message||`打不开 ${name} 登录窗口`); }
+  }catch(error){
+  const message=String(error?.message||'');
+  toast(/退出码 21|profile in use|浏览器正被占用/i.test(message)?'浏览器正被占用，请稍后重试或关闭其他实例':(message||`打不开 ${name} 登录窗口`));
+ }
  });
  // 首次进来先读一次登录态：菜单里已登录的站直接带绿点；切回窗口时再刷新（10 秒节流），
  // 用户在浏览器里登录完回到工具就能看到，不必重启。
@@ -1930,14 +2135,14 @@ syncSelectionUI=()=>{
   // 卡片空白、封面和标题区域都可预览；独立控件与交互式 UI 卡片不接管。
   const previewCard=e.target.closest('#grid .model-card[data-uid]');
   if(previewCard&&!e.target.closest('button,a,input,select,textarea,label,[role="button"],.card-facts,.ui-element-card,.av-media')){
-   preview(previewCard.dataset.uid);return;
+   previewResourceCard(previewCard);return;
   }
-  const action=e.target.closest('[data-action]');if(action){const {uid}=action.dataset;switch(action.dataset.action){case 'preview':preview(uid);break;case 'preview-folder':{const m=findModel(uid);if(m)revealPreviewFolder(m);break;}case 'download':requestDownload([uid]);break;case 'download-images':imageDownload.requestImages([uid]);break;case 'export-toggle':toggleExportMenu(action);break;case 'export-pick':pickExportTarget(action,action.dataset.target,action.dataset.id);break;case 'export-go':{const target=action.dataset.target,id=action.dataset.id;if(target)sendToTarget(target,id);break;}case 'favorite':toggleFavorite(uid);break;case 'ai-tags':aiTagThis(uid);break;case 'collect':collect([uid]);break;case 'reveal-download':downloads?.reveal(action.dataset.id).catch(e=>toast(e.message));break;case 'remove':removeAssetCard(uid).catch(error=>toast(error.message));break;case 'restore':{const r=restoreModels(state,[uid]);persist();renderGrid();counts();toast(r.refused?`模型库已满（${LIBRARY_LIMIT} 个），先清理再恢复`:'已放回模型库');break;}case 'purge':askConfirm({title:'彻底删除记录',message:'彻底删除这条记录？不可恢复（不会删除已下载的文件）。',confirmText:'彻底删除',danger:true}).then(ok=>{if(!ok)return;purgeModels(state,[uid]);persist();renderGrid();counts();});break;case 'add-user-tag':addUserTagFromDialog(uid);break;case 'copy-ui-code':copyUiCode(uid,action.dataset.copyMode||'all');break;}}
+  const action=e.target.closest('[data-action]');if(action){const {uid}=action.dataset;switch(action.dataset.action){case 'preview':preview(uid);break;case 'preview-folder':{const m=findModel(uid);if(m)revealPreviewFolder(m);break;}case 'download':requestDownload([uid]);break;case 'download-images':imageDownload.requestImages([uid]);break;case 'export-toggle':toggleExportMenu(action);break;case 'export-pick':pickExportTarget(action,action.dataset.target,action.dataset.id);break;case 'export-go':{const target=action.dataset.target,id=action.dataset.id;if(target)sendToTarget(target,id);break;}case 'favorite':toggleFavorite(uid);break;case 'ai-tags':aiTagThis(uid);break;case 'collect':collect([uid]);break;case 'reveal-download':downloads?.reveal(action.dataset.id).catch(e=>toast(e.message));break;case 'remove':removeAssetCard([uid]).catch(error=>toast(error.message));break;case 'restore':restoreAssetCards([uid]);break;case 'purge':purgeAssetCards([uid]).catch(error=>toast(error.message));break;case 'add-user-tag':addUserTagFromDialog(uid);break;case 'copy-ui-code':copyUiCode(uid,action.dataset.copyMode||'all');break;}}
   // 评分与「我的标签」× 删除：都长在标签面板里，先于 data-tag 搜索拦截，不然点星会顺带发起检索。
   const rate=e.target.closest('[data-rate]');if(rate){setUserMeta(state,rate.dataset.uid,{rating:Number(rate.dataset.rate)});persist();renderTagDialog(rate.dataset.uid);renderGrid();patchMetaFor(rate.dataset.uid);return;}
   const rmTag=e.target.closest('[data-remove-tag]');if(rmTag){const box=rmTag.closest('[data-asset-tags]'),model=box?.dataset.assetTags?findModel(box.dataset.assetTags):null;if(model){removeUserTag(state,model,rmTag.dataset.removeTag);persist();renderTagDialog(model.uid);renderGrid();}return;}
   const filter=e.target.closest('[data-filter]');if(filter){state.filter=filter.dataset.filter;state.selected.clear();document.querySelectorAll('[data-filter]').forEach(b=>b.classList.toggle('active',b===filter));renderGrid();}
-  const tag=e.target.closest('[data-tag]');if(tag){$('#preview-dialog').close();if(state.route==='library')$('#asset-query').value=tag.dataset.tag;else writeSearch({q:tag.dataset.tag});startSearch();}
+  const tag=e.target.closest('[data-tag]');if(tag){e.target.closest('dialog')?.close();if(state.route==='library')$('#asset-query').value=tag.dataset.tag;else writeSearch({q:tag.dataset.tag});startSearch();}
   
  });
  $('#grid').addEventListener('change',e=>rangeSelect.onCheckboxChange(e));
@@ -2008,6 +2213,7 @@ syncSelectionUI=()=>{
  });
  initSearchMotion($('#search-panel'),{notify:assistant.notify});
  initSearchIsland($('#search-panel'));
+ initIslandProgress($('#search-panel'));
  const disposeSearchStatus=bindSearchStatusBubble({notify:assistant.notify});
  window.addEventListener('pagehide',disposeSearchStatus,{once:true});
  const disposeMascotDeveloper=setupMascotDeveloper({panel:$('#search-panel'),assistant,enabled:!visitor});
@@ -2410,7 +2616,7 @@ $('#load-more').onclick=()=>more({more:true});$('#load-all').onclick=()=>more({m
  // ADR-09：按页启动后浏览器可能只持有一部分目录，先等补齐，再向服务端要全量 uid
  // 集合与本地筛选结果求交 —— 大库下 uid 只有 32 字节，比 model payload 轻两个数量级。
  $('#select-all').onclick=async()=>{
-  if(state.route==='discover'){
+  if(state.route==='discover'||state.filter==='trash'){
    for(const model of filtered())if(model.uid)state.selected.add(model.uid);
    syncSelectionUI();return;
   }
@@ -2423,78 +2629,11 @@ $('#load-more').onclick=()=>more({more:true});$('#load-all').onclick=()=>more({m
   (serverUids?serverUids.filter(uid=>visible.has(uid)):[...visible]).forEach(uid=>state.selected.add(uid));
   syncSelectionUI();
  };
- // 多选栏只保留「选择当前结果 / 取消选择」+ 画板与批量整理（后两个由 board-hub / batch-edit 自己挂）。
- // 原先的加入模型库 / 下载高清图 / 下载选中已按需求移除，这里写成可选链，别让按钮缺席炸掉启动。
- // 取消选择只同步选中态：走 renderGrid 的话，卡片 HTML 与缓存一致时不会重写 DOM，
- // 就地加上去的 selected 反而留在卡上（用户看到「取消了还是绿框」就是这么来的）。
  $('#deselect').onclick=()=>{state.selected.clear();rangeSelect.exitSelectionMode();syncSelectionUI();};
- // 批量删除：默认「移入回收站」（可恢复、不动磁盘）；只有选中里真的有本地文件时，
- // 才多给一颗「连文件删除」，并且必须单独确认 —— 磁盘文件删了不可恢复。
- async function deleteSelectedCards({files=false,rest=false}={}){
-  const selected=[...state.selected].filter(Boolean);
-  if(!selected.length)return toast('先框选或按住 Shift 选中资产');
-  // 只有真正在库里的记录才谈得上删除：发现页里框中的是还没入库的搜索结果，
-  // 拿它们去 trashModels 会「一条没动却提示已删除」。
-  const byUid=new Map(state.models.map(model=>[model.uid,model]));
-  const owned=selected.filter(uid=>byUid.has(uid));
-  if(!owned.length)return toast('选中的是还没入库的搜索结果，先加入模型库才有可删的记录');
-  const withFiles=owned.filter(uid=>{const model=byUid.get(uid);return model&&(model.filePath||model.root&&model.rel);});
-  // 右键「删除选中的 N 个」语义是「全删掉」：有本地文件的连文件删，纯平台收藏的进回收站。
-  // 批量栏的「连文件删除 (N)」只处理有文件的那些，不能顺手把其余收藏也移走。
-  const restUids=rest?owned.filter(uid=>!withFiles.includes(uid)):[];
-  if(files&&!withFiles.length&&!restUids.length)return toast('选中的资产没有本地文件，用「移入回收站」即可');
-  const ok=await askConfirm(files?{
-   title:`连本地文件一起删除 ${withFiles.length+restUids.length} 个资产`,
-   message:restUids.length
-    ?`${withFiles.length} 个会连磁盘文件一起删除（不可恢复）；${restUids.length} 个没有本地文件，只移入回收站。`
-    :'文件会从磁盘上删除，不可恢复（资产记录同时移除）。其余选中项不受影响。',
-   confirmText:'删除',danger:true,
-  }:{
-   title:`移入回收站 ${owned.length} 个资产`,
-   message:'记录移入回收站，随时可以在筛选里选「回收站」恢复；磁盘上的文件不会被删除。',
-   confirmText:'移入回收站',danger:true,
-  });
-  if(!ok)return;
-  if(!files){
-   await withRemovalMotion(removalCards({uids:owned}),async()=>{
-    trashModels(state,owned);state.selected.clear();persistNow();renderGrid();counts();
-    // 回收站变化必须落到 DB：只写浏览器 blob 的话，刷新时服务端目录会把记录又合并回来
-    // （用户看到的「删了刷新就回来」）。asset:trash 只发 uid，model 由服务端从库还原。
-    await trashOnServer(owned);
-   });
-   toast(`已把 ${owned.length} 个资产移入回收站`);
-   return;
-  }
-  await withRemovalMotion(removalCards({uids:[...withFiles,...restUids]}),async()=>{
-   const gone=[];let failed=0;
-   for(const uid of withFiles){
-    const model=byUid.get(uid);
-    try{
-     const response=await fetch('/api/library/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({uid,root:model?.root||'',rel:model?.rel||'',thumbnail:model?.thumbnail||''})});
-     const data=await response.json().catch(()=>({}));
-     if(!response.ok)throw Error(data.error||'删除失败');
-     gone.push(uid);
-    }catch{failed++;}
-   }
-   if(restUids.length){trashModels(state,restUids);await trashOnServer(restUids);}
-   // 只摘掉真删掉的那些：失败的记录留着，否则卡片消失、文件还在，用户无从下手。
-   if(gone.length){
-    const set=new Set(gone);
-    state.models=state.models.filter(m=>!set.has(m.uid));
-    if(state.trashed)state.trashed=state.trashed.filter(m=>!set.has(m.uid));
-    for(const uid of set){state.favorites?.delete(uid);state.selected?.delete(uid);if(state.userMeta)delete state.userMeta[uid];if(state.userTags)delete state.userTags[uid];if(state.aiTags)delete state.aiTags[uid];}
-   }
-   state.selected.clear();
-   persistNow();renderGrid();counts();
-   // 重扫：文件确实从盘上删了，但本地文件列表/包内清单还是旧快照，
-   // 不重扫的话这些条目会以「打不开的破图卡」留在界面上，看着像没删掉。
-   await scanLibraryFiles(true).catch(()=>{});
-   const totalGone=gone.length+restUids.length;
-   toast(failed?`已删除 ${totalGone} 个，${failed} 个没删掉（可能不在可删除目录）`:`已删除 ${totalGone} 个资产${gone.length?'与本地文件':''}`);
-  });
- }
- $('#delete-selected')?.addEventListener('click',()=>deleteSelectedCards());
- $('#delete-selected-files')?.addEventListener('click',()=>deleteSelectedCards({files:true}));
+ const handleSelectionAction=action=>()=>Promise.resolve(action([...state.selected])).catch(error=>toast(error.message));
+ $('#delete-selected')?.addEventListener('click',handleSelectionAction(removeAssetCard));
+ $('#restore-selected')?.addEventListener('click',handleSelectionAction(restoreAssetCards));
+ $('#purge-selected')?.addEventListener('click',handleSelectionAction(purgeAssetCards));
  bindLibraryShortcuts({enabled:()=>state.route==='library',getBindings:()=>state.options.libraryShortcuts||{},commands:{
   search:()=>{$('#asset-query')?.focus();$('#asset-query')?.select();},
   selectAll:()=>$('#select-all')?.click(),
@@ -2507,8 +2646,13 @@ $('#load-more').onclick=()=>more({more:true});$('#load-all').onclick=()=>more({m
   },
   import:()=>{if(!visitor)$('#local-import')?.click();},
   newBoard:()=>{if(!visitor)$('#board-deck-new')?.click();},
-  delete:()=>{if(state.selected.size&&!visitor)void deleteSelectedCards();},
-  preview:()=>{if(state.selected.size===1){const uid=[...state.selected][0];const card=[...document.querySelectorAll('#grid [data-uid]')].find(card=>card.dataset.uid===uid);const hit=card?.querySelector('.preview-hit,[data-action="preview"]');if(hit)hit.click();else if(card)card.click();}},
+  delete:()=>handleSelectionAction(state.filter==='trash'?purgeAssetCards:removeAssetCard)(),
+  preview:()=>{
+   if(state.selected.size!==1)return;
+   const [uid]=state.selected;
+   const card=[...document.querySelectorAll('#grid article[data-uid]')].find(item=>item.dataset.uid===uid);
+   previewResourceCard(card);
+  },
  }});
  $('#collect-selected')?.addEventListener('click',()=>collect([...state.selected]));
  $('#download-selected')?.addEventListener('click',()=>requestDownload([...state.selected]));
@@ -2576,7 +2720,17 @@ settingsPanel=createSettingsPanel({$,libraryShortcuts:{getBindings:()=>state.opt
     onAdded: () => boardHub.store.refresh().catch(() => {}),
   }).setup();
   // 外部文件 / 文件夹拖入：弹面板选画板后上传入库。挂在画板中枢之后，直接复用它的 store。
-  setupDropImport({toast,visitor,store:boardHub.store,onImported:()=>scanLibraryFiles(true)});
+  setupDropImport({toast,visitor,store:boardHub.store,onImported:()=>scanLibraryFiles(true),onMaterials:(groups,reviews,showReview)=>{
+   const result=materialGroups.addDropped(groups);
+   if(result?.added||result?.updated||reviews.length){state.search='';route('library');renderGrid();}
+   if(result?.added||result?.updated)toast(`新增 ${result.added} 张材质卡，更新 ${result.updated} 张`);
+   else if(result&&!reviews.length)toast('这些材质已在资产库中，贴图清单一致');
+   if(reviews.length)materialGroups.reviewDropped(reviews,showReview);
+  },onModels:groups=>{
+   const count=modelGroups.addDropped(groups);
+   if(count){state.search='';route('library');renderGrid();toast(`已生成 ${count} 张模型卡`);}
+   else if(count===0)toast('这些模型已在资产库中');
+  }});
  }
  if(!visitor)renderExportTargets({preserve:false});
  // S3-c：订阅服务端的变更广播。别人改了标签 / 评分 / 收藏，这边的卡片跟着更新，

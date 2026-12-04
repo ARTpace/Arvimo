@@ -1,5 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import type { AudioElement } from '../types';
+import { BpIcon } from './BpIcon';
 
 interface AudioCanvasPlayerProps {
     element: AudioElement;
@@ -148,9 +149,7 @@ export const AudioCanvasPlayer: React.FC<AudioCanvasPlayerProps> = ({ element, i
             {/* No cover is supplied by AudioElement: use an honest, quiet music glyph. */}
             <div aria-hidden="true" className="w-12 h-12 shrink-0 rounded-md flex items-center justify-center"
                 style={{ background: 'var(--bp-surface, rgba(127,127,127,0.08))', color: accent }}>
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M9 18V5l12-2v13M9 8l12-2" /><ellipse cx="6" cy="18" rx="3" ry="3" /><ellipse cx="18" cy="16" rx="3" ry="3" />
-                </svg>
+<BpIcon name="element.audio" size={24} strokeWidth={1.5} />
             </div>
             <div className="flex-1 min-w-0 flex flex-col gap-1.5">
                 <div className="truncate text-xs font-medium" title={element.name || 'Audio Track'}>{element.name || 'Audio Track'}</div>
@@ -162,8 +161,8 @@ export const AudioCanvasPlayer: React.FC<AudioCanvasPlayerProps> = ({ element, i
                         <div className="flex items-center gap-1.5 shrink-0">
                             <button type="button" onClick={togglePlay} aria-label={isPlaying ? '暂停' : '播放'}
                                 className="w-7 h-7 rounded-full flex items-center justify-center cursor-pointer" style={{ background: accent, color: 'var(--bp-card-bg, #18181b)' }}>
-                                {isPlaying ? <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="M6 4h4v16H6zM14 4h4v16h-4z" /></svg>
-                                    : <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><path d="m7 4 14 8-14 8z" /></svg>}
+                                {isPlaying ? <BpIcon name="ui.pause" size={12} />
+                                    : <BpIcon name="ui.play" size={12} />}
                             </button>
                             <span className="text-[10px] tabular-nums opacity-60"><span ref={currentTimeLabelRef}>0:00</span> / {formatTime(duration)}</span>
                         </div>
@@ -171,10 +170,10 @@ export const AudioCanvasPlayer: React.FC<AudioCanvasPlayerProps> = ({ element, i
                             <button type="button" onClick={cyclePlaybackRate} aria-label="切换播放倍速" className="text-[10px] px-1 py-1 cursor-pointer">{playbackRate}x</button>
                             <button type="button" onClick={toggleLoop} aria-label="循环播放" aria-pressed={isLooping}
                                 className="p-1 cursor-pointer" style={{ color: isLooping ? accent : 'inherit', opacity: isLooping ? 1 : 0.5 }}>
-                                <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="m17 2 4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4m14-1v2a3 3 0 0 1-3 3H3" /></svg>
+                                <BpIcon name="ui.loop" size={13} strokeWidth={1.7} />
                             </button>
                             <button type="button" onClick={toggleMute} aria-label={isMuted ? '取消静音' : '静音'} aria-pressed={isMuted} className="p-1 cursor-pointer">
-                                <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="m11 5-5 4H2v6h4l5 4z" />{isMuted || volume === 0 ? <path d="m17 9 5 6m0-6-5 6" /> : <path d="M16 8a6 6 0 0 1 0 8" />}</svg>
+                                <BpIcon name={isMuted || volume === 0 ? 'ui.volume-off' : 'ui.volume'} size={13} strokeWidth={1.7} />
                             </button>
                             <input aria-label="音量" type="range" min="0" max="1" step="0.05" value={isMuted ? 0 : volume}
                                 onChange={handleVolumeChange} className="w-12 min-w-0 h-1 cursor-pointer" style={{ accentColor: accent }} />

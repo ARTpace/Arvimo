@@ -30,6 +30,9 @@ export const CONTENT_KINDS = Object.freeze([
   {id: 'unknown', label: '待分类', icon: 'archive'},
   {id: 'models', label: '3D 模型', icon: 'cube'},
   {id: 'images', label: '图片', icon: 'image'},
+  {id: 'animations', label: '动画', icon: 'play'},
+  {id: 'volumes', label: '体积数据', icon: 'layers'},
+  {id: 'scenes', label: '3D 场景', icon: 'layout'},
   {id: 'textures', label: '材质', icon: 'layers'},
   {id: 'hdris', label: 'HDRI', icon: 'globe'},
   {id: 'packs', label: '资源包', icon: 'archive'},
@@ -58,6 +61,9 @@ export const FORMAT_TO_ID = Object.freeze({
  * 只有下拉没有的类型才会用到它（documents / videos / audio）；images / models 等走 #local-kind，已由 localFiles 自己筛。
  */
 export const LOCAL_KINDS_OF_MODE = Object.freeze({
+  animations: Object.freeze({files: [], packages: []}),
+  volumes: Object.freeze({files: [], packages: []}),
+  scenes: Object.freeze({files: [], packages: []}),
   unknown: Object.freeze({files: ['other'], packages: ['unknown']}),
   models: Object.freeze({files: ['model'], packages: ['model']}),
   images: Object.freeze({files: ['image'], packages: ['images']}),

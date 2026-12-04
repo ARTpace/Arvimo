@@ -146,7 +146,7 @@ export function applyOpsToState(data, ops) {
  * 不能在这里复制一份）；searchTextOf 同理 —— 检索文本的口径必须与派生层逐字一致。
  */
 export function createTagWriter({db, resolveTerm, searchTextOf, now = Date.now}) {
-  const selAsset = db.prepare('SELECT rowid, name, author, platform, note, rating, favorite, rev FROM assets WHERE uid = ?');
+  const selAsset = db.prepare('SELECT rowid, name, author, platform, note, rating, favorite, rev, ocr_text FROM assets WHERE uid = ?');
   const bumpAsset = db.prepare('UPDATE assets SET tags_text = ?, rev = rev + 1, updated_at = ? WHERE uid = ?');
   const setRating = db.prepare('UPDATE assets SET rating = ?, rev = rev + 1, updated_at = ? WHERE uid = ?');
   const setNote = db.prepare('UPDATE assets SET note = ?, rev = rev + 1, updated_at = ? WHERE uid = ?');
@@ -187,9 +187,9 @@ export function createTagWriter({db, resolveTerm, searchTextOf, now = Date.now})
     return searchTextOf(raw, termIds, maps.valueOf, maps.aliasOf);
   }
 
-  /** FTS 正文与派生层逐字一致（分隔符同样是 ' \u0001 '）。 */
+  /** FTS 正文与派生层逐字一致（分隔符同样是 ' \u0001 '）。图内文字排最后，与 ALL_TEXT / ocr-index 同序。 */
   const ftsBody = (row, text) =>
-    [row.name, row.author, row.platform, row.note, text].filter(Boolean).join(' \u0001 ');
+    [row.name, row.author, row.platform, row.note, text, row.ocr_text].filter(Boolean).join(' \u0001 ');
 
   /**
    * 应用一批 op。全程单事务：中途失败不会留下「标签加了但检索文本没更新」的半截状态。

@@ -23,6 +23,9 @@ export const KIND_FOLDER = Object.freeze({
   // 图片子类型不是固定值：按用途动态算（参考图/纹理贴图/…），这里的「其他图片」只是兜底。
   images:    Object.freeze(['图片', '其他图片']),
   models:    Object.freeze(['3D资产', '3D模型']),
+  animations: Object.freeze(['3D资产', '动画']),
+  volumes:    Object.freeze(['3D资产', '体积数据']),
+  scenes:     Object.freeze(['3D资产', '3D场景']),
   textures:  Object.freeze(['3D资产', '材质']),
   hdris:     Object.freeze(['3D资产', 'HDRI']),
   packs:     Object.freeze(['3D资产', '资源包']),

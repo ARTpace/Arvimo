@@ -9,6 +9,7 @@
 - `multi-search.js` — 逗号/分号分隔的多词并行检索，保留短语空格、逐词中文翻译、合并结果并保留各词分页；每次最多 8 个词。
 - `persistent-storage.js` / `server/library-storage.mjs` — 将资产列表、收藏、搜索快照和界面偏好持久化至应用数据目录，首次迁移恢复实际存在的已下载资产，跨启动端口保持一致。
 - `app-updates.js` — 桌面版签名更新：自动检查提示、下载进度、任务保护、重启安装；浏览器模式只显示说明。
+- `src/library/material-groups.js`、`server/material-pixels.mjs` — 本地材质卡、贴图槽位和拖入时的像素辅助识别。归组保存原文件引用。
 - `app.js` — 主入口。持有 `state`、路由、事件绑定，把各工厂拼起来。重构后只保留装配 + 顶层交互，渲染/检索已下移到子模块。检索词组相关：`termSources()` 整理今日主题 / 相近词给浮层，`refreshTopicStrip()` 退化为「通知浮层重画」的薄封装，`pickTerm()` 是推荐词的统一检索入口。
   - **本地库活动图片轮询（`liveImageKey` 那一段）已改自适应**：图片下载活跃时新任务露头先 5s 快速出卡（强制重扫绕过缓存），`key` 稳定后自动降到 15s 低频（`pollSteady`），并加 `pollRunning` 防 `setTimeout` 重入、隐藏页不扫只排期。目的——后台每轮 `rootsSignature` 要对全部下载根做 stat+readdir，长时间批量下载时稳态降频能省下大半扫描开销，单张图晚一二十秒被画廊捕获对用户无感。
   - **启动扫描不阻塞首屏（#5 已达成，无需再改）**：`scanLibraryFiles()` 在启动时 `const initialScan=scanLibraryFiles()` 未 await（fire-and-forget），且 `state.route` 初始为 `discover`、`scanLibraryFiles` 内 `if(state.route!=='discover')renderGrid()`——discover 首屏直接靠 `loadLibrary(storage)` 从 localStorage 渲染，扫描在后台跑；`createLocalFiles` 初始化时也已从 `sfx-local-index-v1` 恢复本地索引（`local-files.js` 顶部），切到资产库瞬间有内容、后台扫描只做刷新。服务端 `/api/library/scan` 还走 `cachedScan` 缓存命中即返回。§255 那条「`/api/library-state` 整块 GET」是另一回事（牵动 `models` 写入从 blob 迁 DB 权威），与本地库扫描路径无关。
@@ -121,13 +122,14 @@
 - `server/library-pushdown.mjs` — 下推的执行壳：`compileQuery` → `runPushdown` → 投影成卡片/整行。uid 列表有硬上限 `UID_RETURN_CAP`（5000），超限只回当前页并标记 `uidsComplete:false`，前端据此提示「仅返回前 N 个」。
 - `sketchfab-exporter-tauri/scripts/copy-sqlite-native.mjs` — 桌面版 SQLite 原生依赖装配：把 `better-sqlite3` + `bindings` + `file-uri-to-path` 的**运行期闭包**复制进 `sidecar-server/node_modules/`，构建期用安装包内置 `node.exe` 跑一次 `openLibraryDb()` 冒烟（ABI / 迁移链 / FTS5 trigram），失败即中止打包。缺它的桌面版会静默降级纯文件模式、合集路由全 503。`AV_SQLITE_MODULE` 是运行时的驱动路径覆盖缝。
 - `server/library-state-files.mjs` — 状态文件层的纯函数（2026-11-08 从 `library-storage.mjs` 拆出，接入层降到 386 行不破 400 硬红线）：`MAX_STATE_BYTES` / `MAX_CATALOG_BYTES`、`stateFileFor()`、`validateValues()`、`restoreLibraryCovers()`、`mergeCatalog()`。`library-storage.mjs` re-export 公开符号，外部 import 路径不变。
-- `server/library-storage.mjs` — **四域存储的接入层（ADR-02）**：一个域一个文件 `state/<key>.json`（`stateFileFor()` 导出给测试共用），写一个域只重写那个域；`library-state.json` 退化为旧版迁移源 + 导出快照，运行时不再写。逐域用 `state_meta.updated_at` 与文件 mtime 比对出权威值；`ensureIndex()` 是**所有读写路径的公共前置**（缺了它，旧单文件刚升级时定点写会打在空表上）。`save()` 走 `mergeCatalog()` 合并语义（分页前端不能把全库缩小，移进回收站的 uid 从旧 models 剔除），并带 `syncUser` 让整块写入同步用户域；`load()` 只在域确实带来新内容时把四域合并回主 blob 读视图，保住「save 后 load 逐字节还原」。`mutate(transform)` / `mutateTags(ops)` / `exclusive(action)` / `withDb()` / `readRawState()` 是上层接入缝；`MAX_CATALOG_BYTES`（目录域 1GB）与 `MAX_STATE_BYTES`（其余域 16MB）分开计量；`dataDir` / `stateDir` 供备份服务整目录带走。**端到端性能修复（2026-11-08）**：`readSnapshot()` 的缓存判据必须放在 `readFile` **之前**（以前放在 `JSON.parse` 前，241MB 域文件每次请求都重读 → 545ms）；逐域版本戳同步写进小表 `db_meta` 的 `state_stamp:<key>`，`authoritative()` / `ensureIndex()` 只查几行小记录，只有「DB 确实比文件新」或「域文件丢失」时才取 `state_meta.value` 那 209MB；一批同时写多个域时用**各自文件的 mtime**（`stamps` 参数），不共用 max stamp，否则目录域的戳被会话域抬高会误判。老库无戳时读一次 `state_meta.updated_at` 补齐，零迁移。实测记一次搜索历史 7157ms → 11.7ms，契约测试 `test/library-state-stamps.test.js`。
-- `server/search-expression.mjs` — 布尔检索语法解析器（移植自 Serpent `src/shared/search-expression.ts`，MIT）：空格 AND、`|` OR、`-` 排除、`"短语"`、字段别名 `tag:` / `author:` / `rating:` / `ext:` / `color:` / `aspect:` / `width:` / `duration:` 等。纯函数零依赖；比原版多保留一个 quoted 标记，引号里的冒号与 `-` 按字面量处理。
+- `server/library-storage.mjs` — **四域存储的接入层（ADR-02）**：一个域一个文件 `state/<key>.json`（`stateFileFor()` 导出给测试共用），写一个域只重写那个域；`library-state.json` 退化为旧版迁移源 + 导出快照，运行时不再写。逐域用 `state_meta.updated_at` 与文件 mtime 比对出权威值；`ensureIndex()` 是**所有读写路径的公共前置**（缺了它，旧单文件刚升级时定点写会打在空表上）。`save()` 走 `mergeCatalog()` 合并语义（分页前端不能把全库缩小，移进回收站的 uid 从旧 models 剔除），并带 `syncUser` 让整块写入同步用户域；`load()` 只在域确实带来新内容时把四域合并回主 blob 读视图，保住「save 后 load 逐字节还原」。**删除防复活（2026-12-03）**：`noteDropped(uids)` 只记 dropped 名单不动目录，供 `/assets/remove` 这类已自删 DB 行的通道补笔；`load()` 组装 `recovered`（saved 下载任务）时跳过名单内 uid——否则用户彻底删除的记录每次刷新都被前端 `asset:add` 补回。`/api/library/delete` 对白名单外真实存在的文件回 `skipped[]`（删除分支在 `server/library.mjs`），前端据此警告而不是假报已删除。契约测试 `test/library-delete.test.js`。`mutate(transform)` / `mutateTags(ops)` / `exclusive(action)` / `withDb()` / `readRawState()` 是上层接入缝；`MAX_CATALOG_BYTES`（目录域 1GB）与 `MAX_STATE_BYTES`（其余域 16MB）分开计量；`dataDir` / `stateDir` 供备份服务整目录带走。**端到端性能修复（2026-11-08）**：`readSnapshot()` 的缓存判据必须放在 `readFile` **之前**（以前放在 `JSON.parse` 前，241MB 域文件每次请求都重读 → 545ms）；逐域版本戳同步写进小表 `db_meta` 的 `state_stamp:<key>`，`authoritative()` / `ensureIndex()` 只查几行小记录，只有「DB 确实比文件新」或「域文件丢失」时才取 `state_meta.value` 那 209MB；一批同时写多个域时用**各自文件的 mtime**（`stamps` 参数），不共用 max stamp，否则目录域的戳被会话域抬高会误判。老库无戳时读一次 `state_meta.updated_at` 补齐，零迁移。实测记一次搜索历史 7157ms → 11.7ms，契约测试 `test/library-state-stamps.test.js`。
+- `server/search-expression.mjs` — 布尔检索语法解析器（移植自 Serpent `src/shared/search-expression.ts`，MIT）：空格 AND、`|` OR、`-` 排除、`"短语"`、字段别名 `tag:` / `author:` / `rating:` / `ext:` / `color:` / `aspect:` / `width:` / `duration:` / `ocr:` / `图内:` 等。纯函数零依赖；比原版多保留一个 quoted 标记，引号里的冒号与 `-` 按字面量处理。
 - `server/library-query.mjs` — 查询语义的**唯一实现**：行归一化（含 `model.probe` 派生）、字段文本、clause 求值（数值字段统一支持 `>=N` / `N-M` / `<N`）、跨维 AND / 同维 OR 过滤、11 种排序（含 `collection` / 色相 / 分辨率 / 文件大小与 `sortOrder` 反转）、分页。`rowsFromState()` 从 blob 派生与 DB 同形的行；新维度谓词在 `library-filter-semantics.mjs`，由本文件转导出保证调用点零改动。
 - `server/library-filter-semantics.mjs` — 颜色 / 数值范围 / 精确评分 / 收藏三态 / 标签排除的**语义单点**：`probeOfModel()`、`normalizeFilters()`、`matchesFilters()`。标签走 `tagHit()`：选中值先在词表里展开成「自身 + 子孙」再比对，所以点「木材」能筛出「橡木 / 松木」；词表里没有的值退回子串匹配，用户自造词不会失去筛选能力。SQLite 与内存降级共用，老请求不带新字段时输出与旧版一致。
 - `src/library/color-filter.js` / `numeric-filter.js` — 前后端共用的色卡协议（10 预设 + HSL 盒 + 环形色相 + 相似度 / 偏好持久化）与数值范围协议（方向 / 宽高比 ±5% / 分辨率 1K-2K-4K / 五类字段、同字段 OR 跨字段 AND / NULL 规则）。算法与常量移植自 Serpent MIT 模块。
 - `src/library/asset-probe.js` — 封面探测调度器：同源 `<img>` → canvas 64×64 → 4096-bin 直方图 + k-means 主色 → `state.assetProbe[uid]`；可见卡片加载即采、全库后台扫描按需启动（并发 / 批量 / 写盘节流均可配置），进度发 `assetvault:probe-progress` 事件。
 - `server/library-page.mjs` — 阶段 3 按需分页的纯函数层：`simpleFtsTerm()`（只有 ≥3 字的单个正向纯文本词才允许 FTS 预筛）、`toFullModel()`、`queryAssetPage()`。2 字中文词 trigram 不成立，走 LIKE 又会漏 tags，所以必须退回全量求值。
+- `server/ocr-index.mjs` — **图内文字索引（2026-12-04）**：用「视觉理解」模型逐张提取本地截图里的文字，写进 `assets.ocr_text`（V12 迁移）。三条纪律：只处理本地 png/jpg/webp；列与 `assets_fts` 正文**同一次写**（正文顺序 = 名称/作者/平台/备注/标签/图内文字，与 `ftsBody()`、`ALL_TEXT` 同序）；失败也推进 `ocr_jobs.cursor`，否则一张坏图会让整轮扫描永不收敛。客户端按批调用 `POST /api/library/ocr/build`（一次点击上限 200 张），`GET /ocr/entry?uid=` 供预览侧栏只读展示。检索链本身零改动：`fieldText()` 默认字段与 `ALL_TEXT` 各加一个 `ocr_text`，`ocr:` / `图内:` 可直接限定。**已知边界**：纯文件降级模式（SQLite 不可用）没有 ocr_text，图内文字搜不到。
 - `src/library/state-mutations.js` — 阶段 4 **前后端共用**的增量写入协议（和 `search-options.js` 一样由 server 反向复用，保证只有一套规则）：`diffMainState()` 产出键级 op、`applyMutations()` 重放、`validateMutationValue()` 挡脏数据。`models` / `trashed` / 未知字段一变就退回整块；op 是「绝对赋值」所以幂等，且两个标签页改不同资产不会互相覆盖。
 - `server/library-mutations.mjs` — 把差量请求翻译成 `storage.mutate()` 的 transform：主 blob 永远由「服务端权威值 + ops」生成（客户端不能通过附带 values 塞整块主状态），空库 / 损坏主状态抛 `MutationRejectedError` 让前端回退。`opsAffectDerived(ops)` 判定这批 op 要不要重建派生表：只有 `history` / `tasks` / `options` 与派生数据无关（搜索历史每搜一次就变一次，50 万库上整表重建要 218.5 秒，不重建只要 4.4 秒）。
 - `server/library-collections.mjs` — 合集 / 智能合集 CRUD + `collectionPositions()`（uid→position）+ `action:'reorder'`。`collection_assets` 存 uid 而不是 assets 外键（派生表每次 save 都会整批重建）；智能合集只存规则、内容每次重算。依赖注入 `conn.all/run`。
@@ -170,6 +172,8 @@
 - `psd-decode.js` — `decodePsd`：PSD 合并图像（RAW / RLE，8 位与 16 位，RGB / 灰度 / 索引色 / CMYK，带 alpha，兼容 PSB 的 8 字节偏移）。只读拼合结果，不解图层。
 - `gltf-preview.js` — 3D 舞台与全景渲染器：模型按扩展名分派到 GLTF / FBX / OBJ / STL / PLY / 3MF loader，环境图走 RGBE / EXR；对本地文件的入口是 `loadLocalModel` / `loadLocalEnvironment`。
 - `lazy-preview.js` — 保留预览接口，首次打开时动态加载独立 3D bundle；关闭或切换资产使待加载操作失效，加载失败可重试。构建时同步浏览器与桌面版资源。
+- `server/demo-screenshot.mjs` — threejs.cc 案例演示的**服务端截图**能力：`demoScreenshot(url)` 复用 `cdp.mjs` 的 `launchBrowser` + `Page.captureScreenshot`，让服务端 Chromium 直连第三方 demoUrl 取一帧 JPEG（1280×720），串行排队（避免并发冷启动）+ 10 分钟缓存 + 进程退出时强杀浏览器。存在的理由：opengame.io / yourart.ai 返回 `X-Frame-Options: DENY` / `frame-ancestors 'none'`，任何 iframe 套娃都被浏览器拒绝，只有独立浏览器进程不受站点「被谁嵌入」声明的约束。**不引入 puppeteer/playwright**（用现成 CDP 与系统/内置 Chromium）。
+- `server/library.mjs` — `/api/threejs/demo-shot`（校验 case slug → 复用 `collectPictureAssets` 取 demoUrl → https + 无账号密码校验 → 输出 JPEG）；`/api/threejs/demo` **按站点分流**：`canEmbed()` 判定允许跨源嵌入 → 照旧返回 iframe wrapper（可交互）；被拒 → 返回同源截图 wrapper（异步 fetch 截图 + 「打开完整交互版」外链，CSP 放行 `script-src 'unsafe-inline'`、`img-src blob: data:`、`connect-src 'self'`）。前端 `library-view.js` 零改动。
 
 ## 文档渲染（v3.16.3，本地资产库预览能力，与 RSS 无关）
 - `src/library/format-registry.js` — `ROWS` 加 11 个 `document` 组格式：`docx`/`epub` 走浏览器内渲染，`doc`/`pptx`/`ppt`/`xlsx`/`xls`/`rtf`/`odt`/`odp`/`ods` 标 `preview:'doc-pdf'` 走 LibreOffice 转 PDF。`TEXT_PREVIEW_OVERRIDES` 把 `md`/`markdown` 从 `'text'` 升级成 `'markdown'`（**加一种文本类渲染器只改这张表**，`TEXT_EXTS` 与所有调用点不动）。服务端 `local-browse.mjs` 的 `fileKind()` 直接委托 `formatKind()`，所以扫描 / MIME / 筛选 / 预览一起生效，服务端零改动。
@@ -283,6 +287,181 @@
 - `scripts/stop-library-background.mjs` — 停止后台服务（按 pid 文件 + 端口 + 命令行三重定位）。
 - `patches/` + `vendor/upstream-src/` — 上游 sketchfab-downloader-extension 的 vendor 代码与本地补丁（`npm run patches` 重打）。
 
+## 补录：未登记模块（2026-12-02 审计）
+
+> 按功能分组补齐，描述取自文件头注释；无注释者按文件名推断。
+> 原表仍是主索引，本段只补缺口。新增 / 移动文件后继续同步原表。
+
+### 账号、登录与团队
+- `account-chip.js` — account chip
+- `login-peek.js` — 密码框的「显示 / 隐藏」按钮 —— 本机登录页和局域网入口页共用这一份。
+- `login.js` — 登录页的交互：登录 / 创建账号、密码长度提示、错误提示与回跳。 * * 只做体验层的事：真正的规则（账号名格式、密码长度、口令校验、会话签发）都在 server/auth.mjs
+- `personal-content.js` — personal content
+- `site-login.js` — 图站登录入口：把「开一个可见登录窗口 → 轮询到窗口关闭 → 回来重跑刚才那一次解析」
+- `visitor-mode.js` — visitor mode
+
+### 相册与音乐
+- `album-board-import.js` — * Board membership references linked source files; never copies or moves originals.
+- `album-card-layout.js` — * 保留已加载的图片节点；切换宫格只增补新格、隐藏多余格、更新数量。
+- `album-mutation.js` — * Immediate album feedback; rollback only this mutation so concurrent edits survive.
+- `image-albums.js` — * ponytail: preserve relative folders, reuse the existing album import protocol.
+- `music-album-ui.js` — 网易云专辑识别弹层：粘贴专辑链接 → 看曲目表（含每首时长）→ 自动匹配库里音频和本地文件夹。
+- `music-platforms.js` — * 网易云专辑链接 → 专辑 id。前端判「当前链接是不是专辑」、服务端取曲目表共用这一份。
+
+### 画板与画布联动
+- `board-canvas.js` — 资产画布：把资产库的资产铺到一块可平移 / 缩放的无限画布上，自由摆放成 moodboard。
+- `board-collect-template.js` — 智能收集面板的静态骨架：只出 HTML，逻辑全在 board-collect.js。
+- `board-drop.js` — board-drop.js —— 把资产卡拖到画板上，等于「加入这个画板」。
+- `board-rule-filters.js` — 独立规则草稿：仅覆盖被修改字段，未知字段及未改过的旧条件原样保留。
+- `canvas-store.js` — 画布数据层：只负责「把画布这份文档存下来」，不碰 DOM、不认识资产。
+
+### 卡片、网格与画廊
+- `action-card.js` — 小型操作面板共用非模态展示；不锁住资产库，也不改变原有提交逻辑。
+- `card-group-ui.js` — card group ui
+- `card-groups.js` — ponytail: 集合只保存引用，复用资产的原始预览、文件位置与下载记录。
+- `card-image-residency.js` — Keep attached covers stable: masonry derives height and column span from image dimensions.
+- `card-image-window.js` — 保留卡片DOM与布局，只让视口附近的图片持有解码资源。
+- `card-shell.js` — 卡片骨架：一份 DOM，所有资产类型共用。
+- `gallery-preload.js` — * 只保留前后一张原图，不随图集大小累积解码图片。
+- `library-grid-cache.js` — 保存最近三个父页面，返回时复用卡片与已解码封面；限制容量避免随浏览持续增长。
+- `picture-card-reconcile.js` — * 只替换发生变化的卡片；未变化的 DOM、图片解码和绑定事件继续复用。
+- `picture-page.js` — picture page
+- `xhs-card-selection.js` — * 复用卡片与现有写入/下载管线；选中按笔记去重，不占用本地资产的 selected。
+
+### 分类与标签
+- `asset-tags.js` — ponytail: AI 标签按资产 UID 单独保存，搜索结果刷新不会覆盖平台标签或本地补充。
+- `category-options.js` — * 拉一份本地接口数据。非 2xx 直接抛，让调用方决定提示文案。
+- `category-order.js` — category order
+- `custom-categories.js` — custom categories
+- `doc-media-subcategories.js` — * 先用扩展名认出这是哪一类文件（只用来分流，不作为子类名）。
+- `fab-categories.js` — 由 scripts/fetch-fab-categories.mjs 从 Fab 官方分类树生成，请勿手改。
+- `fab-category-tree.js` — fab category tree
+- `filter-panel-tags.js` — 标签面板：搜索 + 模式切换 + **按面分组的标签网格** + 数量滑条。
+- `image-subcategories.js` — image subcategories
+- `local-type-tree.js` — local type tree
+- `tag-backfill-ui.js` — tag backfill ui
+- `tag-facet-map.js` — 标签词表的**客户端镜像**：面（分组）由词表决定，前端只查表，不自己猜。
+- `tag-management-ui.js` — tag management ui
+- `tag-search.js` — * 归一化关键词：去首尾空白、转小写。全角空格也当空白，从别处粘过来的词常带。
+
+### 筛选与检索
+- `filter-drawer.js` — 分类抽屉：折叠态侧栏只剩 65px 图标条，放不下分类 / 筛选树。
+- `filter-panel-basic.js` — 评分 / 收藏 / 格式 / 排序四个面板：全部图标化，参数只走滑条。
+- `filter-panel-colors.js` — 颜色面板：纯色色卡（点选即累加）+ 相似度滑条 + 排除图标 + 一行探测进度。
+- `filter-panel-drawer.js` — 工具栏与规则编辑器共享的抽屉壳；事件由调用方唯一绑定，无全局监听。
+- `filter-panel-folders.js` — 「目录」面板：把磁盘上扫出来的本地资产按「包相对根的第一段路径」聚成文件夹。
+- `filter-panel-more.js` — 更多面板：检索式 + 数值范围滑条 + 合集图标行 + 三个图标动作。
+- `filter-panel-shapes.js` — 形状面板：比例图形（零文字）+ 分辨率滑条 + 资产类型图标 chip + 排除图标。
+- `filter-panel-source.js` — 「来源 / 分类」面板：后端 normalizeFilters() 早就支持 filters.platforms / categories，
+- `image-search.js` — 以图搜相似资产（发现页 + 资产库共用同一个搜索框）。
+- `local-filter-dom.js` — * Keep existing rows when only selection, counts or folding changed.
+- `range-select.js` — 网格框选 / Shift 连选。
+- `related-search.js` — * Reuse the existing synonym/translation endpoints; one request per submitted phrase.
+- `island-progress.js` — 岛内进度胶囊：最多 4 条任务并排常驻、超出折成 +N，单条时沿用整条布局；业务只发 `island-progress` 事件。
+- `search-island.js` — ponytail: move the existing panel, never clone its inputs or business handlers.
+- `search-motion.js` — 气泡仍锚定小猫，但不能越过滚动容器或窗口顶部的裁切边界。
+- `search-status-bubble.js` — Keep the original status nodes as data sources; only the mascot presents their text.
+- `semantic-search.js` — 语义搜索 / 找相似（ADR-15）。
+
+### 预览与格式解码
+- `image-decoders.js` — 特殊格式只在实际预览时加载，避免TGA依赖的three.js进入启动主包。
+- `image-reveal.js` — ponytail: native load events + one observer cover all card renderers, including same-origi
+- `image-sequence.js` — 图片序列识别：把「同目录 + 同前缀 + 尾部编号」的一串图认成一条序列。
+- `image-src.js` — 缩略图地址 → 可以直接塞给 <img src> 的地址。
+- `model-preview.js` — model preview
+- `model-resource-path.js` — * glTF 本地 URI 相对模型目录解析，保留子目录，禁止越过已登记根或访问网络。
+- `model-thumb.js` — 本地 3D 资产的真封面：Node 侧没有 WebGL，所以在前端离屏渲一帧，再把 PNG 写回服务端的
+- `preview-actions.js` — * 预览面板底部的动作行：收藏 / 下载 / 导出目标。 * exportControl 是「目标名胶囊 + 图标导出键」这一对（已下载才有），没有可用任务时不显示占位键。
+- `preview-cache.js` — ponytail: 原始压缩资源存浏览器磁盘缓存；内存只保留最近 24 MB，不转码、不降低画质。
+- `description-links.js` — 预览正文参考链接：规则表把 GitHub / Bilibili / Steam 等简写与标准 URL 转成可点且可复制的胶囊，裸工具名（`ai-video-generation`）蓝色显示、悬停出放大镜、点击走 AI 解析；`extractReferences()` 与渲染共用规则，供小红书笔记入库时生成 `referenceLinks[]`。`tool-insight.js` 借用首页同一个 `#search-panel` 灵动岛显示 AI 解析（popover 进 top layer，不另造组件），`server/ai.mjs` 的 `toolLookup()` 与 `/api/ai/tool-lookup` 提供后端。
+- `preview-copy-menu.js` — 预览侧栏右键「复制」：复用资产卡右键菜单的定位 / 关闭 / 键盘导航，
+- `preview-sidebar.js` — preview sidebar
+- `usd-preview.js` — ponytail: compose the original layers in memory, without converting the downloaded asset.
+
+### 平台接入
+- `ambientcg-ui.js` — ambientCG client: category sidebar + preview resolution helper.
+- `artflow-embed.js` — artflow-embed.js —— 把 Artflow 完整应用当 iframe 装进画板视图，并接上资产库。
+- `free-sites.js` — 由 free-for-creators (CC0) 数据生成，只做平台模块展示：站点名片 + 官网 + 许可信息。
+- `freestylized-ui.js` — freestylized ui
+- `kenney-ui.js` — kenney ui
+- `platform-pins.js` — 平台置顶（2026-11-18）：只存储「哪些平台 id 被置顶」，不改平台注册表本身。
+- `platform-settings.js` — * 徽标：优先用注册表里给的单字，否则取标签里每个词的首字母（Sketchfab→S、Poly Haven→PH）。
+- `polyhaven-ui.js` — Poly Haven sidebar: asset type (models / materials) plus official categories.
+- `short-video-platforms.js` — Search uses source APIs or the existing signed-in browser session; no home-feed aggregatio
+
+### 下载、导出与安装
+- `assistant-downloads.js` — First snapshot is history, not new activity. Only observed transitions notify.
+- `browser-delivery.js` — ponytail: browser downloads choose the destination; no host folder setting is changed.
+- `client-blender.js` — 局域网访客点「导入 Blender」时，模型必须落进访客**自己**电脑上的 Blender：主机那支桥接
+- `download-flight.js` — * 仅在队列接受任务后播放；最多三张，不为批量下载复制整批卡片。
+- `export-settings.js` — * Software tabs keep all path inputs mounted so switching never loses unsaved edits.
+- `export-targets.js` — Client side of the multi-target "send to" feature.
+- `install-panel.js` — install panel
+- `open-url.js` — 外部链接统一走系统默认浏览器打开。
+- `relink-file.js` — 已有资产卡片提供 model；仅更新 locator，不重写模型库或复制/覆盖文件。
+
+### 性能、滚动与缓存
+- `library-visibility.js` — 资产库的画板/资产显示范围；进入画板时始终显示其成员。
+- `loading-feedback.js` — * ponytail: one pending counter; concurrent requests cannot hide each other's feedback.
+- `loading-indicator.js` — loading indicator
+- `scroll-performance.js` — One passive listener for page and nested-panel scrolling. Only the first and
+- `scroll-top.js` — 卡片展示区的「回到顶部」。
+- `scrollbar-interaction.js` — Preserve native wheel/keyboard scrolling; extend thumb dragging beyond gutters.
+- `thumbnail-cache-ui.js` — thumbnail cache ui
+
+### 助手与品牌
+- `appearance.js` — 外观：背景（纯色 / 图片）与面板不透明度。
+- `mascot-assistant.js` — * Only this view owns bubble DOM. Business code supplies events, never elements.
+- `mascot-developer.js` — mascot developer
+- `mascot-long-press.js` — ponytail: pointer events and one timer; no gesture dependency or public shortcut.
+- `mascot-motions.js` — Context constrains body motion; face and effects retain their own variation bags.
+- `mascot-variations.js` — One shuffle bag per interaction: exhaust all combinations before starting a new round.
+- `notification-policy.js` — Platform adapters describe meaning; only this policy decides presentation defaults.
+- `setup-wizard.js` — * * 首次运行的「依赖准备」弹窗：只确认资产保存位置和后台浏览器。 * 点「进入工作台」只是记下用户已经看过；「以后再说」延后七天。 * Blender 与桥接保留在设置页的独立
+
+### 其他工具与视图
+- `ai-asset-hunt.js` — * Fixed batches retain failed image slots; only preview images are fetched, never original
+- `ask-dialog.js` — 应用内问答弹窗：标题栏 + 一段说明 + 可选输入框 + 确定/取消。
+- `asset-audit.js` — 资产检查：库内「目录 ↔ 记录」一致性。
+- `asset-author.js` — asset author
+- `asset-classification.js` — asset classification
+- `asset-kind-heuristics.js` — asset kind heuristics
+- `assistant-messages.js` — ponytail: a bounded in-memory queue; no framework or persisted notification history.
+- `backup-panel.js` — 设置「协作与数据」页里的「导出与迁移」卡片：整库导出 / 快照导入。
+- `batch-edit.js` — 批量整理：选中一批资产后统一打标 / 评分 / 收藏 / 写备注。
+- `browser-runtime.js` — browser runtime
+- `client-directory.js` — Directory handles are scoped to this browser/origin; the host never receives the destinati
+- `cloud-sync.js` — 设置 → 协作与数据 → 云同步（WebDAV）。
+- `color-picker.js` — 应用内取色器：接管 <input type="color">。
+- `desktop-settings.js` — 桌面版「开机自启」开关。
+- `diagnostics.js` — 反馈面板用的环境摘要。
+- `dismiss-outside.js` — 全局「点空白就收」：原生弹窗不该逼用户去找那个 × 或按 Esc。
+- `error-message.js` — * 界面统一使用中文错误；原始任务日志保留，便于定位底层问题。
+- `favorite-targets.js` — 统一收藏入口（2026-11-12）。
+- `file-organize-ui.js` — file organize ui
+- `folder-picker.js` — * ponytail: one read-only picker shared by setup, settings and downloads.
+- `lan-sharing.js` — 说明文字全部收进 ? 按钮的悬浮提示里，面板只留控件本身。
+- `library-background-menu.js` — ponytail: 复用已有操作入口，菜单只负责列出动作，不维护第二份视图状态。
+- `library-shortcut-settings.js` — library shortcut settings
+- `library-shortcuts.js` — ponytail: reuse existing commands; do not duplicate selection or deletion logic.
+- `local-asset-identity.js` — M2 预检契约 v1：纯计算，不读取磁盘、不改包清单、不应用迁移。
+- `local-file-moves.js` — 服务端已经提交的定位变化只更新本地读视图，不再触发一次入库或整库保存。
+- `local-health.js` — 本地库体检：占用排行 / 疑似重复 / 空包。
+- `local-import.js` — 资产库「导入文件夹」面板：把用户指定的本机目录登记成扫描根。
+- `location-migration-ui.js` — location migration ui
+- `media-player.js` — 自绘媒体控件：接管 <audio controls> / <video controls>。
+- `menu-policy.js` — Shared wording and order for card, board and background menus.
+- `merged-catalog.js` — * * 全部平台的题材表。叶子是我们自己的短名，不是各站原始分类的拼接。 * s / as 仍是 Sketchfab slug 与 ArtStation id，给现有检索参数用。 
+- `organize-copy.js` — 整理弹层的文案层。
+- `removal-motion.js` — * A separate visual copy survives list re-rendering; failed mutations restore the original
+- `resource-usage.js` — resource usage
+- `similar-assets.js` — similar assets
+- `store-panel.js` — 设置「协作与数据」页里的「资源库」卡片（ADR-12）：多库登记与切换。
+- `tooltip.js` — 应用内 tooltip：接管元素上的 title 属性。
+- `xhs-classify-schedule-ui.js` — 定时整理设置卡：开关、频率（每天 / 每隔 N 小时）、时间轴预览。
+- `xhs-classify-status.js` — xhs classify status
+- `xhs-classify-ui.js` — 收藏「整理」弹层：按主题把收藏归入已有分类，跨平台复用同一套界面。
+- `xhs-note-collection.js` — xhs note collection
 ## 约定（来自主人）
 - 单文件 ≤300 行（硬红线 400）；类名 / 组件 / 函数各司其职。
 - 一切数据驱动：平台、结果流、筛选行都走注册表，禁止 `if/else` 长龙。

@@ -33,21 +33,19 @@ test('类型树分组：六个母分类与顶部顺序一致，子类型完整�
   assert.deepEqual([...treeIds].sort(), CONTENT_KINDS.filter(kind=>kind.id!=='unknown').map(kind => kind.id).sort());
 });
 
-test('类型树计数：登记资产、磁盘资产包、零散文件各按自己的词表落位，子分类带计数', () => {
+test('类型树计数：登记资产、磁盘资产包、零散文件各按自己的词表落位，不把平台原始分类铺进侧栏', () => {
   const groups = localTypeFacets({
-    models: [{uid: 'm1', assetType: 'models', categories: ['角色', '角色', '场景']}],
-    packages: [{category: 'material', categories: ['木纹']}],
-    files: [{kind: 'video'}],
+    models: [{uid: 'm1', assetType: 'models', categories: ['animals-pets', 'Character Design']}],
+    packages: [{category: 'material', categories: ['Ground', 'Damage & Grunge']}],
+    files: [{kind: 'video', name: 'demo.mp4'}],
   });
   const byId = new Map(groups.flatMap(group => group.kinds).map(kind => [kind.id, kind]));
   assert.equal(byId.get('models').count, 1);
-  // 计数相同就按中文排序（localeCompare('zh')），同一份数据每次都排成同一个顺序，列表不跳。
-  assert.deepEqual(byId.get('models').children, [{value: '场景', count: 1, icon: 'tag'}, {value: '角色', count: 1, icon: 'tag'}]);
+  assert.deepEqual(byId.get('models').children, []);
   assert.equal(byId.get('textures').count, 1);
-  assert.deepEqual(byId.get('textures').children, [{value: '木纹', count: 1, icon: 'tag'}]);
-  // category='material' 是资产包的内部词表，不能当成子分类标签铺给用户看。
-  assert.ok(!byId.get('textures').children.some(child => child.value === 'material'));
+  assert.deepEqual(byId.get('textures').children, []);
   assert.equal(byId.get('videos').count, 1);
+  assert.ok(byId.get('videos').children.some(child => child.value === '预览视频' && child.count === 1));
   assert.equal(byId.get('images').count, 0);
   // 分组计数是子类型之和，点分组这一层的数字不能和展开后的明细打架。
   assert.equal(groups.find(group=>group.id==='three-d').count, 2);
@@ -66,7 +64,7 @@ test('高亮判定：显式模式优先，其次 state.contentKind，最后才�
 
 test('侧栏渲染走类型树，点击统一落到 applyLocalType，外部监听不重复处理面板内点击', () => {
   const view = read('library-view.js');
-  assert.match(view, /localTypeFacets\(\{models:tagged,packages,files\}\)/);
+  assert.match(view, /localTypeFacets\(\{models:state\.filter==='trash'\?tagged:\[\.\.\.tagged,.*?\],packages,files\}\)/);
   assert.match(view, /data-type-group=/);
   assert.match(view, /data-local-kind=/);
   assert.match(view, /data-local-category=/);
@@ -82,7 +80,7 @@ test('侧栏每个类型都说清归属：顶部有图标，或明确登记为�
   const tabKinds = MODE_TABS.map(tab => modePresetById(tab.id)?.localKind || tab.id);
   // 顶部那排只放五个常驻入口，这几类本来就没有图标，点的时候必须显式清掉模式残留，
   // 否则上一轮的模式会把这批结果再夹一遍，看着像「点了没反应」。
-  const sideOnly = ['textures', 'hdris', 'packs'];
+  const sideOnly = ['textures', 'hdris', 'packs', 'animations', 'volumes', 'scenes'];
   for (const id of treeIds) {
     const hasTab = tabKinds.includes(id);
     const declared = sideOnly.includes(id);
@@ -123,14 +121,14 @@ test('母分类筛选覆盖所有子类型，且顶部与侧栏保持六组一�
  assert.equal(activeLocalTypeId({mode:'models',contentKind:'textures'}),'textures');
 });
 
-test('材质子分类不从标签或资产编号生成，真实分类保留且按资产计数',()=>{
+test('侧栏子分类只保留受控用途子类，不从平台原始 categories、标签或资产编号生成',()=>{
  const models=[
   {assetType:'textures',assetId:'Metal064',categories:['Metal','Material','064','Metal064'],tags:['064','64','metal064','rust','rusted','damaged'],userTags:['自定义标签']},
   {assetType:'textures',categories:['Metal'],tags:['086','86','fabric086','fabric']},
  ];
  const groups=localTypeFacets({models,packages:[{category:'material',assetId:'Fabric086',categories:['Fabric','086','Fabric086'],tags:['086','86','fabric086','damaged']}],files:[{kind:'image',tags:['图片描述']}]});
  const types=groups.flatMap(group=>group.kinds);
- assert.deepEqual(types.find(row=>row.id==='textures').children,[{value:'Metal',count:2,icon:'tag'},{value:'Fabric',count:1,icon:'tag'}]);
+ assert.deepEqual(types.find(row=>row.id==='textures').children,[]);
  assert.deepEqual(types.find(row=>row.id==='images').children,[{value:'其他图片',count:1,icon:'image'}],'无来源信息的图片归入其他图片；原标签「图片描述」仍不进分类树');
  assert.deepEqual(models[0].tags,['064','64','metal064','rust','rusted','damaged'],'分类展示不删改原标签');
 });

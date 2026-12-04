@@ -594,6 +594,20 @@ fn main() {
         })
         // 原生处理关闭，启动页或前端异常时也能保持后台任务运行。
         .on_window_event(|window, event| {
+            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
+                if window.label() != "main" {
+                    return;
+                }
+                let Some(webview) = window.get_webview_window("main") else { return };
+                let backend = window.state::<BackendReady>();
+                let address = backend.0.lock().unwrap().clone();
+                if !webview.url().ok().zip(address.as_deref().and_then(|url| url::Url::parse(url).ok())).is_some_and(|(current, local)| current.origin() == local.origin()) {
+                    return;
+                }
+                if let Ok(detail) = serde_json::to_string(paths) {
+                    let _ = webview.eval(format!("document.dispatchEvent(new CustomEvent('arvimo-file-drop', {{detail:{detail}}}));"));
+                }
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 if !TRAY_READY.load(Ordering::Relaxed) || window.hide().is_err() {

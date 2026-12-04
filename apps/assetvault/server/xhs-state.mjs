@@ -231,8 +231,10 @@ export function parseXhsNote(state, expectedNoteId = '') {
     .map((tag) => String(unwrap(tag)?.name || '').trim())
     .filter(Boolean);
 
+  const publishedAt = Number(unwrap(note.time));
   return {
     noteId: String(note.noteId || key),
+    ...(publishedAt > 0 && Number.isFinite(new Date(publishedAt).getTime()) ? { publishedAt } : {}),
     type:String(note.type||''),
     title: String(note.title || '').trim(),
     desc: String(note.desc || '').trim(),

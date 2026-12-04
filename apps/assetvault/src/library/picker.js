@@ -80,7 +80,7 @@ export function enhanceSelect(select){
    const current=options.find(option=>option.value===select.value)||options[0];
    caption.textContent=current?current.label:'';
    trigger.disabled=select.disabled||!options.length;
-   trigger.title=current?.hint||current?.label||'';
+   trigger.title=select.dataset.shortTitle||current?.hint||current?.label||'';
   }
   // 平台菜单的「置顶」：只有 select 标了 data-pinnable 才渲染图钉按钮。
   // 置顶态从原生 <option data-pinned> 读（app 侧排序后写入），排除项由 data-pin-exclude 指定

@@ -23,7 +23,7 @@ export const TAGS_TEXT = 'a.tags_text';
  * 每段都用 COALESCE 包住：SQLite 的 || 遇到 NULL 会把整串变成 NULL，而 JS 那边只会得到空串。
  */
 const ALL_TEXT = `(COALESCE(a.name, '') || ' ' || COALESCE(a.author, '') || ' ' || COALESCE(a.platform, '')
-  || ' ' || COALESCE(a.note, '') || ' ' || COALESCE(${TAGS_TEXT}, ''))`;
+  || ' ' || COALESCE(a.note, '') || ' ' || COALESCE(${TAGS_TEXT}, '') || ' ' || COALESCE(a.ocr_text, ''))`;
 
 /** numericValue(probe, field) 的等价表达式：probe 缺一边宽高时整体视为 NULL。 */
 const PIXELS = 'a.width > 0 AND a.height > 0';
@@ -86,6 +86,7 @@ export function clausePredicate(clause) {
     : field === 'url' ? 'a.url'
     : field === 'author' ? 'a.author'
     : field === 'platform' ? 'a.platform'
+    : field === 'ocr' ? 'a.ocr_text'
     : field === null || field === undefined ? ALL_TEXT
     : null;
   if (!expr) return null;

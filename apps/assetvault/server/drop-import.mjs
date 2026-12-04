@@ -10,6 +10,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {randomBytes, createHash} from 'node:crypto';
 import {assetFolder, uniqueTarget, pruneEmptyDirs} from './asset-folders.mjs';
+import {resolveLocalFile} from './local-browse.mjs';
 
 const LIMIT = 512 * 1024 * 1024;
 const reject = (message, status = 400) => Object.assign(Error(message), {status});
@@ -196,5 +197,53 @@ export function createDropImporter({dataDir, archiveRoot, importRoots, allowLoca
     return localImporter.abortBatch(batch);
   }
 
-  return {save, flush, abort};
+  async function copyGroup(kind, group, allowedRoot) {
+    const material = kind === 'material';
+    if (!['material', 'model'].includes(kind) || typeof group?.key !== 'string') throw reject('无效的资产组');
+    const refs = material ? group.parts : [group.main, ...(group.files || []), ...(group.variants || []), ...(group.cover ? [group.cover] : [])];
+    if (!Array.isArray(refs) || !refs.length || refs.length > 20000) throw reject('无效的文件清单');
+    const sourceRoot = await fs.realpath(refs[0].root);
+    const sources = new Map();
+    for (const ref of refs) {
+      if (!allowedRoot(ref.root) || await fs.realpath(ref.root) !== sourceRoot) throw reject('来源目录未登记或不一致');
+      const {file, rel} = resolveLocalFile(ref);
+      if (sources.has(rel)) continue;
+      const real = await fs.realpath(file);
+      const relative = path.relative(sourceRoot, real);
+      if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) throw reject('文件位于来源目录之外');
+      const stat = await fs.stat(real, {bigint:true});
+      if (!stat.isFile()) throw reject('资产组包含非普通文件');
+      sources.set(rel, {real, fingerprint:[rel, stat.size.toString(), stat.mtimeNs.toString()]});
+    }
+    const category = path.join(root, assetFolder({assetType:material ? 'textures' : 'models', filename:material ? '' : group.main.rel}));
+    await fs.mkdir(category, {recursive:true});
+    const name = safeRel(group.name || '导入资产').replaceAll('/', '_');
+    const version = createHash('sha256').update(JSON.stringify([sourceRoot, [...sources.values()].map(source=>source.fingerprint).sort()])).digest('hex').slice(0,16);
+    const destination = path.join(category, `${name}-${version}`);
+    const marker = '.assetvault-import-group';
+    const exists = async () => (await fs.lstat(path.join(destination,marker)).catch(()=>null))?.isFile() && (await fs.realpath(destination)) === destination;
+    if (!await exists()) {
+      const staging = await fs.mkdtemp(path.join(category, '.import-group-'));
+      try {
+        for (const [rel, {real}] of sources) {
+          const target = path.join(staging, rel);
+          await fs.mkdir(path.dirname(target), {recursive:true});
+          await fs.copyFile(real, target);
+        }
+        await fs.writeFile(path.join(staging,marker), kind);
+        try { await fs.rename(staging,destination); }
+        catch (error) { if (!await exists()) throw error; }
+      } finally {
+        if (path.dirname(staging) === category && path.basename(staging).startsWith('.import-group-')) await fs.rm(staging,{recursive:true,force:true});
+      }
+    }
+    allowLocalRoot(destination);
+    const rebase = ref => ({...ref, root:destination});
+    return material ? {...group, managed:true, parts:group.parts.map(rebase)} : {
+      ...group, managed:true, main:rebase(group.main), files:(group.files||[]).map(rebase),
+      variants:(group.variants||[]).map(rebase), cover:group.cover?rebase(group.cover):null,
+    };
+  }
+
+  return {save, flush, abort, copyGroup};
 }

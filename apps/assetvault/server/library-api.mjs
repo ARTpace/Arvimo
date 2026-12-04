@@ -37,6 +37,7 @@ const ROUTES = new Set([
   '/api/library/stores',
   '/api/library/semantic/status', '/api/library/semantic/build',
   '/api/library/semantic/search', '/api/library/semantic/similar',
+  '/api/library/ocr/status', '/api/library/ocr/build', '/api/library/ocr/entry',
   '/api/library/assets/detail', '/api/library/assets/remove', '/api/library/assets/mutate', '/api/library/session',
 ]);
 
@@ -134,7 +135,7 @@ function inputFromSearch(params) {
   };
 }
 
-export function createLibraryApi({storage, backups = null, importRoots = null, dataDir = '', downloadDir = '', archiveRoot = '', storeBase = '', semantic = null, allowLocalRoot = () => {}, onWarn = () => {}} = {}) {
+export function createLibraryApi({storage, backups = null, importRoots = null, dataDir = '', downloadDir = '', archiveRoot = '', storeBase = '', semantic = null, ocr = null, allowLocalRoot = () => {}, onWarn = () => {}} = {}) {
   if (!storage) throw Error('缺少资产库存储实例');
   // 变更广播总线：写路径 emit、SSE 路由 subscribe，两边共用一个实例。
   const events = createEventBus({onWarn});
@@ -311,6 +312,30 @@ export function createLibraryApi({storage, backups = null, importRoots = null, d
         }
       }
 
+      // 图内文字索引：把截图里的文字抽出来写进 assets.ocr_text，检索链本身不需要改。
+      // 与语义索引一样，这只是可再生的派生数据，接口不会动权威资产内容。
+      if (u.pathname.startsWith('/api/library/ocr')) {
+        if (!ocr) { send(res, 503, {error: '当前服务未启用图内文字索引'}); return true; }
+        const route = u.pathname.slice('/api/library/ocr'.length) || '/';
+        try {
+          if (route === '/status' && method === 'GET') {
+            return send(res, 200, {ok: true, ...(await ocr.status())});
+          }
+          if (route === '/entry' && method === 'GET') {
+            return send(res, 200, {ok: true, ...(await ocr.entry(text(u.searchParams.get('uid'))))});
+          }
+          if (route === '/build') {
+            if (method !== 'POST') { send(res, 405, {error: '只支持 POST'}); return true; }
+            const result = await ocr.build({limit: input.limit, reset: input.reset === true});
+            return send(res, 200, {ok: true, ...result, status: await ocr.status()});
+          }
+          return send(res, 404, {error: `未知的图内文字接口：${route}`});
+        } catch (error) {
+          // 400 而不是 500：失败几乎都是「没配视觉模型 / 模型不支持图片」，属于用户可修的状态。
+          return send(res, 400, {error: error.message});
+        }
+      }
+
       // ADR-15：语义搜索 / 找相似。向量是可再生派生数据，接口只做三件事：
       // 查状态、按批构建、按余弦取前 N。没有任何一条会改动权威资产数据。
       if (u.pathname.startsWith('/api/library/semantic')) {
@@ -482,6 +507,8 @@ export function createLibraryApi({storage, backups = null, importRoots = null, d
         if (!uids.length) { send(res, 400, {error: '没有要删除的资产'}); return true; }
         const result = await storage.withDb(conn => conn.removeAssets(uids, {actor: identity.member_id}));
         if (!result) { send(res, 503, {error: '资产库内核不可用'}); return true; }
+        // 删除已成立，记名单失败不能反过来报删除失败；记上是为了刷新时不被下载恢复复活。
+        try { await storage.noteDropped?.(result.uids || []); } catch { /* 名单是防复活兜底，写不进不拦删除 */ }
         for (const uid of result.uids || []) events.emit({kind: 'asset', uid, actor: identity.member_id});
         return send(res, 200, {removed: result.removed, uids: result.uids || []});
       }

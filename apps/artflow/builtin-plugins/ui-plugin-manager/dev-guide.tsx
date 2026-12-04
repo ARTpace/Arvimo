@@ -6,6 +6,7 @@
  * （可运行的完整示例）保持同源 —— 改这里时三处要一起改。
  */
 import React from 'react';
+import { BpIcon } from '../../components/BpIcon';
 
 const MANIFEST_SAMPLE = `{
   "id": "local.my-plugin",
@@ -167,7 +168,7 @@ export const PluginDevGuide: React.FC<{ language: 'zh' | 'en'; onClose: () => vo
         <h3 className="text-xs font-semibold text-neutral-100">{t.title}</h3>
         <button type="button" onClick={onClose} aria-label={t.close} title={t.close}
           className="flex h-5 w-5 items-center justify-center rounded text-neutral-400 hover:bg-white/10 hover:text-neutral-100">
-          <svg viewBox="0 0 16 16" aria-hidden className="h-3 w-3"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" /></svg>
+          <BpIcon name="ui.close" strokeWidth={1.8} className="h-3 w-3" />
         </button>
       </header>
 

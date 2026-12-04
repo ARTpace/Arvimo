@@ -137,6 +137,9 @@ const ROWS = [
   ['3mf', 'model', 'model', 'model/3mf', 'model'],
   ['mtl', 'model', 'other', 'text/plain; charset=utf-8', 'text'],
   ['blend', 'model', 'other', 'application/x-blender', 'none'],
+  ['bvh', 'model', 'other', 'application/octet-stream', 'none'],
+  ['abc', 'model', 'other', 'application/octet-stream', 'none'],
+  ['vdb', 'model', 'other', 'application/octet-stream', 'none'],
   ['sbsar', 'model', 'other', 'application/x-sbsar', 'none'],
   // 图像：全景环境图与浏览器解不了但可转 PNG 的容器；视频：Ogg 容器；杂项：压缩包。
   ['hdr', 'image', 'env', 'image/vnd.radiance', 'env'],

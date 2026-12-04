@@ -115,7 +115,8 @@ export function createSearchHistory({$,icon,state,persist,toast,onPick,onTerm,so
   const slot=island?.querySelector('.search-island-slot')?.getBoundingClientRect();
   const left=slot?slot.left+(slot.width-width)/2:rect.left;
   box.style.left=`${Math.max(12,Math.min(left,window.innerWidth-width-12))}px`;
-  const islandTabs=island?.querySelector('#content-kind-tabs');
+  // 岛模式下模式轨已搬进结果标题行，不再藏在搜索卡片里，按 id 取才拿得到。
+  const islandTabs=document.getElementById('content-kind-tabs');
   const bottom=Math.max(rect.bottom,islandTabs?.getBoundingClientRect().bottom||0);
   const below=window.innerHeight-bottom-10,above=rect.top-10;
   const dropUp=below<Math.min(box.offsetHeight,200)&&above>below;

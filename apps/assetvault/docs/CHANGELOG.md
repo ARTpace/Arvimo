@@ -2,6 +2,35 @@
 
 功能与修复的版本记录。README 只保留「是什么、怎么用」，详细变更集中在此。
 
+## 3.34.1（删除文件：删后刷新复活与假报已删除）
+
+- 修：回收站「彻底删除记录」后刷新，资产又回到库里。彻底删除走 `/api/library/assets/remove`
+  只删 DB 行、不记 dropped 名单，而启动读视图会把「任务还在、文件还在」的下载资产放进
+  `recovered` 让前端 `asset:add` 补入库——用户明确删掉的记录每次刷新都被补回来。
+  现在 remove 后把 uid 记进 dropped 名单（`library-storage.noteDropped()`），
+  `load()` 的 recovered 跳过名单内的 uid；下载任务与磁盘文件按原设计保留。
+- 修：「删除资产及本地文件」对可删除目录之外的关联原文件（如 linked 资产原址）静默不删：
+  服务端删不到却回 200、前端在带 uid 时又不校验 `removed`，照样弹「已删除」，文件还在原处。
+  现在 `/api/library/delete` 把这类真实存在但够不着的路径放进 `skipped` 回给前端，
+  前端改弹「记录已删除，但 N 个本地文件不在可删除目录内、没有删掉（仍在原处）」。
+  白名单外的原文件仍然绝不真删，只是不再假报。
+- 验证：新增 `test/library-delete.test.js`（3 例：真删落盘 / 根外 skipped / purge 后 recovered 不复活），
+  与 `library-domains`、`library-asset-trash`、`library-tag-ops`、`library-state`、
+  `library-card-context-menu`、`library-mutations-api` 共 53 例同跑全过（bundled Node 22）。
+  服务端能力位新增 `deleteSkippedReport`、版本 3.34.1，旧进程会被启动器换掉。
+
+## 3.29.3（案例演示：服务端截图替代被拒的 iframe）
+
+- 修：threejs.cc 案例的「在此体验」大面积打不开。opengame.io / yourart.ai 这类第三方演示站返回
+  `X-Frame-Options: DENY` + CSP `frame-ancestors 'none'`，浏览器拒绝任何页面把它嵌进 iframe ——
+  原来的 `/api/threejs/demo` 包一层 HTML 再套 iframe 同样被拒，前端怎么改都没用。
+  wrapper 改为同源页面：异步取 `/api/threejs/demo-shot` 的截图显示，配「打开完整交互版」外链；
+  `server/demo-screenshot.mjs` 用现有 CDP 能力（`launchBrowser` + `Page.captureScreenshot`）
+  让服务端 Chromium 直连 demoUrl 取一帧，串行排队 + 10 分钟缓存，不引入新依赖。
+  实测 A Journey 案例出图 161KB JPEG（约 18 秒，缓存内秒开），画面为真实场景封面。
+- 说明：这是静态预览，不能交互；要操作请点外链在浏览器里打开。前端零改动，只动服务端。
+- 补充：初版一刀切让所有案例都走截图，本来能 iframe 交互的案例也被降级。现改为**按站点分流** —— `canEmbed()` 用 HEAD 读 `X-Frame-Options` / CSP `frame-ancestors`（结果缓存 10 分钟）：允许跨源嵌入的照旧走 iframe（可交互），明确拒绝的才走截图 wrapper；探测失败按允许处理，不比旧行为更差。实测 opengame.io 判 false、example.com 判 true。
+
 ## 3.29.2（Uiverse 403：换浏览器指纹）
 
 - 修：Uiverse 的列表 / 详情 / 代码三个通道，Node 原生 TLS 一律被 Cloudflare 回 403

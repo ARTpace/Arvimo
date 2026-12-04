@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {randomBytes} from 'node:crypto';
 import {loadSqliteDriver} from './library-db.mjs';
+import {extractReferences} from '../src/library/description-links.js';
 
 export function personalScope(url){
  try{const u=new URL(url);if(!/^(www\.)?xiaohongshu\.com$/i.test(u.hostname))return null;
@@ -11,7 +12,7 @@ export function personalScope(url){
 }
 const parse=value=>{try{return JSON.parse(value);}catch{return {};}};
 const idOf=n=>String(n?.pid||n?.noteId||n?.key||'');
-const safeNote=n=>Object.fromEntries(['pid','key','title','author','authorId','authorUrl','url','thumb','thumbnail','cover','width','height','type','noteType','play','mediaType','tags','description','pageUrl','source','xsecToken','videoUrl','videoAlternates','assetType','platform','collectedAt'].filter(k=>n[k]!==undefined).map(k=>[k,n[k]]));
+const safeNote=n=>Object.fromEntries(['pid','key','title','author','authorId','authorUrl','url','thumb','thumbnail','cover','width','height','type','noteType','play','mediaType','tags','description','pageUrl','source','xsecToken','videoUrl','videoAlternates','assetType','platform','collectedAt','referenceLinks'].filter(k=>n[k]!==undefined).map(k=>[k,n[k]]));
 
 // ponytail: use the installed SQLite driver; one small account-scoped store, no second ORM.
 export function createPersonalContentDb({Database,file,now=Date.now}){
@@ -44,6 +45,7 @@ export function createPersonalContentDb({Database,file,now=Date.now}){
  function setState(a,scope,value){run('INSERT INTO personal_sync_state VALUES(?,?,?) ON CONFLICT(account,scope) DO UPDATE SET payload=excluded.payload',a,scope,JSON.stringify(value));}
  const watermark=a=>Number(get('SELECT MAX(v) AS v FROM (SELECT version AS v FROM personal_collections WHERE account=? UNION ALL SELECT version AS v FROM personal_album_notes WHERE account=? UNION ALL SELECT version AS v FROM personal_albums WHERE account=?)',a,a,a)?.v)||0;
  function putNote(a,n){const id=idOf(n);if(!id)return '';const old=parse(get('SELECT payload FROM personal_notes WHERE account=? AND id=?',a,id)?.payload);const item={...old,...safeNote(n),pid:id,key:id,platform:'xiaohongshu'};
+ item.referenceLinks=extractReferences(item.description||'');
   run('INSERT INTO personal_notes VALUES(?,?,?,?,?,?) ON CONFLICT(account,id) DO UPDATE SET title=excluded.title,author=excluded.author,tags=excluded.tags,payload=excluded.payload',a,id,item.title||'',item.author||'',JSON.stringify(item.tags||[]),JSON.stringify(item));return id;}
  function putAlbums(a,boards,{generation=0,watermark:mark=watermark(a),complete=false,mutation=false}={}){
   for(const b of boards){if(!b.id||b.id==='all')continue;const old=get('SELECT * FROM personal_albums WHERE account=? AND id=?',a,b.id);if(old&&!mutation&&(old.version>mark||parse(old.payload).localRemovedAt!==undefined&&now()-Number(parse(old.payload).localRemovedAt)<120000))continue;
@@ -81,7 +83,8 @@ export function createPersonalContentDb({Database,file,now=Date.now}){
   const items=all('SELECT n.payload,c.id '+from+' ORDER BY c.position,c.id LIMIT ? OFFSET ?',...params,limit,offset).map(row=>{
    const memberships=all("SELECT m.album,b.title FROM personal_album_notes m JOIN personal_albums b ON b.account=m.account AND b.id=m.album WHERE m.account=? AND m.id=? AND m.state='present' AND b.active=1",a.id,row.id);
    const scopes=info.scopes,allKnown=info.scopes.some(s=>s.scope==='albums'&&s.complete)&&albums.every(b=>scopes.some(s=>s.scope==='album:'+b.id&&s.complete));
-   return {...parse(row.payload),collected:true,albumId:memberships[0]?.album||'',albumName:memberships.map(m=>m.title).join('、'),albumMembership:memberships.length?'filed':allKnown?'unfiled':'unknown',albumIds:memberships.map(m=>m.album)};});
+   const payload=parse(row.payload);
+   return {...payload,referenceLinks:Array.isArray(payload.referenceLinks)?payload.referenceLinks:extractReferences(payload.description||''),collected:true,albumId:memberships[0]?.album||'',albumName:memberships.map(m=>m.title).join('、'),albumMembership:memberships.length?'filed':allKnown?'unfiled':'unknown',albumIds:memberships.map(m=>m.album)};});
   const sync=state(a.id,scope);
   const missingCollections=scope==='collect'&&Number.isInteger(sync.platformTotal)&&sync.platformTotal>info.saved;
   return {...base,mode:'images',items,boards:[],albums,boardId:album,total,truncated:offset+items.length<total,query,order:'collected-desc',warning:sync.complete&&!missingCollections?'':`本地已保存 ${info.saved} 条，平台尚未完整同步`,nextOffset:offset+items.length};

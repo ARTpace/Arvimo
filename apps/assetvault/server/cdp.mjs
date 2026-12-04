@@ -153,7 +153,7 @@ export function hostMatches(cookieDomain, host) {
  * 启动一个浏览器并连上第一个页面。
  * 返回 { page, child, port, exe, mode }。
  */
-export async function launchBrowser({ mode = 'headless', profileDir, timeout = 30000, extraArgs = [], fallbackBrowser } = {}) {
+export async function launchBrowser({ mode = 'headless', profileDir, timeout = 30000, extraArgs = [], fallbackBrowser, _profileRetries = 2 } = {}) {
   const exe = fallbackBrowser || browserExe(mode);
   if (!exe) {
     throw new Error(mode === 'headed'
@@ -202,12 +202,18 @@ export async function launchBrowser({ mode = 'headless', profileDir, timeout = 3
     await sleep(150);
   }
   if (!port) {
-    try { child.kill('SIGKILL'); } catch { /* 已退出 */ }
+    await killBrowser(child, { grace: 500 });
+    // Chromium 退出码 21 = profile in use：别的通道还占着 user-data-dir（或上次残留没清干净）。
+    // 统一串行锁不该再让这种情况发生，这里再兜一层短暂重试，消化上次崩溃留下的锁。
+    if (child.exitCode === 21 && !fallbackBrowser && _profileRetries > 0) {
+      await sleep(1200);
+      return launchBrowser({ mode, profileDir, timeout, extraArgs, fallbackBrowser, _profileRetries: _profileRetries - 1 });
+    }
     if (mode === 'headed' && !fallbackBrowser && child.exitCode === 0) {
       const alternate = systemBrowser(exe.path);
       if (alternate.found) return launchBrowser({ mode, profileDir, timeout, extraArgs, fallbackBrowser: alternate });
     }
-    const detail=spawnError?.message||stderr.split(/\r?\n/).map(line=>line.trim()).filter(Boolean).slice(-3).join(' · ')||(child.exitCode!==null?`进程退出，退出码 ${child.exitCode}`:`等待调试端口超时（${Math.round(timeout/1000)}秒）`);
+    const detail=child.exitCode===21?'浏览器正被占用，请稍后重试或关闭其他实例':spawnError?.message||stderr.split(/\r?\n/).map(line=>line.trim()).filter(Boolean).slice(-3).join(' · ')||(child.exitCode!==null?`进程退出，退出码 ${child.exitCode}`:`等待调试端口超时（${Math.round(timeout/1000)}秒）`);
     throw new Error(`浏览器启动失败：${detail.slice(0,700)}`);
   }
 
@@ -310,15 +316,26 @@ export async function openPageTarget(port, { url = 'about:blank' } = {}) {
   };
 }
 
-/** 让浏览器退出，尽量干净。 */export function killBrowser(child, { grace = 3000 } = {}) {
+/** 让浏览器退出，尽量干净。Windows 下 child.kill() 只杀主进程，残留子进程会继续锁
+ *  user-data-dir；这里按 PID 连整棵树一起终止，只动工具自己拉起来的进程，不碰用户日常浏览器。 */
+function terminateTree(child) {
+  try {
+    if (process.platform === 'win32' && child.pid) {
+      spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+      return;
+    }
+  } catch { /* 回退到单进程 kill */ }
+  try { child.kill('SIGKILL'); } catch { /* 已退出 */ }
+}
+export function killBrowser(child, { grace = 3000 } = {}) {
   if (!child || child.exitCode !== null) return;
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
-      try { child.kill('SIGKILL'); } catch { /* 已退出 */ }
+      terminateTree(child);
       resolve();
     }, grace);
     child.once('exit', () => { clearTimeout(timer); resolve(); });
-    try { child.kill(); } catch { clearTimeout(timer); resolve(); }
+    try { terminateTree(child); } catch { clearTimeout(timer); resolve(); }
   });
 }
 

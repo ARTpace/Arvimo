@@ -186,7 +186,33 @@ export function createAIService({file,fetchImpl=fetch,timeoutMs=30000}){
    return Float32Array.from(vec);
   });
  }
+ // 工具名解析：一次对话调用换一句话简介 + 官方地址，按名字缓存，重复点击不再烧推理。
+ const toolCache = new Map();
+ async function toolLookup(input, signal) {
+  const name = String(input?.name || '').trim().slice(0, 120);
+  if (!name || /[\u0000-\u001f<>]/.test(name)) throw Error('解析内容不合法');
+  const key = name.toLowerCase();
+  if (toolCache.has(key)) return toolCache.get(key);
+  const prompt = `你是技术资料助手。用户会给出工具名、术语或一段短语，请给出简要解析。只回答 JSON，不要 Markdown 代码块。\n内容：${name}\n返回格式：{"summary":"一句话中文解析，不超过80字","repo":"相关官方 GitHub 仓库地址，没有则空字符串","site":"相关官网地址，没有则空字符串"}\n不确定就留空，不要编造地址。`;
+  const pending = (async () => {
+   const {text} = await complete([{role:'user',content:prompt}], {signal, maxTokens:240});
+   const json = text.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '').match(/\{[\s\S]*\}/);
+   if (!json) throw Error('AI 返回格式无效');
+   let data;
+   try { data = JSON.parse(json[0]); }
+   catch { data = {summary: text.replace(/```/g, '').trim().slice(0, 300)}; }
+   const summary = String(data?.summary || '').trim().slice(0, 300)
+    || `AI 没查到「${name}」的可靠资料，可点下方按钮自行搜索`;
+   const url = value => /^https?:\/\/[^\s"']+$/i.test(String(value || '').trim()) ? String(value).trim() : '';
+   return {name, summary, repo: url(data?.repo), site: url(data?.site)};
+  })();
+  if (toolCache.size > 200) toolCache.clear();
+  toolCache.set(key, pending);
+  pending.catch(() => toolCache.delete(key));
+  return pending;
+ }
  return {
+  toolLookup,
   translate:query=>translator.translate(query),
   translateSearch:query=>translator.translateSearch(query),
   expand:query=>translator.expand(query),

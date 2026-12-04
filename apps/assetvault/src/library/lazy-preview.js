@@ -12,7 +12,7 @@ export function createLazyPreview({loadModule=()=>import('./gltf-preview.js'),on
   bakePolyfork:(...args)=>preview?.bakePolyfork(...args)??false,
   async fetchPolyforkParams(...args){return (await ensure()).fetchPolyforkParams(...args);},
  };
- for(const method of ['loadSimready','load','loadFreestylized','loadSubstance','loadLocalModel','loadLocalEnvironment','loadPolyfork']){
+ for(const method of ['loadSimready','load','loadFreestylized','loadSubstance','loadLocalMaterial','loadLocalModel','loadLocalEnvironment','loadPolyfork']){
   api[method]=async(...args)=>{
    const token=++epoch;
    try{

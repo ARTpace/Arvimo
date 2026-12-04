@@ -47,9 +47,9 @@ function requireFolder(value){
 }
 
 /** 扫描一个文件夹（递归、限量）。返回扁平文件清单，按目录层级 + 名称稳定排序。 */
-export async function listLocalFolder({folder,limit=MAX_FILES}={}){
+export async function listLocalFolder({folder,limit=MAX_FILES,maxFilesAllowed=MAX_FILES}={}){
  const root=requireFolder(folder);
- const maxFiles=Math.max(1,Math.min(Number(limit)||MAX_FILES,MAX_FILES));
+ const maxFiles=Math.max(1,Math.min(Number(limit)||MAX_FILES,maxFilesAllowed));
  const files=[];
  const stats={folders:0,skipped:0};
  let truncated=false;

@@ -1,4 +1,5 @@
 import React from 'react';
+import { BpIcon } from '../../components/BpIcon';
 
 /** Inline accordion details: expands as one list row directly under the plugin, never a modal overlay. */
 export const InlinePluginDetails: React.FC<{
@@ -17,7 +18,7 @@ export const InlinePluginDetails: React.FC<{
       </div>
       <button type="button" onClick={onClose} aria-label={closeLabel} title={closeLabel}
         className="grid h-6 w-6 shrink-0 place-items-center rounded-md text-neutral-500 hover:bg-white/10 hover:text-neutral-100">
-        <svg aria-hidden="true" viewBox="0 0 20 20" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"><path d="m5 5 10 10M15 5 5 15" /></svg>
+        <BpIcon name="ui.close" strokeWidth={1.8} className="h-3.5 w-3.5" />
       </button>
     </div>
   </li>

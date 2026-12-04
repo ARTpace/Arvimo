@@ -1,3 +1,5 @@
+import {showIslandProgress} from './island-progress.js';
+
 export function createTagBackfillUi({esc}) {
  let dialog,busy=false,timer,watching=false,channel='taxonomy-existing-tags-v1';
  const stopRefresh=()=>{clearTimeout(timer);timer=null;};
@@ -20,6 +22,9 @@ export function createTagBackfillUi({esc}) {
    return `<button type="button" class="lb-mode" data-label-channel="${esc(item.id)}" aria-pressed="${item.id===channel}"><span class="lb-mode-icon">${glyph(mode.path)}</span><strong>${esc(mode.name)}</strong><span class="lb-mode-hint">${esc(mode.hint)}</span><span class="lb-track" aria-hidden="true"><span style="width:${percent(item.covered)}%"></span></span><span class="lb-mode-count">${item.covered} / ${data.total}${item.job?.state==='running'?' · 运行中':''}</span></button>`;
   }).join('');
   const current=modes[channel],running=data.job?.state==='running';
+  // 关闭窗口后任务还在跑，灵动岛接住进度；面板内的进度条保留给当前窗口。
+  if(running)showIslandProgress({id:'tag-backfill',name:'AssetVault',label:`整理标签 · ${data.covered}/${data.total}`,value:data.total?data.covered/data.total:'rolling'});
+  else if(data.job?.state==='completed')showIslandProgress({id:'tag-backfill',state:'done',label:`已检查 ${data.covered}/${data.total}`,doneLabel:'标签整理完成'});
   dialog.querySelector('[data-label-body]').innerHTML=`<div class="lb-modes" aria-label="选择整理方式">${channels}</div>
    <section class="lb-progress"><div class="lb-progress-heading"><strong>${esc(current?.name||'标签整理')}</strong><span class="lb-state ${running?'is-running':''}"><i></i>${esc(state[data.job?.state]||'待开始')}</span></div>
    <div class="lb-numbers"><span>${percent(data.covered)}<small>%</small></span><span>已检查 ${data.covered} / ${data.total} 个资产</span></div>

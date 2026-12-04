@@ -42,8 +42,8 @@ export function createBatchEdit({
     .map(item => item.trim()).filter(Boolean))].slice(0, 50);
   let uids = [];
 
-  function open() {
-    uids = [...new Set([...(state.selected || [])])].filter(Boolean);
+  function open(selection = state.selected) {
+    uids = [...new Set(selection || [])].filter(Boolean);
     if (!uids.length) { toast('先选中资产，再批量整理'); return; }
     field('.be-count').textContent = `${uids.length} 个资产`;
     field('.be-status').textContent = '';
@@ -98,7 +98,7 @@ export function createBatchEdit({
     button.className = 'secondary be-open';
     button.title = '批量给选中资产打标签、改评分与收藏';
     button.textContent = '整理';
-    button.addEventListener('click', open);
+    button.addEventListener('click', () => open());
     bar.appendChild(button);
   }
 

@@ -311,6 +311,7 @@ export function setupDragOut({toast, jobs, download, send, targetById,
     if (event.pointerType && event.pointerType !== 'mouse') return;
     const card = event.target?.closest?.('.model-card[data-uid]');
     if (!card || hoverTimers.has(card)) return;
+    if (!card.dataset.package && !savedJobFor(jobs(), card.dataset.uid)) return;
     const primed = Number(card.dataset.dragReady || 0);
     if (primed && Date.now() - primed < 20000) return;
     const timer = setTimeout(() => {

@@ -16,9 +16,8 @@ import {classifyAsset} from './asset-classification.js';
  */
 import {CONTENT_KINDS, contentKindsOf, LOCAL_KINDS_OF_MODE, activeModeId} from './content-kind-tabs.js';
 import {MODE_PRESETS, modePresetById} from './mode-presets.js';
-import {localAssetCategories} from './local-filters.js';
 import {imageSubcategoryOf,isImageKind,categoryIconOf} from './image-subcategories.js';
-import {STATIC_SUBCATEGORY_CHILDREN} from './doc-media-subcategories.js';
+import {mediaSubcategoryOf,STATIC_SUBCATEGORY_CHILDREN} from './doc-media-subcategories.js';
 
 
 /** 磁盘条目的类型：基础 kind 反查 + 启发式补类。与 modeAllowsLocalKind 同源，
@@ -71,17 +70,12 @@ export function activeLocalTypeId(state = {}, readKind = () => '') {
   return KIND_IDS.has(fromSelect) ? fromSelect : '';
 }
 
-/** Category hierarchy must not be built from free-form tags or asset identifiers. */
+/** 侧栏子分类只放受控的内置用途子类（图片 / 文档 / 视频 / 音频），
+ *  不把各平台原始英文 categories（如 animals-pets / Character Design / Ground）直接铺进导航树；
+ *  平台分类已由 auto-tags 派生进标签与检索，用户自定义分类由 customCategoryFacets 单独挂载。 */
 function subcategoriesOf(model) {
-  const identifiers=new Set([model.assetId,model.uid].filter(Boolean).map(value=>String(value).trim().toLowerCase()));
-  // 分类树依旧只读明确分类（tags 留在标签筛选），但图片额外挂一条规则算出的用途子类，
-  // 这样「图片 → 图片」的撞名会被 纹理贴图/参考图/其他图片 等真实用途取代。
-  // 整条资产传进去而不是只挑 categories/category 两栏：文档 / 视频 / 音频的子类要读文件名
-  // （PDF / MP4 / FLAC…），剥掉 name 就只剩空壳，格式子类永远算不出来。
-  const base=localAssetCategories({...model,tags:[],userTags:[]});
-  const auto=isImageKind(model)?[imageSubcategoryOf(model)]:[];
-  return [...new Set([...base,...auto])]
-    .filter(value=>!/^\d+$/.test(value)&&!identifiers.has(value.toLowerCase()));
+  const auto = isImageKind(model) ? imageSubcategoryOf(model) : mediaSubcategoryOf(model);
+  return auto ? [auto] : [];
 }
 
 /**

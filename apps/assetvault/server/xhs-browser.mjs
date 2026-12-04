@@ -173,6 +173,7 @@ const readState = function (kind, id) {
         type:note.type||'',
         title: note.title || '',
         desc: note.desc || '',
+        time: unwrap(note.time),
         user: (() => { const u = unwrap(note.user) || {}; return { nickname: u.nickname || u.nickName || '', userId: u.userId || '' }; })(),
         imageList: (unwrap(note.imageList) || []).map(imageOut),
         tagList: (unwrap(note.tagList) || []).map((tag) => ({ name: unwrap(tag)?.name || '' })),

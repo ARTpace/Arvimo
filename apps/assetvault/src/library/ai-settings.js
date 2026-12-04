@@ -129,7 +129,13 @@ export function createAISettings({$,toast}){
       <button class="ai-test" type="button" data-ai-test="${role.id}"${ready?'':' disabled'} title="${ready?'用这个模型发一次最小请求':'先选一个模型'}">测试</button>
     </span>
    </div>`;
-  }).join('');
+  }).join('')+`
+   <div class="ai-role-row" data-role="ocr">
+    <span class="ai-role-name">${icon('type')}<b>图内文字</b><small>把截图里的文字写进检索索引，沿用「视觉理解」那条模型</small></span>
+    <span class="ai-role-acts">
+      <button class="ai-test" type="button" data-ai-ocr="1" title="批量提取本机图片里的文字，之后关键词就能搜到图里的字">构建索引</button>
+    </span>
+   </div>`;
   for(const role of ROLES){
    const select=host.querySelector?.(`[data-ai-role="${role.id}"]`);
    if(!select)continue;
@@ -413,6 +419,8 @@ function groupOfModel(name){
   if(test){testRole(test.dataset.aiTest,test);return;}
   const build=event.target.closest?.('[data-ai-build]');
   if(build)run(buildIndex,build);
+  const ocr=event.target.closest?.('[data-ai-ocr]');
+  if(ocr)run(buildOcr,ocr);
  });
 
  /* ── 索引 ───────────────────────────────────────────────────────────── */
@@ -466,5 +474,33 @@ function groupOfModel(name){
    if(!data.embedded)throw Error('这一轮没有写入任何向量，请确认向量模型支持 /embeddings');
   }
  }
- return {load};
+  async function postOcr(body){
+  const response=await fetch('/api/library/ocr/build',{method:'POST',headers:{'X-SFX-Local':'1','Content-Type':'application/json'},body:JSON.stringify(body)});
+  let data;try{data=await response.json();}catch{throw Error('图内文字接口尚未更新，请重新启动工具');}
+  if(!response.ok)throw Error(data.error||'提取图内文字失败');
+  return data;
+ }
+ /* 图内文字：一轮只取几张（一张截图 5–20s），靠多次请求把长任务切成可显示进度的段。
+    停止条件看 exhausted 而不是「剩余为 0」—— 没有本地文件的平台卡永远不会有文字，
+    用剩余数判断会陷入永不结束的循环。 */
+ async function buildOcr(){
+  /* 一次点击最多 200 张：一张截图一次视觉请求，点一下就把整库几千张跑完既费钱也没法中止。
+     到上限就停，再点一次接着走（游标已落盘，不会从头再来）。 */
+  const CAP=200;
+  let total=0,skipped=0;
+  for(;;){
+   status(`正在提取图内文字 · 已写入 ${total} 张${skipped?`，跳过 ${skipped} 张`:''}…`);
+   const data=await postOcr({limit:4});
+   if(data.error)throw Error(data.error);
+   total+=Number(data.indexed)||0;
+   skipped+=Number(data.skipped)||0;
+   if(data.exhausted){
+    status(total?`图内文字索引已就绪 · ${data.status?.covered||total} 个资产可按图内文字检索`:'这批资产里没有可读取文字的本地图片');
+    return;
+   }
+   if(total>=CAP){status(`本轮已写入 ${total} 张 · 再点一次继续（已索引 ${data.status?.covered||total} 个资产）`);return;}
+   if(!data.indexed&&!data.skipped)throw Error('这一轮没有写入任何文字，请确认「视觉理解」已选模型且支持图片输入');
+  }
+ }
+return {load};
 }

@@ -88,3 +88,15 @@
 模式偏好在转场更新回调实际提交时保存；连续切换跳过过期回调，避免稍后写回错误模式。减少动态效果时仍立即切换。
 
 验证：`library-search-island.test.js` 7 项通过；构建及桌面前端同步成功。浏览器确认正常／岛模式双向转场实际触发且结束后清理状态；中间帧为 `.oil-ui/search-island/layout-transition-1.jpg` 和 `layout-transition-2.jpg`。本轮未实测原生桌面窗口，未测量帧率。
+
+## 进度胶囊并排常驻（2026-12-04）
+
+借鉴岛仔 `bar_layout` 的固定槽位思路，岛内进度从「每 3.6 秒轮播一条」改成并排常驻。
+
+- 下载、搜索、标签整理等任务最多 4 条同屏，超出折叠成 `+N`，`title` 与 `aria-label` 列出被折叠的任务；超出上限时先保留仍在运行的任务，完成态往后排。
+- 岛体宽度跟着条数走：2／3／4 条对应 470／560／650px，仍受内容区实际宽度限制。面板 class 由 `island-progress` 维护，宽度依旧由 `search-island` 的弹簧逐帧积分，不新增过渡。
+- 单条任务保持原样：槽位 `display:contents`，状态挂回胶囊本身，绿色完成态、整条底线与右侧按钮都和改动前一致。
+- 只有最近更新的那条槽位露 action，避免多条并排时按钮挤爆；完成态停留 5.2 秒后自行退场，鼠标悬停时不退场。
+- 实现位置：`src/library/island-progress.js`（槽位表与渲染）、`src/library/search-island.css`（`[data-multi]` 下的槽位、分隔与折叠标）、`src/library/search-island.js`（`ISLAND_WIDTH.tasks` 与 `islandTargetWidth` 分支）、`test/library-island-progress.test.js`。
+- 验证：新增 5 项测试通过（单条布局不变、多条并排且只有一个 action、超 4 条折叠并优先保留运行态、完成态退场与悬停暂停、rolling 停在 90%）；`npm run build:library` 构建并同步桌面 26 个文件成功。
+- 未验证：真实浏览器与桌面窗口下的 4 槽布局、470px 以下窄窗、浅色主题与 200% 缩放。另：`test/library-search-island.test.js` 在当前工作树本就 0 通过（HEAD 版本同样失败，缺 `MutationObserver` / `Element.animate`），与本次改动无关。

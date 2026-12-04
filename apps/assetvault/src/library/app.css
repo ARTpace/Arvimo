@@ -1432,9 +1432,6 @@ body:is([data-route="library"],[data-route="favorites"]) .collect-badge.collecte
 .file-font-large{font-size:44px;line-height:1.3;margin:0 0 12px}
 .file-font-body{font-size:17px;line-height:1.8;margin:0 0 8px;color:#c3d2df}
 /* 图片序列卡：一条序列一张卡，封面用首帧，帧数挂角标。 */
-.local-sequence-card{flex-direction:column;align-items:stretch;gap:8px;padding:0 0 11px}
-.local-seq-cover{position:relative;display:block;aspect-ratio:16/10;background:var(--av-field,#0b1119);overflow:hidden;border-radius:9px 9px 0 0}
-.local-seq-cover img{width:100%;height:100%;object-fit:cover;display:block}
 .local-seq-badge{position:absolute;right:7px;bottom:7px;display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:999px;background:var(--av-panel-solid,#0b1119d9);color:#dfe8f1;font-size:10px;font-variant-numeric:tabular-nums}
 .local-seq-badge i{width:11px;height:11px}
 /* @card-style asset-card/part-138 */
@@ -4028,8 +4025,8 @@ html.av-scrolling .selection-bar{
 .av-label-panel .fo-status:empty{display:none}
 @media(max-width:640px){.av-label-panel .lb-modes{grid-template-columns:repeat(2,minmax(0,1fr))}.av-label-panel .fo-content{padding:16px}.av-label-panel .lb-progress{padding:16px}.av-label-panel .lb-mode-hint{min-height:0}.av-label-panel .lb-numbers{flex-wrap:wrap}}
 /* Preview inspector: one component owns the compact layout and action sizing. */
-.preview-dialog .model-details.pv-sidebar{padding:22px;gap:18px;background:var(--av-panel,#10171e);border-left:1px solid #8295ab1c;scrollbar-gutter:stable}
-.preview-dialog .pv-sidebar .pv-heading h2{font-size:14px;font-weight:600;line-height:1.6;margin:0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.preview-dialog .model-details.pv-sidebar{padding:18px 14px;gap:18px;background:var(--av-panel,#10171e);border-left:1px solid #8295ab1c;scrollbar-gutter:auto}
+.preview-dialog .pv-sidebar .pv-heading h2{font-size:14px;font-weight:600;line-height:1.6;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;overflow-wrap:anywhere}
 .pv-facts{display:flex;align-items:center;flex-wrap:wrap;gap:8px;color:#a9b5c2;font-size:12px}
 .pv-facts>span{display:inline-flex;align-items:center;gap:6px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .pv-facts>span+span{border-left:1px solid #8295ab30;padding-left:8px}
@@ -4037,6 +4034,22 @@ html.av-scrolling .selection-bar{
 .pv-origin{display:flex;align-items:center;flex-wrap:wrap;gap:7px;font-size:12px;color:#99a9b9;min-width:0}
 .pv-origin>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
 .pv-origin:has(span:empty){display:none}
+.preview-dialog .model-details.pv-sidebar:has(> .pv-xhs-origin){gap:9px}
+.pv-xhs-origin time{white-space:nowrap;font-variant-numeric:tabular-nums}
+.pv-xhs-origin time::before{content:"·";margin-right:7px}
+.pv-xhs-origin .picture-author{padding-block:2px;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* 图片 / 视频侧栏：类型 + 平台 + 作者 + 日期压成一行，图标与文字统一 14px / 12px。 */
+.pv-origin-compact{flex-wrap:nowrap;gap:7px;line-height:1.6}
+.pv-origin-compact>*{flex:0 0 auto;min-width:0}
+.pv-origin-compact>i{flex:0 0 14px;width:14px;height:14px}
+.pv-origin-compact>span{flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pv-origin-kind::after{content:"·";margin-left:7px;color:#6d7f90}
+.pv-origin-compact .picture-author{margin:0;padding:0;border:0;background:none;color:#9ecbfa;font-size:12px;line-height:1.6;gap:3px;max-width:9em}
+.pv-origin-compact .picture-author:hover{border:0;background:none;color:#cfe6ff;text-decoration:underline}
+.pv-origin-compact .picture-author-go{font-size:12px}
+.pv-xhs-origin{flex-wrap:nowrap}
+.pv-xhs-origin time{flex:0 0 auto}
+.pv-xhs-origin ~ .pv-description{padding-top:9px}
 .pv-sidebar .asset-tags{display:flex;flex-direction:column;gap:14px;border:0;border-top:1px solid #8295ab24;padding:18px 0 0;margin:0}
 .tag-section-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .tag-section-label{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:500;color:#aab8c5;line-height:1.5}
@@ -4075,6 +4088,13 @@ html.av-scrolling .selection-bar{
 .pv-extra summary::after{content:'›';margin-left:auto;font-size:17px;transform:rotate(90deg)}
 .pv-extra[open] summary::after{transform:rotate(-90deg)}
 .pv-extra p{font-size:12px;line-height:1.7;white-space:pre-wrap;overflow-wrap:anywhere}
+/* 图内文字：默认收起（一张截图几千字，展开就吃掉整个侧栏），展开后限高自己滚。 */
+.pv-sidebar .pv-ocr{margin-top:10px;border:1px solid #8295ab20;border-radius:8px;background:#8595a20d}
+.pv-sidebar .pv-ocr summary{display:flex;align-items:center;gap:7px;cursor:pointer;list-style:none;min-height:28px;padding:0 10px;font-size:12px;color:#9fb0c0}
+.pv-sidebar .pv-ocr summary i{width:13px;height:13px;flex:0 0 auto}
+.pv-sidebar .pv-ocr summary::after{content:'›';margin-left:auto;font-size:17px;color:#7d8fa0;transform:rotate(0deg);transition:transform 160ms ease}
+.pv-sidebar .pv-ocr[open] summary::after{transform:rotate(90deg)}
+.pv-sidebar .pv-ocr>p{margin:0;padding:2px 10px 9px;max-height:180px;overflow:auto;overscroll-behavior:contain;font-size:12px;line-height:1.7;color:#c1cdd8;white-space:pre-wrap;overflow-wrap:anywhere}
 .preview-dialog .pv-sidebar .preview-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px;position:sticky;bottom:-22px;z-index:2;margin-top:auto;padding:16px 0 4px;background:var(--av-panel,#10171e);border-top:1px solid #8295ab24}
 .preview-dialog .pv-sidebar .preview-actions>button,.preview-dialog .pv-sidebar .preview-actions>a{display:inline-flex;align-items:center;justify-content:center;gap:6px;width:auto;min-width:0;min-height:36px;height:36px;padding:0 10px;margin:0;border-radius:8px;border:1px solid #8295ab30;text-decoration:none;font-size:12px;line-height:1;white-space:nowrap;color:#c9d5df;background:#8295ab0a}
 .preview-dialog .pv-sidebar .preview-actions>.primary{flex:1;background:var(--accent,#adca7d);border-color:transparent;color:#182217;font-weight:600}
@@ -4093,6 +4113,8 @@ html.av-scrolling .selection-bar{
    叠加 40px 头部规则，实际比 ▤ 矮一截、还有一圈多余边框 —— 那颗「错位」就是这么来的。 */
 .preview-dialog .dialog-header .pv-head-actions{display:flex;align-items:center;gap:8px;margin-left:auto;flex:none;height:40px}
 .preview-dialog .dialog-header .pv-head-actions>*{flex:0 0 auto}
+.preview-dialog[autofocus]:focus{outline:none}
+.preview-dialog .dialog-header .pv-head-actions button:focus-visible{outline-offset:-2px}
 .preview-dialog .dialog-header .pv-head-actions .pv-sidebar-toggle{margin:0}
 .preview-dialog .dialog-header .pv-info-anchor{display:flex;align-items:center;height:40px}
 .preview-dialog .dialog-header .pv-info-button,
@@ -4116,7 +4138,9 @@ html.av-scrolling .selection-bar{
 .pv-info-anchor[hidden],.pv-info-panel[hidden]{display:none!important}
 .pv-info-button{display:flex;align-items:center;justify-content:center;width:32px;height:32px;padding:8px;border:1px solid #8295ab50;border-radius:9px;background:var(--av-panel,#10171e);color:#c0cdd9;box-shadow:0 4px 16px #0003}
 .pv-info-button[aria-expanded="true"]{color:var(--accent);border-color:var(--accent)}
-.pv-info-panel{position:absolute;top:10px;right:10px;z-index:40;width:min(248px,calc(100% - 20px));max-height:min(72dvh,640px);overflow:auto;overscroll-behavior:contain;padding:14px;border:1px solid #8295ab40;border-radius:12px;background:var(--av-panel,#10171e);box-shadow:0 18px 48px #000a}
+.pv-info-panel{position:absolute;top:10px;right:10px;z-index:40;width:min(248px,calc(100% - 20px));max-height:min(72dvh,640px);overflow:auto;overscroll-behavior:contain;padding:14px;border:1px solid #8295ab40;border-radius:12px;background:var(--av-panel,#10171e);box-shadow:0 18px 48px #000a;transform-origin:top right}
+/* 面板里只剩标签时，去掉容器自己的边框 / 底色 / 投影，让每个标签的边框去定义形状。 */
+.pv-info-panel.pv-info-tags-only{width:max-content;max-width:min(220px,calc(100% - 20px));padding:2px 0;border:0;border-radius:0;background:transparent;box-shadow:none}
 /* 头部是浮层（图集 / 小红书）时按钮压在画布上，面板就在按钮那一排下面贴右上角；
    侧栏收起后按钮会落进画布右上角，这时才往下让位，避免互相压住。 */
 .preview-dialog.pv-sidebar-hidden .pv-info-panel{top:58px}
@@ -4137,9 +4161,82 @@ html.av-scrolling .selection-bar{
 .threejs-category-list button[aria-expanded=true]::after{transform:rotate(45deg)}
 .threejs-category-children{margin-left:12px;border-left:1px solid #8295ab24}
 .threejs-category-children[hidden]{display:none}
-.pv-info-panel .picture-tags .picture-topic{padding:4px 9px;border:1px solid #8595a225;border-radius:6px;background:#8595a212;color:#c0ccd7;font:inherit;font-size:12px;line-height:1.5}
+.pv-info-panel .picture-tags .picture-topic{padding:5px 9px;border:1px solid #8595a225;border-radius:6px;background:#8595a212;color:#c0ccd7;font:inherit;font-size:12px;line-height:1.45}
+/* 信息面板里的标签竖向单列：一行一个词，行宽随文字收缩，不再拉满整块面板。 */
+.pv-info-panel .picture-tags,
+.pv-info-panel .asset-tags .tag-list{display:flex;flex-direction:column;flex-wrap:nowrap;align-items:flex-start;gap:4px}
+.pv-info-panel .picture-tags .picture-topic,
+.pv-info-panel .asset-tags .tag-list .tag-chip{display:flex;align-items:center;justify-content:flex-start;width:auto;max-width:100%;text-align:left;align-self:flex-start;overflow-wrap:anywhere}
+.pv-info-panel.pv-info-tags-only .picture-tags .picture-topic,
+.pv-info-panel.pv-info-tags-only .asset-tags .tag-list .tag-chip{border-color:#8295ab3d;background:#0c131bd9;color:#d3dfeb}
+.pv-info-panel.pv-info-tags-only .picture-tags .picture-topic:hover,
+.pv-info-panel.pv-info-tags-only .asset-tags .tag-list .tag-chip:hover{border-color:#a9cb7c66;background:#141d27e6}
 .picture-description .picture-topic{display:inline;padding:0;border:0;background:none;color:#9ecbfa;font:inherit;white-space:normal}
 .pv-info-panel .picture-tags .picture-topic:hover,.picture-description .picture-topic:hover{text-decoration:underline;color:var(--accent)}
+.picture-description .pv-ref-link{display:inline-flex;align-items:center;gap:4px;padding:0;border:0;background:none;color:#9ecbfa;font:inherit;font-weight:600;cursor:pointer;white-space:nowrap;overflow-wrap:normal;vertical-align:baseline}
+.picture-description .pv-ref-link .pv-ref-icon{width:12px;height:12px;flex:0 0 auto}
+.picture-description .pv-ref-link:hover{text-decoration:underline;color:var(--accent)}
+/* 搜索入口沿用参考链接原来的蓝色，默认只显示名字，悬停才冒出放大镜。 */
+.picture-description .pv-ref-hover-icon{display:none;line-height:0}
+.picture-description .pv-ref-link:hover .pv-ref-hover-icon{display:inline-flex}
+/* 工具名 AI 解析浮层：fixed 挂在 body 上，不占侧栏布局空间。 */
+.tool-insight{position:fixed;z-index:10000;max-width:calc(100vw - 24px);border:1px solid #8295ab40;border-radius:10px;background:var(--av-panel,#121a23);color:#dce5ed;box-shadow:0 18px 50px #0009;font-size:12px;line-height:1.6;overflow:hidden}
+.tool-insight-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 10px;border-bottom:1px solid #8295ab24;color:#8697a7;font-size:11px}
+.tool-insight-head button{border:0;background:none;color:#8697a7;font-size:16px;line-height:1;cursor:pointer}
+.tool-insight-body{padding:10px}
+.tool-insight-body p{margin:0;overflow-wrap:anywhere}
+.tool-insight-loading{color:#8697a7}
+.tool-insight-error{margin:0 0 4px;color:#e0a0a0}
+.tool-insight-links{display:flex;gap:8px;margin-top:8px}
+.tool-insight-links button{border:1px solid #9ecbfa55;border-radius:6px;background:none;color:#9ecbfa;padding:4px 8px;font-size:11px;cursor:pointer}
+.tool-insight-links button:hover{border-color:#9ecbfa;background:#9ecbfa14}
+/* 拟物打印机：岛体只负责定位，设备本体与吐出的纸条分成两层。
+   岛用 popover 独立进 top layer（晚于 modal dialog 进入，盖在其上），fixed 才真正相对视口。 */
+.tool-insight.tool-insight-island{position:fixed;z-index:100;top:0;left:50%;right:auto;bottom:auto;margin:0;padding:0;border:0;background:none;transform:translateX(-50%);display:block;box-sizing:border-box;width:min(460px,calc(100% - 120px));max-width:none;height:auto;color:var(--text-main,#dce5ed);font-size:12px;line-height:1.5;overflow:visible}
+.tool-insight.tool-insight-island::backdrop{background:transparent}
+body:has(#arvimo-window-chrome) .tool-insight.tool-insight-island{width:min(460px,calc(100% - 192px))}
+/* 设备本体：从视口顶边垂下的刘海（无上圆角、无顶边框），底部一条深色出纸缝。 */
+.pv-island-head{position:relative;z-index:2;display:flex;align-items:center;gap:10px;min-height:48px;padding:4px 14px;border:1px solid var(--border-panel,#8295ab40);border-top:0;border-radius:0 0 26px 26px;background:linear-gradient(180deg,#1b2531,#0e151e);box-shadow:0 8px 26px #0009,inset 0 1px 0 #ffffff14}
+.pv-island-head::after{content:'';position:absolute;left:18px;right:18px;bottom:2px;height:3px;border-radius:3px;background:#000b;box-shadow:0 1px 0 #ffffff12}
+.pv-island-filter{width:18px;height:18px;flex:0 0 18px;color:var(--text-muted,#8697a7)}
+.pv-island-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-main,#dce5ed)}
+/* 纸条：从出纸缝里抽出，比设备窄、自带投影，整体从 -18px 滑到位。 */
+.pv-island-drawer{display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows .42s cubic-bezier(.32,.72,0,1),opacity .24s ease}
+.pv-island-drawer.open{grid-template-rows:1fr;opacity:1}
+.pv-island-drawer-inner{overflow:hidden;min-height:0}
+.pv-island-print{position:relative;z-index:1;display:flex;flex-direction:column;gap:3px;margin:-3px 10px 0;padding:12px 16px;border:1px solid var(--border-panel,#8295ab40);border-top:0;border-radius:0 0 16px 16px;background:linear-gradient(180deg,#1a232e,#141c26);box-shadow:0 14px 30px #0008,inset 0 1px 0 #ffffff0d;color:#c6d3df;font-size:12px;line-height:1.65;transform:translateY(-18px);transition:transform .46s cubic-bezier(.32,.72,0,1) .04s}
+.pv-island-drawer.open .pv-island-print{transform:none}
+/* 逐行打印：每行从裁切状态展开，像纸带被推出来。 */
+.pv-print-line{display:block;opacity:0;text-align:justify;text-align-last:left;text-justify:inter-ideograph;overflow-wrap:anywhere;clip-path:inset(0 0 100% 0);animation:pv-print-in .3s ease forwards;animation-delay:calc(var(--i,0)*.12s + .12s)}
+@keyframes pv-print-in{to{opacity:1;clip-path:inset(0 0 0 0)}}
+.pv-island-hint{opacity:.7;color:var(--text-muted,#8697a7)}
+.pv-island-bot{display:inline-flex;align-items:center;gap:5px;flex:0 0 auto}
+.pv-island-bot i{display:block;width:5px;height:9px;border-radius:5px;background:var(--primary-green,#c9f581);box-shadow:0 0 6px var(--primary-green,#c9f581);animation:island-breathe 2.4s ease-in-out infinite}
+.pv-island-star{flex:0 0 auto;color:var(--primary-green,#c9f581);font-size:16px;line-height:1}
+.pv-island-loading{color:var(--primary-green,#c9f581)}
+.pv-island-error{color:#e0a0a0}
+.pv-island-links{display:flex;gap:6px;flex:0 0 auto}
+.pv-island-links button{display:inline-grid;place-items:center;width:26px;height:26px;padding:0;border:1px solid color-mix(in srgb,var(--primary-green,#c9f581) 35%,transparent);border-radius:50%;background:transparent;color:var(--primary-green,#c9f581);cursor:pointer}
+.pv-link-icon{display:block;width:13px;height:13px}
+.pv-island-links button:hover{background:color-mix(in srgb,var(--primary-green,#c9f581) 12%,transparent)}
+/* 预览 AI 解析借用首页同一个 #search-panel：搬进独立 popover 容器，贴界面顶边居中。
+   容器带 .search-sticky[data-search-layout=island]，面板仍命中首页岛的全套 CSS。 */
+.tool-insight-sticky[popover]{
+ position:fixed!important;top:0!important;left:50%!important;right:auto!important;bottom:auto!important;
+ translate:-50% 0!important;margin:0!important;padding:0!important;
+ box-sizing:border-box!important;width:min(320px,calc(100% - 120px))!important;max-width:none!important;
+ height:48px!important;min-height:0!important;background:transparent!important;border:0!important;
+ box-shadow:none!important;overflow:visible!important;display:block!important;z-index:auto!important;
+}
+body:has(#arvimo-window-chrome) .tool-insight-sticky[popover]{width:min(320px,calc(100% - 192px))!important}
+.tool-insight-sticky::backdrop{background:transparent}
+.tool-insight-sticky>.search-island-slot{margin-inline:0!important;height:48px!important;flex:0 0 48px!important}
+#search-panel[data-ai-insight]{overflow:visible!important}
+/* 纸条从真正岛体的下边缝抽出，沿用同一套逐行打印动画。 */
+#search-panel[data-ai-insight]>.pv-island-drawer{position:absolute;top:100%;left:50%;transform:translateX(-50%);width:min(460px,calc(100% - 40px));z-index:2}
+/* 划词解析小按钮：挂 dialog 内以避开 top layer 遮挡，fixed 贴选区上方。 */
+.pv-selection-insight{position:fixed;z-index:101;padding:5px 11px;border:1px solid var(--primary-green,#c9f581);border-radius:12px;background:var(--bg-panel,#10161f);color:var(--primary-green,#c9f581);font-size:11px;line-height:1.4;cursor:pointer;box-shadow:0 6px 18px #0006;white-space:nowrap}
+.pv-selection-insight:hover{background:color-mix(in srgb,var(--primary-green,#c9f581) 15%,var(--bg-panel,#10161f))}
 .pv-info-fallback dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 14px;margin:0;font-size:12px;color:#c3d0dc}
 .pv-info-fallback dt{color:#8697a7}
 .pv-info-fallback dd{margin:0;overflow-wrap:anywhere}
@@ -4148,12 +4245,24 @@ html.av-scrolling .selection-bar{
    以前整个侧栏 overflow:auto，正文一长就把标题和动作行一起滚走了。 */
 .pv-description{border-top:1px solid #8295ab24;padding-top:12px}
 .pv-description .pv-desc-label{display:block;font-size:11px;letter-spacing:.06em;color:#8697a7;margin-bottom:8px}
-.pv-description p{margin:0;font-size:12px;line-height:1.8;color:#c1cdd8;white-space:pre-wrap;overflow-wrap:anywhere}
+.pv-description p{margin:0;font-size:12px;line-height:1.8;color:#c1cdd8;overflow-wrap:anywhere}
+.pv-rich-text{font-size:12px;line-height:1.8;color:#c1cdd8;overflow-wrap:anywhere}
+.pv-rich-text>p{margin:0 0 10px}
+.pv-rich-text>p:last-child{margin-bottom:0}
+.pv-rich-list{margin:0 0 10px;padding-left:20px}
+.pv-rich-text .pv-rich-list:last-child{margin-bottom:0}
+.pv-rich-ol{list-style:decimal}
+.pv-rich-ul{list-style:disc;margin-top:6px}
+.pv-rich-list li{margin:0 0 6px;padding-left:2px}
+.pv-rich-list li:last-child{margin-bottom:0}
+.pv-rich-list li::marker{color:#9ecbfa;font-variant-numeric:tabular-nums}
 .preview-dialog .pv-sidebar:has(> .pv-description){overflow:hidden}
 .preview-dialog .pv-sidebar:has(> .pv-description)>:not(.pv-description){flex:0 0 auto}
 .preview-dialog .pv-sidebar>.pv-description{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;overflow:hidden}
 .preview-dialog .pv-sidebar>.pv-description .pv-desc-label{flex:0 0 auto;margin-bottom:8px}
-.preview-dialog .pv-sidebar>.pv-description p{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding-right:8px}
+/* section → .picture-description → .pv-rich-text：中间层也必须传递高度，否则正文无法滚动。 */
+.preview-dialog .pv-sidebar>.pv-description>.picture-description{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;overflow:hidden}
+.preview-dialog .pv-sidebar>.pv-description .pv-rich-text{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding-right:2px}
 .ru-dialog{width:min(700px,94vw);max-height:88dvh;padding:0;border:1px solid var(--border,#27303d);border-radius:14px;background:var(--av-panel,#121a23);color:#dce5ed;box-shadow:0 24px 90px #0008;overflow:auto}
 .ru-dialog::backdrop{background:var(--av-panel-solid,#03080c99)}
 .ru-dialog .dialog-header{position:sticky;top:0;z-index:1;background:var(--av-panel,#121a23);padding:16px 22px}
@@ -4456,6 +4565,11 @@ body:not([data-route="discover"]) #filters-platform-empty{display:none!important
 #file-preview-dialog.is-gallery:not(.is-xhs-note)>.dialog-header{display:flex;position:absolute;inset:12px 12px auto;z-index:25;height:auto;padding:0;border:0;background:none;pointer-events:none}
 #file-preview-dialog.is-gallery:not(.is-xhs-note)>.dialog-header>span{display:none}
 #file-preview-dialog.is-gallery:not(.is-xhs-note)>.dialog-header .pv-head-actions{pointer-events:auto;margin-left:auto;gap:6px}
+#file-preview-stage:has(> .gallery-source-link){position:relative}
+.gallery-source-link{position:absolute;top:12px;left:12px;z-index:25;display:grid;place-items:center;width:40px;height:40px;color:#8593a0}
+.gallery-source-link i{width:20px;height:20px}
+.gallery-source-link:hover{color:#edf3f8}
+.gallery-source-link:focus-visible{outline-offset:-2px}
 #file-preview-dialog.is-gallery:not(.is-xhs-note)>.dialog-header .pv-head-actions>button,
 #file-preview-dialog.is-gallery:not(.is-xhs-note)>.dialog-header .pv-head-actions .pv-info-button{width:40px;height:40px;min-width:40px;margin:0;padding:10px;pointer-events:auto;background:transparent;border:0;box-shadow:none;border-radius:0;color:#8593a0;transition:color var(--dur-1) ease}
 #file-preview-dialog.is-gallery:not(.is-xhs-note)>.dialog-header .pv-head-actions>button:hover,
@@ -4677,7 +4791,6 @@ html.side-collapsed #sidebar .side-toggle i{transform:scaleX(-1)}
 body:not([data-route="discover"]) #download-selected,
 body:not([data-route="discover"]) #collect-selected,
 body[data-route="discover"] #delete-selected,
-body[data-route="discover"] #delete-selected-files,
 body[data-route="discover"] #selection-bar .bd-selection-btn,
 body[data-route="discover"] #selection-bar .be-open{display:none}
 #selection-bar{gap:8px;flex-wrap:wrap}
@@ -5050,3 +5163,32 @@ body[data-loading-status][data-route=discover] #picture-site-hint.personal-refre
 /* 换主题时临时接管颜色过渡；不常驻，避免拖慢 hover。 */
 
 @media(prefers-reduced-motion:reduce){:root{--dur-1:0ms;--dur-2:0ms;--dur-3:0ms;--dur-4:0ms}}
+
+/* ══ 灵动岛：类别轨并入结果标题行（2026-12-02 反馈）══
+ * 岛模式下搜索栏缩成顶部胶囊，原本贴在搜索卡片上沿的类别轨与下方标题行
+ * （左计数 / 右「每批条数 + 视图键」）各占一条，白白多出一行。现在把类别轨搬进
+ * 标题行，排成左计数 / 中类别 / 右控件一条；搬的是原节点，不是副本。
+ * 只在岛模式生效，退出时 search-island.js 把节点放回搜索卡片上方。 */
+/* 岛是相对 .search-island-slot 做 left:50% 居中的，而 slot 左右 margin 对称，
+   所以岛的中心就是整条内容区的中心。类别轨若继续当 flex 子项吃 auto margin，
+   会被左计数 / 右控件的宽度差挤偏（截图里偏左十几像素）。改为相对同一条内容区
+   绝对居中，两者共用一条中轴线；不占 flex 空间，左右簇照旧贴边。 */
+body:has(.search-sticky[data-search-layout=island]) .library-heading #content-kind-tabs{
+  position:absolute;
+  left:50%;
+  top:50%;
+  transform:translate(-50%,-50%);
+  margin:0;
+  justify-content:center;
+}
+/* 窄屏放不下三簇：类别轨退回普通流独占第二行，计数与控件保持可点尺寸。 */
+@media(max-width:1050px){
+  body:has(.search-sticky[data-search-layout=island]) .library-heading{flex-wrap:wrap;row-gap:4px}
+  body:has(.search-sticky[data-search-layout=island]) .library-heading #content-kind-tabs{position:static;transform:none;order:3;flex-basis:100%;justify-content:flex-start;margin:0}
+}
+
+.local-material-card{position:relative}
+.local-material-card .card-media{background:var(--av-panel-solid,#161719)}
+
+.local-material-card .card-media{aspect-ratio:1}
+.local-material-card .thumbnail,.local-material-card:hover .thumbnail{object-fit:contain;transform:none}

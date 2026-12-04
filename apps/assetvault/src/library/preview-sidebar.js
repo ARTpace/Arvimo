@@ -4,15 +4,45 @@ import {sizeText} from './download-card.js';
 import {platformLabel} from './platforms.js';
 
 export function previewHeader(model, {width=model.width,height=model.height,index=0,count=1}={}){
- const name=model.name||model.title||'未命名资产';
+ // 服务端以前给多图笔记标题加过「(1/2)」，这里也兜一层，老缓存打开同样干净。
+ const name=String(model.name||model.title||'未命名资产').replace(/\s*[（(]\d+\s*\/\s*\d+[）)]\s*$/,'');
  const ext=String(model.ext||name.match(/\.([a-z0-9]+)$/i)?.[1]||'').replace(/^\./,'').toUpperCase();
  const kind=model.assetType||model.kind||'images';
- const typeLabel=/model|3d/.test(kind)?'3D':/video/.test(kind)?'视频':'图片';
- const glyph=/model|3d/.test(kind)?'cube':/video/.test(kind)?'play':'image';
+ const isMedia=!/model|3d/i.test(kind)&&/image|photo|video/i.test(kind);
+ const typeLabel=/model|3d/.test(kind)?'3D':/video/i.test(kind)?'视频':'图片';
+ const glyph=/model|3d/.test(kind)?'cube':/video/i.test(kind)?'play':'image';
  const fact=(glyph,text,label)=>text?`<span title="${esc(label)}" aria-label="${esc(label+': '+text)}">${icon(glyph)}${esc(text)}</span>`:'';
  const local=model.platform==='local'||!!model.localRoot;
- const source=local?'本地':model.platform?platformLabel(model.platform):'';
- return `<header class="pv-heading"><h2 title="${esc(name)}">${esc(name)}</h2></header><div class="pv-facts">${fact(glyph,ext||typeLabel,'类型')}${fact('scan',width&&height?`${width} × ${height}`:'','尺寸')}${fact('file',model.bytes?sizeText(model.bytes):'','大小')}${count>1?fact('image',`${index+1} / ${count}`,'当前内容'):''}</div><div class="pv-origin">${icon(local?'folder':'globe')}<span>${esc([source,model.author].filter(Boolean).join(' · '))}</span></div>`;
+ // 小红书笔记的来源行只留作者 / 日期，平台名由内容区语义承担，不再重复占位。
+ const source=local?'本地':model.platform==='xiaohongshu'?'':model.platform?platformLabel(model.platform):'';
+ // 图片 / 视频侧栏不要尺寸和「1 / 2」标识，类型并入下面这一行来源信息。
+ const facts=isMedia?'':`<div class="pv-facts">${fact(glyph,ext||typeLabel,'类型')}${fact('scan',width&&height?`${width} × ${height}`:'','尺寸')}${fact('file',model.bytes?sizeText(model.bytes):'','大小')}${count>1?fact('image',`${index+1} / ${count}`,'当前内容'):''}</div>`;
+ const originKind=isMedia?`${icon(glyph)}<span class="pv-origin-kind">${esc(typeLabel)}</span>`:'';
+ // 空 span 会触发 .pv-origin:has(span:empty) 把整行藏掉，连带作者 / 日期一起消失。
+ const originText=[source,model.author].filter(Boolean).join(' · ');
+ return `<header class="pv-heading"><h2 title="${esc(name)}">${esc(name)}</h2></header>${facts}<div class="pv-origin${isMedia?' pv-origin-compact':''}">${originKind}${icon(local?'folder':'globe')}${originText?`<span>${esc(originText)}</span>`:''}</div>`;
+}
+
+/** 图内文字（OCR）：只在这张图真的被提取过文字时出现，收起状态不占版面。
+ *  单独请求而不是塞进 model：正文最长 4000 字，塞进每页资产模型会让分页接口白胖一圈。
+ *  结果按 uid 缓存在会话内，来回翻图不重复打接口。 */
+const ocrCache=new Map();
+function hydrateOcr(root,model){
+ const uid=String(model?.uid||'');if(!uid)return;
+ const paint=text=>{
+  if(!text||root.querySelector('.pv-ocr'))return;
+  const host=root.querySelector('.pv-origin')||root.querySelector('.pv-heading');
+  if(!host)return;
+  const details=root.ownerDocument.createElement('details');
+  details.className='pv-ocr';
+  details.innerHTML=`<summary>${icon('type')}<span>图内文字</span></summary><p>${esc(text)}</p>`;
+  host.after(details);
+ };
+ if(ocrCache.has(uid)){paint(ocrCache.get(uid));return;}
+ fetch(`/api/library/ocr/entry?uid=${encodeURIComponent(uid)}`,{headers:{'X-SFX-Local':'1'},cache:'no-store'})
+  .then(response=>response.ok?response.json():null)
+  .then(data=>{const text=String(data?.text||'').trim();ocrCache.set(uid,text);paint(text);})
+  .catch(()=>{});
 }
 
 /** 保留平台渲染器及参数事件，只将低频介绍和参数归入同一结构。 */
@@ -28,6 +58,9 @@ export function compactPreview(root,model){
   root.querySelectorAll(':scope > .details-stats,:scope > .detail-license,:scope > .picture-description').forEach(el=>info.append(el));
   if(info.children.length>1)root.append(info);
  }
+ // 图内文字排在来源行下面；没有提取过文字的资产不会多出一块空白。
+ root.querySelector('.pv-ocr')?.remove();
+ hydrateOcr(root,model);
  const sourceLinks=new Set();
  root.querySelectorAll('.source-link').forEach(link=>{
   const href=link.getAttribute('href');if(sourceLinks.has(href)){link.remove();return;}sourceLinks.add(href);
@@ -45,7 +78,9 @@ export function compactPreview(root,model){
  const infoButton=dialog.querySelector('.pv-info-button');
  const key=model.uid||model.name||model.title||'';
  if(panel.dataset.assetKey!==key){
+  panel._pvAnim?.cancel?.();
   panel.replaceChildren();panel.hidden=true;panel.dataset.assetKey=key;
+  panel.classList.remove('pv-info-tags-only');
   infoButton?.setAttribute('aria-expanded','false');
  }
  // 面板只装「信息」：标签 + 兜底规格。资产标题/尺寸/来源/动作行都留在侧栏，
@@ -65,6 +100,8 @@ export function compactPreview(root,model){
  // ⓘ 是固定的导航入口：面板没内容时给一段保底信息，绝不因为「面板空」把按钮藏掉
  //（以前 anchor.hidden=!panel.children.length，没描述、没入库标签的资产按钮直接消失）。
  if(!panel.children.length)panel.innerHTML=infoFallback(model);
+ // 只剩标签时，面板本身不该再画一圈外框；让每个标签的边框去定义形状。
+ panel.classList.toggle('pv-info-tags-only',panel.children.length>0&&[...panel.children].every(el=>el.matches('.asset-tags,.picture-tags')));
 }
 
 /** Only an outside press followed by an outside release dismisses the preview. */
@@ -74,6 +111,13 @@ export function setupPreviewDismiss(dialog){
  let outside=false;
  const isOutside=event=>{
   if(event.target!==dialog)return false;
+  // 预览里的 AI 灵动岛是独立 popover，纸条会伸到弹窗几何范围外；
+  // 点在岛上（含纸条）不能被当成点遮罩，否则一点解析文本就退出大图预览。
+  const insight=event.currentTarget?.ownerDocument?.querySelector('[data-tool-insight-island]:popover-open');
+  if(insight){
+   const boxes=[insight,...insight.querySelectorAll('.pv-island-drawer,.pv-island-print')].map(el=>el.getBoundingClientRect());
+   if(boxes.some(r=>event.clientX>=r.left&&event.clientX<=r.right&&event.clientY>=r.top&&event.clientY<=r.bottom))return false;
+  }
   const r=dialog.getBoundingClientRect();
   return event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom;
  };
@@ -129,6 +173,32 @@ function headerActionsFor(dialog){
  return group;
 }
 
+/** 面板展开 / 收起用一段短过渡，而不是 hidden 一刀切。
+ *  关闭要等动画结束再 hidden，期间重新打开会先取消上一段，避免闪一下又被藏掉。 */
+function setInfoPanelOpen(panel,button,open){
+ const doc=panel.ownerDocument;
+ const reduced=doc.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+ panel._pvAnim?.cancel?.();
+ button?.setAttribute('aria-expanded',String(open));
+ if(open){
+  panel.hidden=false;
+  if(reduced)return;
+  panel._pvAnim=panel.animate(
+   [{opacity:0,transform:'translateY(-6px) scale(.985)'},{opacity:1,transform:'translateY(0) scale(1)'}],
+   {duration:190,easing:'cubic-bezier(.22,.8,.24,1)'}
+  );
+  return;
+ }
+ if(panel.hidden)return;
+ if(reduced){panel.hidden=true;return;}
+ const anim=panel.animate(
+  [{opacity:1,transform:'translateY(0) scale(1)'},{opacity:0,transform:'translateY(-4px) scale(.99)'}],
+  {duration:130,easing:'ease-in'}
+ );
+ panel._pvAnim=anim;
+ anim.onfinish=()=>{if(panel._pvAnim===anim)panel.hidden=true;};
+}
+
 /** ⓘ 与它的信息面板：按钮在头部动作组里，面板挂在画布（.viewer-wrap）自己的右上角，
  *  这样无论哪种预览形态，面板都贴着「左边界面的右边缘」，不会飘到画布中间，也不压侧栏。 */
 function infoAnchorFor(dialog){
@@ -145,14 +215,13 @@ function infoAnchorFor(dialog){
  button.onclick=()=>{
   const panel=infoPanelFor(dialog);
   if(!panel)return;
-  panel.hidden=!panel.hidden;
-  button.setAttribute('aria-expanded',String(!panel.hidden));
+  setInfoPanelOpen(panel,button,panel.hidden);
  };
  doc.addEventListener('pointerdown',event=>{
   const panel=dialog.querySelector('.pv-info-panel');
   if(!panel||panel.hidden)return;
   if(anchor.contains(event.target)||panel.contains(event.target))return;
-  panel.hidden=true;button.setAttribute('aria-expanded','false');
+  setInfoPanelOpen(panel,button,false);
  },true);
  return anchor;
 }

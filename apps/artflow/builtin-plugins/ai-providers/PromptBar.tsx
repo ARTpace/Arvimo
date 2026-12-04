@@ -3,6 +3,7 @@ import React from 'react';
 import { QuickPrompts } from './QuickPrompts';
 import type { UserEffect, GenerationMode, ImageAspectRatio, Hotkey } from '../../types';
 import { askPrompt } from '../../components/AskDialog';
+import { BpIcon } from '../../components/BpIcon';
 
 interface PromptBarProps {
     t: (key: string, ...args: any[]) => string;
@@ -151,16 +152,16 @@ export const PromptBar: React.FC<PromptBarProps> = ({
         : 'translate-x-0 opacity-100';
 
     const aspectRatios: { value: ImageAspectRatio; label: string; icon: React.ReactNode }[] = [
-        { value: '1:1', label: t('promptBar.aspectRatioSquare'), icon: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect></svg> },
-        { value: '16:9', label: t('promptBar.aspectRatioLandscapeW'), icon: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="7" width="20" height="10" rx="2" ry="2"></rect></svg> },
-        { value: '9:16', label: t('promptBar.aspectRatioPortraitT'), icon: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="7" y="2" width="10" height="20" rx="2" ry="2"></rect></svg> },
-        { value: '4:3', label: t('promptBar.aspectRatioLandscape'), icon: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="5" width="18" height="14" rx="2" ry="2"></rect></svg> },
-        { value: '3:4', label: t('promptBar.aspectRatioPortrait'), icon: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="5" y="3" width="14" height="18" rx="2" ry="2"></rect></svg> },
+        { value: '1:1', label: t('promptBar.aspectRatioSquare'), icon: <BpIcon name="tool.rectangle" size={20} /> },
+        { value: '16:9', label: t('promptBar.aspectRatioLandscapeW'), icon: <BpIcon name="ui.ratio-wide" size={20} /> },
+        { value: '9:16', label: t('promptBar.aspectRatioPortraitT'), icon: <BpIcon name="ui.ratio-tall" size={20} /> },
+        { value: '4:3', label: t('promptBar.aspectRatioLandscape'), icon: <BpIcon name="ui.ratio-landscape" size={20} /> },
+        { value: '3:4', label: t('promptBar.aspectRatioPortrait'), icon: <BpIcon name="ui.ratio-portrait" size={20} /> },
     ];
 
     const videoAspectRatios: { value: '16:9' | '9:16'; label: string; icon: React.ReactNode }[] = [
-        { value: '16:9', label: t('promptBar.aspectRatioHorizontal'), icon: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="7" width="20" height="10" rx="2" ry="2"></rect></svg> },
-        { value: '9:16', label: t('promptBar.aspectRatioVertical'), icon: <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="7" y="2" width="10" height="20" rx="2" ry="2"></rect></svg> },
+        { value: '16:9', label: t('promptBar.aspectRatioHorizontal'), icon: <BpIcon name="ui.ratio-wide" size={20} /> },
+        { value: '9:16', label: t('promptBar.aspectRatioVertical'), icon: <BpIcon name="ui.ratio-tall" size={20} /> },
     ];
 
     return (
@@ -278,8 +279,8 @@ export const PromptBar: React.FC<PromptBarProps> = ({
                     style={{ backgroundColor: 'var(--bp-ui-prompt-action)' }}
                 >
                     {generationMode === 'image'
-                        ? <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><circle cx="8.5" cy="8.5" r="1.5"></circle><polyline points="21 15 16 10 5 21"></polyline></svg>
-                        : <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m22 8-6 4 6 4V8Z"/><rect x="2" y="6" width="14" height="12" rx="2" ry="2"/></svg>
+                        ? <BpIcon name="element.image" size={22} />
+                        : <BpIcon name="element.video" size={22} />
                     }
                 </button>
 
@@ -307,7 +308,7 @@ export const PromptBar: React.FC<PromptBarProps> = ({
                             title={t('myEffects.saveEffectTooltip')}
                             className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full text-[#6b6b6b] transition-all duration-200 ease-out hover:bg-black/10 hover:text-[#4c4c4c] active:scale-95"
                         >
-                            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></svg>
+                            <BpIcon name="ui.bookmark" size={20} />
                         </button>
                     )}
                     <button
@@ -320,14 +321,11 @@ export const PromptBar: React.FC<PromptBarProps> = ({
                         style={{ background: 'linear-gradient(to top right, #9147ff, #ff4141)' }}
                     >
                         {isLoading ? (
-                            <svg className="h-5 w-5 animate-spin" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
-                                <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4"></circle>
-                                <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
-                            </svg>
+                            <BpIcon name="ui.spinner" className="h-5 w-5 animate-spin" />
                         ) : (
                         generationMode === 'image'
-                            ? <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
-                            : <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="m22 8-6 4 6 4V8Z"/><rect x="2" y="6" width="14" height="12" rx="2" ry="2"/></svg>
+                            ? <BpIcon name="tool.arrow" size={22} strokeWidth={2.2} />
+                            : <BpIcon name="element.video" size={22} strokeWidth={2.2} />
                         )}
                     </button>
                 </div>

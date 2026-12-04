@@ -43,6 +43,9 @@ import {mutateAlbumImmediately} from './album-mutation.js';
 const modeTitlePrefix=state=>{const preset=modePresetById(state.mode);return preset?`${preset.label} · `:'';};
 import {findLocalJob} from './blender-send.js';
 import {openExternal} from './open-url.js';
+import {linkifyDescription} from './description-links.js';
+import {layoutDescription} from './description-layout.js';
+import {openToolInsight} from './tool-insight.js';
 import {pictureSiteJobUid} from './platforms.js';
 import {observeMasonry} from './masonry.js';
 import {scrollIdleTask} from './scroll-performance.js';
@@ -596,11 +599,11 @@ function syncStickyOffset(){
   }
  });
 }
-/** 折叠态是纯观感，不进 state：state 要跟着 blob 一起存盘、还要过 schema 校验，
- *  收起哪个分组不值得为它改持久化契约。 */
-const openTypeGroups=new Set(TYPE_GROUPS.map(group=>group.id));
-const openTypes=new Set();
-let lastActiveType;
+/** 折叠态是纯观感，不进 state：只落 localStorage 记住用户手动展开过的节点，默认全收起。 */
+const TREE_OPEN_KEY='av:type-tree-open:v1';
+const readTreeOpen=()=>{try{const d=JSON.parse(localStorage.getItem(TREE_OPEN_KEY)||'{}');return {groups:new Set(Array.isArray(d.groups)?d.groups:[]),types:new Set(Array.isArray(d.types)?d.types:[])};}catch{return {groups:new Set(),types:new Set()};}};
+const {groups:openTypeGroups,types:openTypes}=readTreeOpen();
+const saveTreeOpen=()=>{try{localStorage.setItem(TREE_OPEN_KEY,JSON.stringify({groups:[...openTypeGroups],types:[...openTypes]}));}catch{}};
 /** 标签搜索词：面板会整块重绘（切 tab、点类型、资产变动），词留在这里才不会被重绘清掉。
  *  不落 localStorage —— 搜索是一次性的临时动作，下次打开还想看到上次搜的词反而碍事。 */
 let tagQuery='';
@@ -629,10 +632,8 @@ function renderLocalFilters(){
  // 侧栏上的数字才和网格里真正画出来的卡片对得上。
  const packages=state.filter==='trash'?[]:ctx.localPackages().filter(pkg=>!pkg.uid||!known.has(pkg.uid));
  const files=state.filter==='trash'?[]:ctx.localEntries();
- const groups=tab==='types'?orderedCategories(localTypeFacets({models:tagged,packages,files}),state.options):[];
+ const groups=tab==='types'?orderedCategories(localTypeFacets({models:state.filter==='trash'?tagged:[...tagged,...(ctx.localModelGroupTypes?.()||[])],packages,files}),state.options):[];
  const active=activeLocalTypeId(state,()=>$('#local-kind')?.value||'');
- if(active&&active!==lastActiveType)openTypes.add(active);
- lastActiveType=active;          // 只在切换类型时自动展开，保留用户手动折叠。
  const tagCounts=new Map();
  if(tab==='tags'){
   const countTags=model=>{for(const category of localAssetCategories(model))tagCounts.set(category,(tagCounts.get(category)||0)+1);};
@@ -681,7 +682,16 @@ function renderLocalFilters(){
   const hits=filterTagEntries(tagEntries,tagQuery);
   return `<div class="local-tag-search"><input type="search" id="local-tag-query" class="local-tag-input" placeholder="搜索标签…" aria-label="搜索标签" autocomplete="off" value="${esc(tagQuery)}"><span class="local-tag-hit">${esc(tagHitLabel(hits.length,tagEntries.length,tagQuery))}</span></div>`;
  };
- const markup=`<div class="local-filter-tabs" role="tablist" aria-label="资产库分类"><button type="button" role="tab" data-local-tab="types" aria-selected="${tab==='types'}">类型</button><button type="button" role="tab" data-local-tab="tags" aria-selected="${tab==='tags'}">标签${selected&&!isCustomCategory(selected)?' · 已筛选':''}</button></div><div data-local-pane="types" role="tabpanel"${tab==='types'?'':' hidden'}>${tab==='types'?`<div class="ftree">${groups.map(groupBlock).join('')}</div>`:''}</div><div data-local-pane="tags" role="tabpanel"${tab==='tags'?'':' hidden'}>${tab==='tags'?`${tagSearchBar()}<div class="local-tag-chips" data-tag-chips>${tagChipsInner()}</div>`:''}</div>`;
+ const totalCount=groups.reduce((sum,group)=>sum+group.count,0);
+ const allActive=!active&&!state.contentKind&&!state.mode&&!selected;
+ const allRow=`<div class="ftree-group${allActive?' has-active':''}"><div class="ftree-group-heading"><span class="ftree-caret"></span><button type="button" class="ftree-group-head${allActive?' active':''}" data-local-kind="" aria-pressed="${allActive}"><span class="ftree-ic">${icon('grid')}</span><span class="ftree-name">全部资产</span></button><span class="ftree-count">${totalCount}</span></div></div>`;
+ const hasCustomInGroup=group=>customCategoryFacets(state.options,group.id,[...tagged,...packages,...files]).length>0||group.kinds.some(kind=>customCategoryFacets(state.options,kind.id,[...tagged,...packages,...files]).length>0);
+ const isGroupActive=group=>state.mode===group.modeId||state.contentKind===group.id||group.kinds.some(kind=>kind.id===active||kind.id===state.contentKind);
+ const visibleGroups=groups.filter(group=>group.count>0||isGroupActive(group)||hasCustomInGroup(group));
+ const emptyGroups=groups.filter(group=>!visibleGroups.includes(group));
+ const emptyOpen=openTypeGroups.has('__empty__');
+ const emptyBlock=emptyGroups.length?`<div class="ftree-group${emptyOpen?' open':''}"><div class="ftree-group-heading"><button type="button" class="ftree-group-toggle" data-type-group="__empty__" aria-label="${emptyOpen?'收起':'展开'}更多类型" aria-expanded="${emptyOpen}"><span class="ftree-caret">${icon('chevron')}</span></button><button type="button" class="ftree-group-head" data-type-group="__empty__"><span class="ftree-ic">${icon('archive')}</span><span class="ftree-name">更多类型</span></button><span class="ftree-count">${emptyGroups.length}</span></div><div class="ftree-body"${emptyOpen?'':' inert'}><div class="ftree-kids">${emptyGroups.map(groupBlock).join('')}</div></div></div>`:'';
+ const markup=`<div class="local-filter-tabs" role="tablist" aria-label="资产库分类"><button type="button" role="tab" data-local-tab="types" aria-selected="${tab==='types'}">类型</button><button type="button" role="tab" data-local-tab="tags" aria-selected="${tab==='tags'}">标签${selected&&!isCustomCategory(selected)?' · 已筛选':''}</button></div><div data-local-pane="types" role="tabpanel"${tab==='types'?'':' hidden'}>${tab==='types'?`<div class="ftree">${allRow}${visibleGroups.map(groupBlock).join('')}${emptyBlock}</div>`:''}</div><div data-local-pane="tags" role="tabpanel"${tab==='tags'?'':' hidden'}>${tab==='tags'?`${tagSearchBar()}<div class="local-tag-chips" data-tag-chips>${tagChipsInner()}</div>`:''}</div>`;
  if(localFilterMarkup.get(panel)!==markup){syncLocalFilterMarkup(panel,markup);localFilterMarkup.set(panel,markup);}
  /** 敲一个字母就整块重绘面板的话，正在输入的框会被重建、光标一走字就断了。
   *  所以输入只重画 chips 这一块，输入框本身不动。 */
@@ -712,19 +722,20 @@ function renderLocalFilters(){
   const remove=event.target.closest('[data-delete-custom-category]');
   if(remove){Promise.resolve(ctx.onDeleteCustomCategory?.(remove.dataset.deleteCustomCategory)).then(()=>renderLocalFilters());return;}
   const add=event.target.closest('[data-add-custom-category]');
-  if(add){const parent=add.dataset.addCustomCategory;Promise.resolve(ctx.onAddCustomCategory?.(parent)).then(()=>{openTypeGroups.add(parent);openTypes.add(parent);renderLocalFilters();});return;}
+  if(add){const parent=add.dataset.addCustomCategory;Promise.resolve(ctx.onAddCustomCategory?.(parent)).then(()=>{openTypeGroups.add(parent);openTypes.add(parent);saveTreeOpen();renderLocalFilters();});return;}
   const custom=event.target.closest('[data-custom-category]');
   if(custom){ctx.onPickCustomCategory?.(custom.dataset.customCategory,custom.dataset.customParent);return;}
 
   const tabButton=event.target.closest('[data-local-tab]');
   if(tabButton){panel.dataset.tab=tabButton.dataset.localTab;renderLocalFilters();return;}
   const groupButton=event.target.closest('[data-type-group]');
-  if(groupButton){const id=groupButton.dataset.typeGroup;const open=!openTypeGroups.has(id);open?openTypeGroups.add(id):openTypeGroups.delete(id);toggleLocalFilterBranch(groupButton.closest('.ftree-group'),open);return;}
+  if(groupButton){const id=groupButton.dataset.typeGroup;const open=!openTypeGroups.has(id);open?openTypeGroups.add(id):openTypeGroups.delete(id);saveTreeOpen();toggleLocalFilterBranch(groupButton.closest('.ftree-group'),open);return;}
   const typeButton=event.target.closest('[data-local-kind]');
   if(typeButton){
    const id=typeButton.dataset.localKind||'';
    // 箭头只管展开收起、点行本体才是选类型：混在一起的话，想收起 3D 分组就会顺手把筛选切走。
-   if(event.target.closest('.ftree-caret')&&typeButton.dataset.localKids==='1'){const open=!openTypes.has(id);open?openTypes.add(id):openTypes.delete(id);toggleLocalFilterBranch(typeButton.closest('.ftree-sec'),open);return;}
+   if(event.target.closest('.ftree-caret')&&typeButton.dataset.localKids==='1'){const open=!openTypes.has(id);open?openTypes.add(id):openTypes.delete(id);saveTreeOpen();toggleLocalFilterBranch(typeButton.closest('.ftree-sec'),open);return;}
+   if(!id){state.localCategory='';ctx.applyLocalType('');return;}
    ctx.applyLocalType(active===id||state.contentKind===id?'':id);   // 再点一次当前类型＝取消，跟顶部图标顺手
    return;
   }
@@ -1129,7 +1140,9 @@ function preview(uid){
   const index=found>=0?found:0;
   // 命中真实条目就用它：缩略图、标签、作者这些字段比 data-* 还原出来的全。
   if(found>=0)it=images[found];
-  openImageGallery({title:(isPinterest?it.title:ps?.title||it.title)||'图片预览',images,index,note:false,noteLoading:!!ps?.noteLoading,relatedNotes,onChange:(current,currentIndex,count)=>{
+  const pageUrl=it.pageUrl||ps?.source||'';
+  const sourcePageUrl=(it.platform||ps?.platform)==='xiaohongshu'&&/^https?:\/\//i.test(pageUrl)?pageUrl:'';
+  openImageGallery({title:(isPinterest?it.title:ps?.title||it.title)||'图片预览',images,index,note:false,noteLoading:!!ps?.noteLoading,relatedNotes,sourcePageUrl,onChange:(current,currentIndex,count)=>{
   it=current;
   aside.dataset.tagUid=ps?.model?.uid||'';
   // 来源平台给中文名（huaban → 花瓣 Huaban）：这里以前直接吐 platform id，
@@ -1150,28 +1163,34 @@ function preview(uid){
    ?`<button class="picture-author" data-author-url="${esc(it.authorUrl)}" title="查看该作者的作品 / 画板">${esc(authorName||'查看作者')}<span class="picture-author-go" aria-hidden="true">›</span></button>`
    :`<p class="author-name">${esc(authorName||'图站抓取')}</p>`;
   const isXhs=ps?.platform==='xiaohongshu';
-  const topicButton=(term,label=term)=>`<button type="button" class="picture-topic" data-picture-topic="${esc(term)}">${esc(label)}</button>`;
+  const topicButton=(term,label=term)=>`<button type="button" class="picture-topic" data-picture-topic="${esc(term)}" data-pv-copy="${esc(term)}" data-pv-label="关键词" title="左键搜索话题 · 右键复制">${esc(label)}</button>`;
   const tagLine=(Array.isArray(it.tags)&&it.tags.length)
-   ?`<div class="picture-tags">${(isXhs?it.tags:it.tags.slice(0,10)).map(t=>isXhs?topicButton(t):`<span>${esc(t)}</span>`).join('')}</div>`:'';
-  let description=esc(it.description||'');
-  if(isXhs&&it.description){
-   const parts=it.description.split(/#([^#\r\n]+?)\[话题\]#/g);
-   description=parts.map((part,index)=>index%2?topicButton(part.trim(),'#'+part.trim()):esc(part)).join('');
-  }
+   ?`<div class="picture-tags">${(isXhs?it.tags:it.tags.slice(0,10)).map(t=>isXhs?topicButton(t):`<button type="button" class="picture-topic" data-tag="${esc(t)}" data-pv-copy="${esc(t)}" data-pv-label="关键词" title="左键按关键词搜索 · 右键复制">${esc(t)}</button>`).join('')}</div>`:'';
+  const rawDescription=it.description||'';
+  const renderDescriptionText=part=>{
+   if(!isXhs)return linkifyDescription(part);
+   const parts=part.split(/#([^#\r\n]+?)\[话题\]#/g);
+   return parts.map((piece,index)=>index%2?topicButton(piece.trim(),'#'+piece.trim()):linkifyDescription(piece)).join('');
+  };
+  const description=layoutDescription(rawDescription,renderDescriptionText);
   const model=ps?.model;
   const threeCase=ps?.platform==='threejs';
   const demoSlug=threeCase&&it.pageUrl?.match(/^https:\/\/threejs\.cc\/item\/([a-z0-9-]+)\/$/i)?.[1];
   const demoUrl=threeCase&&/^https?:\/\//i.test(it.demoUrl||'')?it.demoUrl:'';
-  const caseLinks=threeCase?[
-   demoSlug&&demoUrl.startsWith('https://')?'<button type="button" data-case-demo aria-pressed="false">在此体验</button>':'',
-   /^https:\/\/github\.com\//i.test(it.repositoryUrl||'')?`<button type="button" data-case-source>源码</button>`:'',
-  ].join(''):'';
+  const repoUrl=/^https?:\/\//i.test(it.repositoryUrl||'')?it.repositoryUrl:'';
+  const caseLinks=[
+   threeCase&&demoSlug&&demoUrl.startsWith('https://')?'<button type="button" data-case-demo aria-pressed="false">在此体验</button>':'',
+   repoUrl?`<button type="button" data-case-source data-pv-copy="${esc(repoUrl)}" data-pv-label="仓库地址" title="左键打开源码 · 右键复制仓库地址">源码</button>`:'',
+  ].join('');
   const infoModel={...it,...model,name:it.title||model?.name||'未命名图片',platform:it.platform||ps?.platform||model?.platform,assetType:it.type==='3d'?'models':it.type==='video'?'videos':'images',author:canJump||it.authorUrl?'':authorName};
   aside.classList.add('pv-sidebar');
+  const publishedAt=rawLabel==='xiaohongshu'&&it.publishedAt?new Date(it.publishedAt):null;
+  const publishedDate=publishedAt&&Number.isFinite(publishedAt.getTime())
+   ?publishedAt.toLocaleDateString('zh-CN',{timeZone:'Asia/Shanghai',year:'numeric',month:'long',day:'numeric'}) : '';
   aside.innerHTML=`${previewHeader(infoModel,{width:it.width,height:it.height,index:currentIndex,count})}
    ${model?tagPanel(state,model,esc):tagLine}
-   ${it.description?`<section class="pv-description"><span class="pv-desc-label">内容</span><p class="picture-description">${description}</p></section>`:''}
-   ${model?artworkActions(model):`<div class="preview-actions">${caseLinks}<a class="primary" title="打开原图" aria-label="打开原图" href="${esc(it.embedUrl||it.url)}" target="_blank" rel="noopener noreferrer">${icon('image')}</a>${it.pageUrl?`<a title="查看原网页" aria-label="查看原网页" href="${esc(it.pageUrl)}" target="_blank" rel="noopener noreferrer">${icon('external')}</a>`:''}${it.pid?`<button title="找相似" aria-label="找相似" data-pin-similar="${esc(it.pid)}">${icon('search')}</button>`:''}</div>`}`;
+   ${it.description?`<section class="pv-description"${rawLabel==='xiaohongshu'?' aria-label="内容"':''}>${rawLabel==='xiaohongshu'?'':'<span class="pv-desc-label">内容</span>'}<div class="picture-description">${description}</div></section>`:''}
+   ${model?artworkActions(model):rawLabel==='xiaohongshu'?'':`<div class="preview-actions">${caseLinks}<a class="primary" title="打开原图" aria-label="打开原图" href="${esc(it.embedUrl||it.url)}" target="_blank" rel="noopener noreferrer">${icon('image')}</a>${it.pageUrl?`<a title="查看原网页" aria-label="查看原网页" href="${esc(it.pageUrl)}" target="_blank" rel="noopener noreferrer">${icon('external')}</a>`:''}${it.pid?`<button title="找相似" aria-label="找相似" data-pin-similar="${esc(it.pid)}">${icon('search')}</button>`:''}</div>`}`;
   // 来源行本来就印着「Fab · 作者名」，卖家可点时就地把名字换成按钮，免得同一个名字出现两次。
   if(fabSeller){
    const origin=aside.querySelector('.pv-origin');
@@ -1180,6 +1199,11 @@ function preview(uid){
     origin.insertAdjacentHTML('beforeend',authorLine);
    }
   }else if(canJump||it.authorUrl)aside.querySelector('.pv-origin')?.insertAdjacentHTML('beforeend',authorLine);
+  if(rawLabel==='xiaohongshu'){
+   const origin=aside.querySelector('.pv-origin');
+   origin.classList.add('pv-xhs-origin');
+   if(publishedDate)origin.insertAdjacentHTML('beforeend',`<time datetime="${publishedAt.toISOString()}" title="发布时间">${esc(publishedDate)}</time>`);
+  }
   for(const button of aside.querySelectorAll?.('[data-picture-topic]')||[]){
    button.onclick=()=>{
     const topic=button.dataset.pictureTopic;
@@ -1206,6 +1230,14 @@ function preview(uid){
   };
   const sourceButton=aside.querySelector('[data-case-source]');
   if(sourceButton)sourceButton.onclick=()=>openExternal(it.repositoryUrl);
+  for(const link of aside.querySelectorAll?.('[data-ref-url]')||[]){
+   link.addEventListener('click',event=>{
+    event.preventDefault();
+    event.stopPropagation();
+    if(link.dataset.refKind==='search')openToolInsight(link,link.dataset.refUrl);
+    else openExternal(link.dataset.refUrl);
+   });
+  }
   if(ps?.platform==='xiaohongshu'){
    const media=stage.querySelector('[data-gallery-main]');
    if(media){media.classList.add('xhs-note-context');media.dataset.xhsNote=xhsNoteId(it);media.dataset.xhsCollected=String(xhsCollected(it,ps));}

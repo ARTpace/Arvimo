@@ -14,6 +14,9 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { systemBrowser } from './browser-runtime.mjs';
+import { browserProfileDir } from './cookie-jar.mjs';
+import { serialize } from './browser-session.mjs';
+import { killBrowser } from './cdp.mjs';
 
 const CACHE_TTL = 5 * 60 * 1000;      // 同一地址 5 分钟内复用：连点几张卡片不该反复启动浏览器
 const cache = new Map();              // url -> {at, html}
@@ -68,14 +71,19 @@ export async function renderDom(url, { timeout = 25000, budget = 8000, profileDi
       if (html.length > 2000) cache.set(url, { at: Date.now(), html });
       resolve(html);
     };
-    const timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* 已经退出 */ } finish(true); }, timeout);
-    child.stdout.on('data', (b) => { chunks.push(b); bytes += b.length; if (bytes > 24 * 1024 * 1024) { try { child.kill('SIGKILL'); } catch { /* ignore */ } finish(true); } });
+    const stop = async () => { await killBrowser(child, { grace: 500 }); finish(true); };
+    const timer = setTimeout(() => { stop().catch(() => finish(true)); }, timeout);
+    child.stdout.on('data', (b) => { chunks.push(b); bytes += b.length; if (bytes > 24 * 1024 * 1024) stop().catch(() => finish(true)); });
     child.stderr.on('data', () => { /* Chrome 的日志噪声一律丢掉 */ });
     child.on('error', () => finish(true));
     child.on('close', () => finish(false));
   });
 
-  // 排队执行，前一个失败也要放行后面
+  // 用共享 profile 时必须和登录/CDP 通道排同一把锁：两边各排各的队会同时打开同一个
+  // user-data-dir，Edge 直接以退出码 21（profile in use）拒绝启动。临时 profile 不冲突，
+  // 继续用自己的队列，免得 cookie 续期被登录窗口卡住。
+  const shared = profileOverride && path.resolve(profileOverride).toLowerCase() === path.resolve(browserProfileDir()).toLowerCase();
+  if (shared) return serialize(run);
   const task = chain.then(run, run);
   chain = task.then(() => {}, () => {});
   return task;

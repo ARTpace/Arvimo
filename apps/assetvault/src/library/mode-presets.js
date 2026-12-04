@@ -26,7 +26,7 @@ export const MODE_PRESETS = Object.freeze([
     gallery: true, modelOnly: false, localOnly: false, localKind: 'images',
   },
   {
-    id: 'models', groupId: 'three-d', localKinds: Object.freeze(['models', 'textures', 'hdris', 'packs']), label: '3D 资产', icon: 'cube', legacyMode: 'model',
+    id: 'models', groupId: 'three-d', localKinds: Object.freeze(['models', 'textures', 'hdris', 'packs', 'animations', 'volumes', 'scenes']), label: '3D 资产', icon: 'cube', legacyMode: 'model',
     // 默认停在纯 3D 站：点「模型」立刻看到模型卡片，不会因某个两栖平台先返回而混进作品图。
     // 「全部 3D 平台」仍在下拉里，用户要跨站检索可主动选。
     platformKind: 'model', allLabel: '全部 3D 平台', defaultPlatform: 'sketchfab',

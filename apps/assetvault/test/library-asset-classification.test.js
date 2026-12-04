@@ -73,3 +73,16 @@ test('PNG天空盒用途优先于图片文件头，普通宽屏和用户纠正�
  assert.equal(classifyAsset({...model,formatCheck:{detected:'png',width:2048,height:2048}}).kind,'images');
  assert.equal(classifyAsset({...model,assetType:'model'}).kind,'images');
 });
+
+test('3D 子类共用导入目录和侧栏分类', async () => {
+ const {assetFolder}=await import('../server/asset-folders.mjs');
+ const files=[['walk.bvh','animations','动画'],['cache.abc','animations','动画'],['smoke.vdb','volumes','体积数据'],['level.usdc','scenes','3D场景']];
+ const models=files.map(([filename,kind,folder])=>{
+  assert.equal(classifyAsset({filename}).kind,kind);
+  assert.equal(assetFolder({filename}),path.join('3D资产',folder));
+  return {filename};
+ });
+ const group=localTypeFacets({models}).find(row=>row.id==='three-d');
+ for(const kind of ['animations','volumes','scenes']) assert.ok(group.kinds.find(row=>row.id===kind)?.count);
+ assert.equal(classifyAsset({filename:'character.fbx'}).kind,'models');
+});

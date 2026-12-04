@@ -11,13 +11,16 @@
 // 所以两边都从这里取：服务端原样返回 SERVER_CAPABILITIES，启动器用 serverIsCurrent() 判定。
 // 加一个前端要用的新接口 = 在这里加一个能力位，两侧自动同步，没有第二处要记得改的地方。
 
-export const SERVER_VERSION = '3.34.0';
+export const SERVER_VERSION = '3.34.1';
 
 /**
  * 服务端当前具备的能力。新增能力位之后，旧进程会在下次启动时被自动换掉。
  * 判定同时看 version 和能力位：只升版本、或只加能力位，两种情况都能触发重启。
  */
 export const SERVER_CAPABILITIES = Object.freeze({
+  // 删除契约：/api/library/delete 回 skipped（没删成的根外文件），且彻底删除后 recovered 不复活。
+  // 老进程没有 skipped，前端只能假报「已删除」；老进程的 recovered 还会把已删资产补回来。
+  deleteSkippedReport: true,
   userDataPaths: true,
   lazyPreview: true,
   incrementalScan: true,

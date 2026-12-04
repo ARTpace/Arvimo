@@ -18,7 +18,10 @@
 ## 功能与接入
 
 - [平台清单](platforms.md)
+- [小红书个人内容与笔记预览](xhs-personal-content.md)
 - [DCC 导入](dcc-import.md)
+- [本地材质归组](local-material-groups.md)
+- [预览正文参考链接](description-reference-links.md)
 - [ArtStation Marmoset 搜索](artstation-marmoset-search.md)
 - [小猫助手](mascot-assistant.md)
 - [AI 场景助手方案](ai-scene-assistant.md)
@@ -31,6 +34,7 @@
 - [系统资源优化](resource-optimization.md)
 - [交互流畅度](interaction-smoothness.md)
 - [UI 字体与面板规范](ui-standardization.md)
+- [右键菜单与批量操作规范](context-menus.md)
 - [界面质感与动效规范](ui-motion-quality.md)
 
 ## 历史设计记录

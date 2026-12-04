@@ -67,12 +67,19 @@ html[data-search-layout-transition]::view-transition-new(av-search-tabs),html[da
  position:absolute;top:0;left:50%;translate:-50% 0;box-sizing:border-box;
  width:min(440px,100%);max-width:100%;min-height:48px;margin:0;padding:4px 8px;
  border-radius:0 0 26px 26px;gap:0;box-shadow:0 6px 24px #0003;
- transition:width var(--dur-3) cubic-bezier(.32,.72,0,1),border-radius var(--dur-3) cubic-bezier(.32,.72,0,1),border-color var(--dur-2),box-shadow var(--dur-3);
+ /* 宽度交给 search-island.js 的弹簧逐帧写 inline style；留在这里的过渡会每帧插值追一遍，弹簧就被抹平了。
+    这里只管圆角与阴影：收起干脆，不回弹。 */
+ transition:border-radius 240ms cubic-bezier(.4,0,.2,1),border-color var(--dur-2),box-shadow 240ms cubic-bezier(.4,0,.2,1);
 }
 .search-sticky[data-search-layout=island] #search-panel:not(.island-open){width:min(300px,100%)}
 .search-sticky[data-search-layout=island] #search-panel:not(.island-open):is(.island-busy,.island-fail){width:min(460px,100%)}
 .search-sticky[data-search-layout=island] #search-panel.island-open,
-.search-sticky[data-search-layout=island] #search-panel:has(.search-image-query:not([hidden])){width:min(720px,100%);border-radius:0 0 24px 24px;box-shadow:0 10px 32px #0004;transition-duration:.42s,.42s,.2s,.3s}
+.search-sticky[data-search-layout=island] #search-panel:has(.search-image-query:not([hidden])){width:min(720px,100%);border-radius:0 0 24px 24px;box-shadow:0 10px 32px #0004;transition:border-radius 380ms cubic-bezier(.24,1.06,.32,1),border-color var(--dur-2) var(--ease-out),box-shadow 300ms var(--ease-out)}
+/* 展开时内容比容器晚半拍出现，避免宽度还在长、按钮已经跳到位。 */
+.search-sticky[data-search-layout=island] #search-panel.island-open #asset-search-form{animation:island-content-in 260ms 80ms var(--ease-out) both}
+.search-sticky[data-search-layout=island] #search-panel:not(.island-open) .island-rest-line{animation:island-line-in 200ms 90ms var(--ease-out) both}
+@keyframes island-content-in{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:none}}
+@keyframes island-line-in{from{opacity:0;transform:translateY(2px)}to{opacity:1;transform:none}}
 .search-sticky[data-search-layout=island] #search-panel.island-fail{box-shadow:0 0 0 1px #e85d4c,0 6px 24px #0003}
 .search-sticky[data-search-layout=island] #search-panel:not(.island-open) #asset-search-form>:not(.search-field,.island-rest-line){display:none!important}
 .search-sticky[data-search-layout=island] #search-panel:not(.island-open) .search-field{flex:1;width:100%;min-width:0;padding:0;border:0;background:transparent;box-shadow:none}
@@ -125,7 +132,7 @@ body:has(.search-sticky[data-search-layout=island]) #history-pop[data-side=up]{-
 #search-panel #theme-breakdown-btn.is-on{background:color-mix(in srgb,var(--primary-green) 22%,transparent);box-shadow:0 0 0 1px var(--primary-green)}
 /* Compact controls stay in their real form: category, platform, search, layout. */
 .search-sticky[data-search-layout=island] #search-panel:not(.island-open){width:min(320px,100%);padding:5px 12px;border-color:color-mix(in srgb,var(--text-muted) 24%,transparent);background:var(--bg-panel)}
-.search-sticky[data-search-layout=island] #search-panel:not(.island-open).island-near{width:min(332px,100%);border-color:color-mix(in srgb,var(--primary-green) 38%,var(--border-panel));box-shadow:0 8px 28px #0004,0 1px 0 color-mix(in srgb,var(--primary-green) 12%,transparent) inset}
+.search-sticky[data-search-layout=island] #search-panel:not(.island-open):is(.island-near,.island-hover){width:min(332px,100%);border-color:color-mix(in srgb,var(--primary-green) 38%,var(--border-panel));box-shadow:0 8px 28px #0004,0 1px 0 color-mix(in srgb,var(--primary-green) 12%,transparent) inset}
 .search-sticky[data-search-layout=island] #search-panel:not(.island-open) .search-field{gap:6px}
 .search-sticky[data-search-layout=island] #search-panel:not(.island-open) .platform-select{flex:0 0 28px;max-width:28px;margin:0;padding:0}
 .search-sticky[data-search-layout=island] #search-panel:not(.island-open) .platform-select .picker-trigger{height:32px;padding:0;font-size:12px;border:0;background:transparent;border-radius:10px}
@@ -140,3 +147,54 @@ body:has(.search-sticky[data-search-layout=island]) #history-pop[data-side=up]{-
 .search-sticky[data-search-layout=island] #search-panel.island-near #search-layout-toggle .vault-bot-eye{height:11px;transform:translateY(-1px)}
 .search-sticky[data-search-layout=island] #search-panel.island-busy #search-layout-toggle .vault-bot-eye{animation:island-breathe 1.2s ease-in-out infinite}
 @media(prefers-reduced-motion:reduce){.search-sticky[data-search-layout=island] #search-panel,.search-sticky[data-search-layout=island] #search-panel *{transition:none!important;animation:none!important}body:has(.search-sticky[data-search-layout=island]) #history-pop{animation:none!important}}
+/* 通用进度胶囊：事件驱动，最多 4 条槽位并排常驻；小红书 dock 在场时让位，绝不叠条。 */
+.island-progress-pill{display:none}
+.search-sticky[data-search-layout=island] #search-panel>.island-progress-pill:not([hidden]){
+ display:flex;align-items:center;position:absolute;inset:5px 12px auto;height:38px;
+ box-sizing:border-box;padding:0 10px;border-radius:14px;overflow:hidden;z-index:3;
+ background:linear-gradient(100deg,#1b2c24,#243d2e 48%,#1b2c24);
+ box-shadow:inset 0 0 0 1px #ffffff16,0 6px 24px #0006;
+ color:var(--text-main);font:12px/1.2 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+.search-sticky[data-search-layout=island] #search-panel>.island-progress-pill[data-multi]{padding:0 6px}
+.island-progress-pill .ipp-slots{display:flex;align-items:center;gap:0;flex:1 1 auto;min-width:0;height:100%}
+/* 单条：槽位不建盒子，标题、进度和整条底线都用原来的布局 */
+.island-progress-pill:not([data-multi]) .ipp-slot{display:contents}
+.island-progress-pill:not([data-multi]) .ipp-slots{gap:8px}
+/* 多条：每个槽位自带底线和分隔，等宽分掉胶囊宽度 */
+.island-progress-pill[data-multi] .ipp-slot{
+ display:flex;align-items:center;gap:6px;position:relative;flex:1 1 0;min-width:0;height:100%;
+ box-sizing:border-box;padding:0 8px;
+}
+.island-progress-pill[data-multi] .ipp-slot+.ipp-slot{border-left:1px solid #ffffff14}
+.island-progress-pill[data-multi] .ipp-name{display:none}
+.island-progress-pill[data-multi] .ipp-icon{width:14px;height:14px;flex:0 0 14px}
+.island-progress-pill[data-multi] .ipp-action{margin-left:0;padding:3px 7px;border-radius:8px;font-size:11px}
+.island-progress-pill[data-multi] .ipp-slot[data-state=done]{
+ background:linear-gradient(100deg,#245c34,#2f7a42 50%,#245c34);
+ box-shadow:inset 0 0 0 1px #d4ff9e44;border-radius:8px;margin:1px 0;
+}
+.island-progress-pill .ipp-more{
+ flex:0 0 auto;margin-left:6px;padding:2px 6px;border-radius:7px;
+ background:#ffffff14;color:var(--text-muted);font-size:10px;letter-spacing:.02em;
+ font-variant-numeric:tabular-nums;cursor:default;
+}
+.island-progress-pill:not([data-multi]) .ipp-more{display:none}
+.search-sticky[data-search-layout=island] #search-panel:has(>.island-progress-pill:not([hidden])) #asset-search-form{visibility:hidden}
+.search-sticky[data-search-layout=island] #search-panel:has(>#xhs-task-dock:not([hidden]))>.island-progress-pill{display:none}
+.search-sticky[data-search-layout=island] #search-panel:has(>.island-progress-pill:not([hidden]))>.search-island-notice{display:none}
+.island-progress-pill .ipp-icon{display:grid;place-items:center;width:18px;height:18px;flex:0 0 18px;color:#b6e88a}
+.island-progress-pill .ipp-name{flex:0 0 auto;font-weight:600;letter-spacing:.02em}
+.island-progress-pill .ipp-label{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text-muted)}
+.island-progress-pill .ipp-pct{flex:0 0 auto;font-variant-numeric:tabular-nums;color:#d4ff9e}
+.island-progress-pill .ipp-slot.ipp-enter{animation:ipp-swap .28s ease-out}
+@keyframes ipp-swap{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:none}}
+.island-progress-pill .ipp-track{position:absolute;left:0;right:0;bottom:0;height:3px;background:#ffffff14;pointer-events:none}
+.island-progress-pill .ipp-track i{display:block;width:0;height:100%;background:linear-gradient(90deg,#7fc65a,#d4ff9e);box-shadow:0 0 10px #a8e878;transition:width .35s cubic-bezier(.22,.8,.2,1)}
+.island-progress-pill .ipp-action{flex:0 0 auto;margin-left:4px;padding:5px 10px;border:1px solid #ffffff26;border-radius:10px;background:#ffffff12;color:inherit;font:inherit;cursor:pointer;transition:background .2s,box-shadow .2s}
+.island-progress-pill .ipp-action:hover{background:#d4ff9e26;box-shadow:0 0 12px #a8e87855}
+.island-progress-pill[data-state=done]{background:linear-gradient(100deg,#245c34,#2f7a42 50%,#245c34);box-shadow:inset 0 0 0 1px #d4ff9e55,0 0 24px #6fc24a55,0 6px 24px #0006;animation:ipp-pop .34s cubic-bezier(.32,1.4,.5,1)}
+.island-progress-pill[data-state=done] .ipp-icon,.island-progress-pill[data-state=done] .ipp-label{color:#eaffd4}
+.island-progress-pill[data-multi] .ipp-slot[data-state=done] :is(.ipp-icon,.ipp-label){color:#eaffd4}
+.island-progress-pill[data-state=done] .ipp-track{background:#ffffff22}
+@keyframes ipp-pop{0%{transform:scale(.94);filter:brightness(1.4)}60%{transform:scale(1.02)}100%{transform:scale(1);filter:none}}

@@ -11,6 +11,7 @@ import {icon} from './icon-set.js';
 import {esc} from './html-esc.js';
 import {searchBoards} from './board-store.js';
 import {formatKind} from './format-registry.js';
+import {ASSET_TYPES, classifyAsset} from './asset-classification.js';
 
 // 单次收集的硬上限只用来挡「误拖整个磁盘」这种事故，不是产能边界：文件是挨个流式落盘的，
 // 入库在服务端攒成一批一次提交（/drop-import/flush），所以几千个文件也只是慢一点。
@@ -51,16 +52,19 @@ export const isDropImporting = () => importing;
 
 // 一长串文件名（upscaled_e4b3bc32-8da8-…jpeg）在面板里既读不出信息又挤成一坨，
 // 批量导入时按「格式 + 个数 + 总大小」归并展示更清楚；文件名塞进 tooltip 备查。
-function formatGroups(list) {
+export function formatGroups(list) {
   const groups = new Map();
   for (const item of list) {
     const base = String(item.rel || '').split('/').pop();
     const dot = base.lastIndexOf('.');
-    const ext = dot > 0 ? base.slice(dot + 1).toUpperCase() : '其他';
-    let row = groups.get(ext);
+    const ext = item.formatCheck?.effective?.toUpperCase() || (dot > 0 ? base.slice(dot + 1).toUpperCase() : '其他');
+    const kind = classifyAsset({filename: item.rel, formatCheck: item.formatCheck}).kind;
+    const label = kind === 'unknown' && formatKind(`file.${ext.toLowerCase()}`) === 'font' ? '字体' : ASSET_TYPES[kind];
+    const key = `${label}:${ext}`;
+    let row = groups.get(key);
     if (!row) {
-      row = {ext, kind: formatKind(item.rel), count: 0, bytes: 0, samples: []};
-      groups.set(ext, row);
+      row = {ext, kind: formatKind(`file.${ext.toLowerCase()}`), label, count: 0, bytes: 0, samples: []};
+      groups.set(key, row);
     }
     row.count++;
     row.bytes += item.file.size || 0;
@@ -140,7 +144,7 @@ async function collect(dataTransfer, onProgress) {
   return {files: out, skipped, unreadable, truncated: skipped};
 }
 
-export function setupDropImport({toast, visitor, store, onImported, document: doc = globalThis.document} = {}) {
+export function setupDropImport({toast, visitor, store, onImported, onMaterials, onModels, document: doc = globalThis.document} = {}) {
   if (visitor || !doc?.body || !store) return;
   const say = text => toast?.(text);
 
@@ -156,7 +160,7 @@ export function setupDropImport({toast, visitor, store, onImported, document: do
   dialog.setAttribute('aria-label', '导入到资产库');
   dialog.innerHTML = `
     <div class="bd-head"><span class="bd-head-ic">${icon('download')}</span>
-      <strong>导入到资产库</strong><span class="bd-engine">复制到 imports/日期/ 下；要剪切断原件请用「导入文件夹」</span>
+      <strong>导入到资产库</strong><span class="bd-engine">按类型复制到资产库，保留原文件</span>
       <button type="button" class="icon-button" data-act="close" aria-label="关闭">${icon('close')}</button></div>
     <div class="av-drop-summary" role="status"></div>
     <div class="av-drop-files"></div>
@@ -193,6 +197,7 @@ export function setupDropImport({toast, visitor, store, onImported, document: do
   const applyButton = dialog.querySelector('[data-act="apply"]');
 
   let pending = [];
+  let recognized = [];
   let chosen = new Set();
   let busy = false;
   let albumPlan=new Map();
@@ -210,6 +215,12 @@ export function setupDropImport({toast, visitor, store, onImported, document: do
   async function open(list, meta = {}) {
     if (busy) return;
     pending = list;
+    recognized = [
+      ...((meta.materials || []).map(group => ({group, type: '材质'}))),
+      ...((meta.reviews || []).map(group => ({group, type: '材质 · 待核对贴图'}))),
+      ...((meta.models || []).map(group => ({group, type: ASSET_TYPES[classifyAsset({filename:group.main?.rel,assetType:'models'}).kind], model: true}))),
+    ];
+    useBoard.closest('label').hidden = !list.length;
     chosen = new Set();
     useBoard.checked = false;
     boardsBox.hidden = true;
@@ -229,24 +240,27 @@ export function setupDropImport({toast, visitor, store, onImported, document: do
     const total = list.reduce((sum, item) => sum + (item.file.size || 0), 0);
     const groups = formatGroups(list);
     const notes = [];
+    if (meta.failures?.length) notes.push(`${meta.failures.length} 个项目读取失败，已跳过`);
     if (meta.truncated) notes.push(`单次最多 ${MAX_FILES} 个，还有 ${meta.truncated} 个没进来（再拖一次即可）`);
     if (meta.unreadable) notes.push(`${meta.unreadable} 个读不出来已跳过`);
     if (list.length >= BUSY_HINT) notes.push('这批文件较多，会边落盘边等入库，请让进度条走完');
-    summary.textContent = `${list.length} 个文件${groups.length > 1 ? ` · ${groups.length} 种格式` : ''} · 共 ${fmtBytes(total)}${notes.length ? `（${notes.join('，')}）` : ''}`;
-    const shown = groups.slice(0, 8);
-    fileList.innerHTML = shown.map(row => `<div class="av-drop-file av-drop-group" title="${esc(row.samples.join('\n'))}">
-      <i class="av-drop-badge" data-kind="${esc(row.kind || 'other')}">${esc(row.ext)}</i>
+    summary.textContent = `${recognized.length ? `${recognized.length} 组已识别资产 · ` : ''}${list.length} 个普通文件${groups.length > 1 ? ` · ${groups.length} 种格式` : ''} · 共 ${fmtBytes(total)}${notes.length ? `（${notes.join('，')}）` : ''}`;
+    fileList.innerHTML = recognized.map(({group, type}) =>
+      `<div class="av-drop-file av-drop-group"><i class="av-drop-badge">${esc(type)}</i><span>${esc(group.name)}</span></div>`).join('')
+      + groups.map(row => `<div class="av-drop-file av-drop-group" title="${esc(row.samples.join('\n'))}">
+      <i class="av-drop-badge" data-kind="${esc(row.kind || 'other')}">${esc(row.label)} · ${esc(row.ext)}</i>
       <span class="av-drop-group-count">${row.count} 个</span>
-      <small>${fmtBytes(row.bytes)}</small></div>`).join('')
-      + (groups.length > shown.length ? `<div class="av-drop-file av-drop-more">…还有 ${groups.length - shown.length} 种格式</div>` : '');
-    applyButton.textContent = `导入 ${list.length} 个`;
+      <small>${fmtBytes(row.bytes)}</small></div>`).join('');
+    applyButton.textContent = `导入 ${list.length + recognized.length} 项`;
+    applyButton.disabled = !list.length && !recognized.length;
     dialog.showModal?.();
     try { await store.refresh?.(); } catch { /* 画板接口暂时不可用时仍允许不归类导入 */ }
     renderBoards();
   }
 
   async function run() {
-    if (busy || !pending.length) return;
+    if (busy || (!pending.length && !recognized.length)) return;
+    const confirmed = recognized;
     const boardIds = useBoard.checked ? [...chosen] : [];
     if (useBoard.checked && !boardIds.length) { say('先选一个画板，或取消勾选「同时加入画板」'); return; }
     busy = true;
@@ -277,10 +291,16 @@ export function setupDropImport({toast, visitor, store, onImported, document: do
     // 每个请求自己流式落盘，服务端只做校验 + 攒批；并发 4 路把网络与哈希时间叠起来。
     const upload = async item => {
       const itemAlbum=album?albumPlan.get(item.rel)||'':'';
+      let payload=item.file;
+      if(item.source){
+        const source=await fetch(item.source);
+        if(!source.ok)throw Error(`无法读取 ${item.rel}`);
+        payload=await source.blob();
+      }
       const response = await fetch('/api/library/drop-import', {
         method: 'POST',
         headers: {'x-sfx-local': '1', 'x-av-batch': batch, 'Content-Type': 'application/octet-stream', 'x-av-drop-name': encodeURIComponent(item.rel), ...(itemAlbum ? {'x-av-album': encodeURIComponent(itemAlbum)} : {})},
-        body: item.file,
+        body: payload,
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || data.ok !== true || !data.uid) throw Error(data.error || `HTTP ${response.status}`);
@@ -328,6 +348,25 @@ export function setupDropImport({toast, visitor, store, onImported, document: do
         catch (error) { say(`加入画板失败：${error.message}`); }
       }
     }
+    const materials = [], reviews = [], models = [];
+    let groupFailures = 0;
+    let groupError = '';
+    for (const {group, type, model} of confirmed) {
+      const kind = model ? 'model' : 'material';
+      status.textContent = `正在复制 ${group.name}…`;
+      try {
+        const response = await fetch('/api/local/material/drop/commit', {
+          method: 'POST', headers: {'X-SFX-Local': '1', 'Content-Type': 'application/json'},
+          body: JSON.stringify({kind, group}),
+        });
+        const copied = await response.json();
+        if (!response.ok) throw Error(copied.error || `HTTP ${response.status}`);
+        (kind === 'model' ? models : type === '材质' ? materials : reviews).push(copied);
+      } catch (error) {
+        groupFailures++;
+        groupError = `${group.name}：${error.message}`;
+      }
+    }
     try { await onImported?.(); } catch {}
     busy = false;
     importing = false;
@@ -339,7 +378,10 @@ export function setupDropImport({toast, visitor, store, onImported, document: do
     const head = packed
       ? `已将 ${packed} 张图按目录整理为 ${importedAlbums.size} 个图集`
       : `已导入 ${uids.length} 个文件`;
-    say(`${head}${boardIds.length && uids.length ? `，加入 ${boardIds.length} 个画板` : ''}${dup > 0 ? `，${dup} 个重复已跳过` : ''}${failed ? `，失败 ${failed} 个${lastError ? `（${lastError}）` : ''}` : ''}`);
+    if (pending.length) say(`${head}${boardIds.length && uids.length ? `，加入 ${boardIds.length} 个画板` : ''}${dup > 0 ? `，${dup} 个重复已跳过` : ''}${failed ? `，失败 ${failed} 个${lastError ? `（${lastError}）` : ''}` : ''}`);
+    if (models.length) onModels?.(models);
+    if (materials.length || reviews.length) onMaterials?.(materials, reviews, !pending.length);
+    if (groupFailures) say(`${groupFailures} 组复制失败，可重新拖入重试（${groupError}）`);
   }
 
   dialog.addEventListener('click', async event => {
@@ -409,6 +451,32 @@ export function setupDropImport({toast, visitor, store, onImported, document: do
       .catch(error => { overlay.hidden = true; hint.textContent = '文件 / 文件夹都会入库，随后可选择加入画板'; say(error.message); });
   }, true);
   doc.addEventListener('dragend', () => { overlay.hidden = true; clearTimeout(hideTimer); }, true);
+  doc.addEventListener('arvimo-file-drop', async event => {
+    if(isSelfDrag(doc)||busy||dialog.open||!Array.isArray(event.detail))return;
+    busy=true;
+    try{
+      const groups=new Map(), reviews=new Map(), models=new Map(), files=[];
+      const failures=[];
+      for(let offset=0;offset<event.detail.length;offset+=200){
+        const paths=event.detail.slice(offset,offset+200);
+        try{
+          const response=await fetch('/api/local/material/drop',{method:'POST',headers:{'Content-Type':'application/json','X-SFX-Local':'1'},body:JSON.stringify({paths})});
+          const data=await response.json();
+          if(!response.ok)throw Error(data.error||`HTTP ${response.status}`);
+          failures.push(...(data.failures||[]));
+          for(const group of data.groups)groups.set(group.key,group);
+          for(const group of data.reviews||[])reviews.set(group.key,group);
+          for(const group of data.models||[])models.set(group.key,group);
+          for(const item of data.files||[])files.push({rel:item.name,formatCheck:item.formatCheck,file:{size:item.bytes},source:`/api/local/file?${new URLSearchParams({root:item.root,rel:item.rel})}`});
+        }catch(error){
+          failures.push(error.message);
+        }
+      }
+      busy=false;
+      await open(files,{materials:[...groups.values()],reviews:[...reviews.values()],models:[...models.values()],failures});
+    }catch(error){say(error.message);}
+    finally{busy=false;}
+  });
 
   return {open};
 }
