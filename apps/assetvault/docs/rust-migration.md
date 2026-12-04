@@ -2,6 +2,8 @@
 
 状态：草案（2026-12-04）｜适用：AssetVault 桌面版｜不涉及：artflow、islechain
 
+前置已就绪：代码基线分支 `baseline/20261204`（tag `baseline-20261204`）、测试基线 `docs/test-baseline.md`（2254 例 / 2157 通过 / 95 例既存失败）。没有这两样不要开始 Phase 1。
+
 本文只回答一件事：**这个工具哪些部分该搬去 Rust、按什么顺序搬、怎么保证搬的时候不砸掉现有功能。**
 结论先给：搬后端，不搬界面；一次只搬一个能测量的热点，接口契约不变。
 
@@ -151,7 +153,7 @@ sketchfab-exporter-tauri/src-tauri/src/
 ### Phase 1 · Rust 边车骨架（3–5 天）
 
 - 起 axum，实现健康检查 + 全量反代（所有 `/api/*` 转发到 Node），端口与就绪握手接进 `main.rs`。
-- 前端指向 Rust 端口，行为必须与直连 Node 完全一致（跑一遍现有 394 个测试文件 + 手工冒烟）。
+- 前端指向 Rust 端口，行为必须与直连 Node 完全一致（跑一遍 `test/` 下 395 个测试文件，结果对照 `docs/test-baseline.md`，另加手工冒烟）。
 
 **回滚**：开关 `off`，前端直连 Node 端口。
 **验收**：SSE、流式下载、Cookie 透传、错误码全部一致；`npm test` 与桌面冒烟通过。
@@ -216,9 +218,28 @@ sketchfab-exporter-tauri/src-tauri/src/
 
 - 单元：`cargo test`，覆盖路径归一化、指纹、缓存键、分页边界。
 - 契约：Node 快照 vs Rust 响应结构比对。
-- 性能：固定数据集跑 3 次取中位数，写入 `artifacts/logs/`，对比 `docs/rust-baseline.md`。
+- 性能：固定数据集跑 3 次取中位数，写入 `artifacts/logs/`，对比 `docs/rust-baseline.md`。注意 `apps/assetvault/.gitignore` 忽略了 `artifacts/`，所以**结论数字必须回写进 markdown**，日志只作本机证据。
 - 手工冒烟清单（每阶段必跑）：冷启动、搜索、下载、缩略图、导入、拖出到 Blender、云同步、退出清理。
-- 现有 Node 测试（394 个测试文件）在 Phase 1–4 期间必须继续全绿，它们是「契约没破」的保险绳。
+- 现有 Node 测试（`test/` 下 395 个文件、2254 例）在 Phase 1–4 期间**不得低于基线**：迁移前已有 95 例既存失败（详见 `docs/test-baseline.md`），因此判据是「失败数不增加，且本次改动涉及的模块测试全绿」，不是「全绿」。这条基线是「契约没破」的保险绳。
+
+### 8.1 每次迁移点的固定流程
+
+1. 从 `baseline/20261204`（tag `baseline-20261204`）开 `feat/*` 分支，**不在基线分支上直接改**。
+2. 改动前先只跑目标模块的测试，记录「改前」结果——否则改挂了无法区分新旧问题。
+3. 改完跑同一组测试，再全量对照 `docs/test-baseline.md` 的三个数字（2254 / 2157 / 95）。
+4. 前端相关改动跑 `node scripts/build-library.mjs`，产物会同步到 `dist/library` 与 `sketchfab-exporter-tauri/src`，漏了这一步桌面端看到的还是旧代码。
+5. 跑开发版桌面端冒烟（见 8.2）。
+6. 提交前 `git diff --stat` 复核：只动了计划内的文件，没有顺手改别的模块。
+7. 合并失败时回滚靠分支 + tag，不靠 `git reset`。
+
+### 8.2 开发版桌面端验证链路
+
+- 入口：根目录 `Start-Arvimo-Dev.cmd`（带 `--console` 可看前台输出），实跑 `apps/assetvault/sketchfab-exporter-tauri/scripts/dev.mjs`。
+- 行为：增量构建 artflow 画布（vite）→ `scripts/build-library.mjs` 构建资产库前端 → `tauri dev --no-watch --config src-tauri/tauri.dev.conf.json` 起调试版可执行文件，**不产安装包**。
+- 热重载：监听 `apps/assetvault/src/library` 与画布源码，变更后 350 ms 防抖重建并通过 SSE 通知窗口 reload。
+- 注意：`src-tauri/` 的 Rust 代码**不在监听范围**，改 Rust 必须关掉脚本重开；`dev.mjs` 需要 `~/.cargo/bin` 在 PATH 里。
+- 日志与缓存：`_local/desktop-dev/dev.log`、`_local/desktop-dev/build-cache.json`（均被 gitignore）。
+- 需要安装包时才用 `Build-Arvimo.cmd`（`npm --prefix apps/assetvault/sketchfab-exporter-tauri run build`，产物在 `dist`），日常验证不必打安装包。
 
 ---
 
