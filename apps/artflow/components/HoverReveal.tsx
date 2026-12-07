@@ -27,6 +27,8 @@ interface HoverRevealProps {
     restTranslateClass?: string;
     /** 收起态的位移类（入场起点） */
     enterTranslateClass?: string;
+    /** 空画布首屏保持可见，不增加新的常驻入口 */
+    alwaysOpen?: boolean;
     children: React.ReactNode;
 }
 
@@ -39,6 +41,7 @@ export const HoverReveal: React.FC<HoverRevealProps> = ({
     panelStyle,
     restTranslateClass = 'translate-y-0',
     enterTranslateClass = '-translate-y-2',
+    alwaysOpen = false,
     children,
 }) => {
     const [open, setOpen] = useState(false);
@@ -134,16 +137,18 @@ export const HoverReveal: React.FC<HoverRevealProps> = ({
     // 展开/收起会改变 translate，矩形随之偏移：状态切换后重测一次
     useEffect(() => { measure(); }, [open, measure]);
 
+    const visible = alwaysOpen || open;
+
     return (
         <div
             ref={panelRef}
             {...(panelData || {})}
             data-bp-hover-reveal=""
             // 隐藏时不可聚焦：键盘用户不会 Tab 到看不见的按钮上
-            inert={!open}
+            inert={!visible}
             style={panelStyle}
             className={`${panelClassName} transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none ${
-                open
+                visible
                     ? `opacity-100 pointer-events-auto ${restTranslateClass}`
                     : `opacity-0 pointer-events-none ${enterTranslateClass}`
             }`}

@@ -12,6 +12,14 @@ test('the shared result toolbar reserves symmetric side tracks and give the type
  assert.match(css,/@media\(max-width:1050px\)\{[^@]*#content-kind-tabs\{grid-area:2\/1\/3\/-1\}/);
 });
 
+test('expanded island controls share one 32px rail and the search action is a borderless icon button',()=>{
+ const css=readFileSync(new URL('../src/library/search-island.css',import.meta.url),'utf8');
+ assert.ok(css.includes('#search-layout-toggle,.hunt-trigger,#filter-drawer-trigger,#search-button'));
+ assert.ok(css.includes('flex:0 0 32px;width:32px;min-width:32px;height:32px;min-height:32px'));
+ assert.ok(css.includes('#search-panel.island-open #search-button{border:0!important;background:transparent!important'));
+ assert.ok(css.includes('transform:scale(.88);transition-duration:70ms'));
+});
+
 test('production markup mounts all result modes in the same sticky toolbar',()=>{
  const {document}=parse(readFileSync(new URL('../src/library/index.html',import.meta.url),'utf8'));
  const toolbar=document.querySelector('.search-sticky #result-toolbar');

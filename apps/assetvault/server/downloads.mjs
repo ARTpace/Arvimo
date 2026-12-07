@@ -1,4 +1,6 @@
 import {isMusicSite} from '../src/library/music-platforms.js';
+import {PICTURE_SITES} from '../src/library/platforms.js';
+import {createPlatformSettings} from './platform-settings.mjs';
 import {runMediaJob} from './media-job.mjs';
 import {isSocialMediaSite} from '../src/library/short-video-platforms.js';
 import {revealInFileManager} from './reveal-path.mjs';
@@ -129,7 +131,7 @@ export function modelSnapshot(m,kind){
  // runner, and the runner then reads `platform` to decide where the pictures live. Persisting both
  // means a restored queue re-dispatches to exactly the same source it was created with.
  if(kind==='media'){
-  if((!isSocialMediaSite(m.platform)&&!isMusicSite(m.platform))||!/^https?:\/\//i.test(String(m.url||'')))throw Error('媒体下载需要支持平台的作品链接');
+  if((!isSocialMediaSite(m.platform)&&!isMusicSite(m.platform)&&PICTURE_SITES[m.platform]?.kind!=='video')||!/^https?:\/\//i.test(String(m.url||'')))throw Error('媒体下载需要支持平台的作品链接');
   return {...common,kind:'media',platform:m.platform,url:String(m.url).slice(0,4096),assetType:isMusicSite(m.platform)?'audio':m.assetType==='images'?'images':'video',downloadable:false};
  }
  if(kind==='images'){
@@ -556,7 +558,7 @@ export class DownloadManager{
    // `hasMarmoset` rides along so the forked worker can pick its pipeline without re-reading the
    // artwork page first; it is persisted on the job, so a restored queue dispatches exactly the same way.
     const meta=j.kind==='media'
-    ?await this.mediaRunner({uid:j.uid,platform:j.platform,name:j.name,author:j.author,url:j.url,output:staged,workRoot:profile},{signal,progress:onProgress})
+    ?await this.mediaRunner({uid:j.uid,platform:j.platform,name:j.name,author:j.author,url:j.url,output:staged,workRoot:profile},{signal,progress:onProgress,apiKey:j.platform==='pixabay-video'?createPlatformSettings(path.join(this.dataDir,'platform-settings.json')).pixabayKey():''})
     :j.kind==='images'
     ?await this.imageRunner({uid:j.uid,platform:j.platform,name:j.name,author:j.author,url:j.url,assetId:j.assetId,tags:j.tags,deliver:looseStage?'folder':'zip',output:directFolder?liveDir:staged,workRoot:profile,...(isPictureSite(j.platform)?{limit:PICTURE_SITE_IMAGE_MAX,totalBytes:directFolder?PICTURE_SITE_FOLDER_BYTES:PICTURE_SITE_IMAGE_BYTES}:{})},{signal,progress:onProgress})
     :j.kind==='ambientcg'

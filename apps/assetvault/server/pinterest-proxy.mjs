@@ -88,6 +88,7 @@ function toItems(images) {
         width: Number(im.w) || 0,
         height: Number(im.h) || 0,
         pid: im.pid || null,
+        pageUrl: /^\d+$/.test(String(im.pid || '')) ? `https://www.pinterest.com/pin/${im.pid}/` : '',
         tags,
         author,
         // 作者主页走现成的画板列表：点卡片上的名字会打开这个人的公开画板。

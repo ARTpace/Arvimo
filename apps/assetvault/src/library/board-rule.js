@@ -8,9 +8,9 @@ const text = value => String(value ?? '');
 export function createBoardRule({esc, icon, toast, store, controls, onSaved, document: doc = globalThis.document} = {}) {
   const dialog = doc.createElement('dialog');
   dialog.className = 'bd-dialog bd-rule-dialog';
-  dialog.setAttribute('aria-label','智能画板规则');
-  dialog.innerHTML = `<div class="bd-head"><span class="bd-head-ic">${icon('zap')}</span><strong class="bd-rule-title">智能画板</strong><span class="bd-rule-engine">按规则自动重算</span><button type="button" class="icon-button" data-act="close" aria-label="关闭">${icon('close')}</button></div>
-    <div class="bd-rule-body"><label class="bd-field"><span>画板名称</span><input type="text" class="bd-rule-name" maxlength="80" autocomplete="off" placeholder="例如：暖色石材质感"></label>
+  dialog.setAttribute('aria-label','智能合集规则');
+  dialog.innerHTML = `<div class="bd-head"><span class="bd-head-ic">${icon('zap')}</span><strong class="bd-rule-title">智能合集</strong><span class="bd-rule-engine">按规则自动重算</span><button type="button" class="icon-button" data-act="close" aria-label="关闭">${icon('close')}</button></div>
+    <div class="bd-rule-body"><label class="bd-field"><span>合集名称</span><input type="text" class="bd-rule-name" maxlength="80" autocomplete="off" placeholder="例如：暖色石材质感"></label>
     <div class="bd-rule-filters fd-pop"></div><small>独立编辑，不改变工具栏。目录和文件在线状态不能保存为智能规则。</small><p class="bd-rule-hint"></p></div>
     <div class="bd-foot"><span class="bd-rule-status" role="status" aria-live="polite"></span><button type="button" class="secondary" data-act="cancel">取消</button><button type="button" class="primary bd-rule-save" data-act="save">${icon('save')}<span>保存</span></button></div>`;
   doc.body.appendChild(dialog);
@@ -39,14 +39,14 @@ export function createBoardRule({esc, icon, toast, store, controls, onSaved, doc
     if (!hasConditions()) return toast?.('请添加至少一项收集条件');
     const rule = JSON.parse(JSON.stringify(draft)), board = boardId ? store?.byId?.(boardId) : null;
     const name = text(nameInput.value).trim() || board?.name || '';
-    if (!name) {toast?.('给这个智能画板起个名字');nameInput.focus();return;}
+    if (!name) {toast?.('给这个智能合集起个名字');nameInput.focus();return;}
     saving = true; saveButton.disabled = true; $('.bd-rule-filters').inert = true;
     try {
       const payload = {name,q:rule.q || '',filters:rule.filters || {},sort:rule.sort || 'recent',sortOrder:rule.sortOrder || 'asc',seed:rule.seed ?? ''};
       const id = await store.saveSmart(boardId ? {...payload,id:boardId} : payload);
-      toast?.(boardId ? `规则已更新，画板「${name}」重新计算完成` : `已创建智能画板「${name}」`);
+      toast?.(boardId ? `规则已更新，合集「${name}」重新计算完成` : `已创建智能合集「${name}」`);
       dialog.close(); onSaved?.(id,{created:!boardId});
-    } catch(error) {toast?.(error?.message || '保存智能画板失败');}
+    } catch(error) {toast?.(error?.message || '保存智能合集失败');}
     finally {saving=false;$('.bd-rule-filters').inert=false;refresh();}
   }
   dialog.addEventListener('click',event=>{
@@ -59,8 +59,8 @@ export function createBoardRule({esc, icon, toast, store, controls, onSaved, doc
   function open(id) {
     if(saving)return; boardId=text(id);
     const board=boardId ? store?.byId?.(boardId) : null;
-    $('.bd-rule-title').textContent=board ? `智能画板「${board.name}」` : '新建智能画板';
-    nameInput.value=board?.name || ''; saveButton.querySelector('span').textContent=board ? '保存规则' : '创建智能画板';
+    $('.bd-rule-title').textContent=board ? `智能合集「${board.name}」` : '新建智能合集';
+    nameInput.value=board?.name || ''; saveButton.querySelector('span').textContent=board ? '保存规则' : '创建智能合集';
     editor.load(board ? board.rule || {} : controls?.currentRule?.() || {});showActionCard(dialog);
   }
   return {dialog,open,openNew:()=>open(''),refresh:()=>{if(dialog.open)refresh();}};

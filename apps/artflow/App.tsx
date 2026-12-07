@@ -54,7 +54,20 @@ import { getKernel } from './plugin-runtime/instance';
 import { DEFAULT_CANVAS_BACKGROUND } from './plugin-runtime/ui-theme-settings';
 import type { PsdParseResult } from './plugin-runtime/format-handlers';
 import { isSvgString, parseSvgContent } from './utils/svgUtils';
-import type { Tool, Rect, WheelAction, ImageElement, Guide, Point, AIRotationState, TextElement, CanvasViewBookmark, Element as CanvasElement } from './types';
+import type {
+    Tool,
+    Rect,
+    WheelAction,
+    ImageElement,
+    VideoElement,
+    AudioElement,
+    Guide,
+    Point,
+    AIRotationState,
+    TextElement,
+    CanvasViewBookmark,
+    Element as CanvasElement,
+} from './types';
 import { 
     getSelectionBounds, generateId, getCanvasScreenRect } from './utils/canvasUtils';
 import {
@@ -784,6 +797,41 @@ const App: React.FC = () => {
                 img.onerror = () => reject(new Error('image load failed'));
                 img.src = src;
             });
+        const probeVideoSize = (src: string): Promise<{ w: number; h: number }> =>
+            new Promise((resolve, reject) => {
+                const video = document.createElement('video');
+                const timer = window.setTimeout(() => reject(new Error('video metadata timeout')), 10000);
+                const done = (callback: () => void) => {
+                    window.clearTimeout(timer);
+                    video.removeAttribute('src');
+                    video.load();
+                    callback();
+                };
+                video.preload = 'metadata';
+                video.onloadedmetadata = () => {
+                    // 先取值再清理 src；部分 WebView 清理媒体源后宽高会同步归零。
+                    const w = video.videoWidth || 640;
+                    const h = video.videoHeight || 360;
+                    done(() => resolve({ w, h }));
+                };
+                video.onerror = () => done(() => reject(new Error('video load failed')));
+                video.src = src;
+            });
+        const probeAudioDuration = (src: string): Promise<number> =>
+            new Promise(resolve => {
+                const audio = document.createElement('audio');
+                const timer = window.setTimeout(() => resolve(0), 8000);
+                const done = (duration: number) => {
+                    window.clearTimeout(timer);
+                    audio.removeAttribute('src');
+                    audio.load();
+                    resolve(Number.isFinite(duration) ? duration : 0);
+                };
+                audio.preload = 'metadata';
+                audio.onloadedmetadata = () => done(audio.duration);
+                audio.onerror = () => done(0);
+                audio.src = src;
+            });
         const guessMimeFromSrc = (src: string): string => {
             // 代理地址（/api/image?url=…&w=1024）本身没有扩展名，真正的扩展名在内层 url 里。
             let target = src;
@@ -796,6 +844,9 @@ const App: React.FC = () => {
             const map: Record<string, string> = {
                 png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp',
                 gif: 'image/gif', avif: 'image/avif', bmp: 'image/bmp', svg: 'image/svg+xml',
+                mp4: 'video/mp4', webm: 'video/webm', mov: 'video/quicktime',
+                mp3: 'audio/mpeg', wav: 'audio/wav', ogg: 'audio/ogg',
+                flac: 'audio/flac', m4a: 'audio/mp4', aac: 'audio/aac',
             };
             return (ext && map[ext]) || 'image/png';
         };
@@ -809,17 +860,30 @@ const App: React.FC = () => {
                 const before = elements.length;
                 return Math.max(0, (board?.elements.length ?? before) - before);
             },
-            // 引用导入：宿主直接给资产 URL，画布以 href=src 渲染、不解码、不内嵌像素。
-            // 存档（projectDocument v2）对 href 透明，只存 URL —— 画布成为资产库的活视图。
+            // 引用导入：图片、视频和音频都存真实媒体 URL；节点落点跟随当前视口并自动选中。
             importReferences: async (refs: AssetReference[], dropPoint?: { x: number; y: number }) => {
-                if (!refs || refs.length === 0) return 0;
+                if (!refs || refs.length === 0) {
+                    return {count: 0, attempted: 0, skipped: 0};
+                }
                 documentState.ensureActiveBoard();
+                const before = documentState.getSnapshot();
+                const board = before.boards.find(item => item.id === before.activeBoardId);
                 const importGroupId = generateId();
                 const placed: CanvasElement[] = [];
-                // 定位：与扩展导入同一套约定 —— 宿主给落点就以落点为原点，没给就落在画布原点。
-                // 多张引用按行流式排布（每行不超 1600px），避免全部堆在同一坐标上。
-                const baseX = dropPoint?.x ?? 0;
-                const baseY = dropPoint?.y ?? 0;
+                const skippedReasons: string[] = [];
+                let duplicateCount = 0;
+                const existingKeys = new Set<string>();
+                for (const element of board?.elements || []) {
+                    if ('assetRef' in element && element.assetRef?.uid) existingKeys.add(`uid:${element.assetRef.uid}`);
+                    if ('href' in element && element.href) existingKeys.add(`src:${element.href}`);
+                }
+                // 宿主没有指定落点时，以当前可见画布中心为起点，不再把所有内容放到世界原点。
+                const viewport = getCanvasScreenRect(svgRef.current);
+                const defaultDropPoint = viewport
+                    ? getCanvasPoint(viewport.left + viewport.width / 2, viewport.top + viewport.height / 2)
+                    : {x: 0, y: 0};
+                const baseX = dropPoint?.x ?? defaultDropPoint.x;
+                const baseY = dropPoint?.y ?? defaultDropPoint.y;
                 const gap = 32;
                 const maxRowWidth = 1600;
                 let cursorX = baseX;
@@ -828,9 +892,20 @@ const App: React.FC = () => {
                 for (const ref of refs) {
                     if (!ref?.src) continue;
                     try {
-                        const size = await probeImageSize(ref.src);
+                        const kind = ref.kind === 'video' || ref.kind === 'audio' ? ref.kind : 'image';
+                        let size = {w: 512, h: 384};
+                        let duration = 0;
+                        if (kind === 'video') size = await probeVideoSize(ref.src);
+                        else if (kind === 'audio') {
+                            size = {w: 420, h: 112};
+                            duration = await probeAudioDuration(ref.src);
+                        } else {
+                            size = await probeImageSize(ref.src);
+                        }
                         const maxSide = 640;
-                        const scale = Math.min(1, maxSide / Math.max(size.w, size.h, 1));
+                        const scale = kind === 'audio'
+                            ? 1
+                            : Math.min(1, maxSide / Math.max(size.w, size.h, 1));
                         const width = Math.round(size.w * scale);
                         const height = Math.round(size.h * scale);
                         // 换行：本行放不下就另起一行，行高取该行最高元素。
@@ -839,46 +914,80 @@ const App: React.FC = () => {
                             cursorY += rowHeight + gap;
                             rowHeight = 0;
                         }
-                        const el: ImageElement = {
+                        const common = {
                             id: generateId(),
-                            type: 'image',
-                            href: ref.src,
-                            // 宿主给了档位就按档位渲染：href 是标准档（≤1024），远景换 256/512，
-                            // 1:1 以上才准入原图。没给档位（旧宿主 / 调用方直传 src）时字段全空，
-                            // LOD 自动退回「只用 href」的老行为。
-                            ...(ref.thumbnailSrc && ref.thumbnailSrc !== ref.src
-                                ? { thumbnailHref: ref.thumbnailSrc }
-                                : {}),
-                            ...(ref.mediumSrc && ref.mediumSrc !== ref.src
-                                ? { mediumHref: ref.mediumSrc }
-                                : {}),
-                            // 原图准入按真实像素算预算：宽高缺失就不开原图档，免得把一张 4K 图
-                            // 当 1024 档放进 128MB 预算里，几张就把内存打满。
-                            ...(ref.originalSrc && ref.pixelWidth && ref.pixelHeight
-                                ? {
-                                      originalHref: ref.originalSrc,
-                                      originalPixelWidth: ref.pixelWidth,
-                                      originalPixelHeight: ref.pixelHeight,
-                                  }
-                                : {}),
-                            name: ref.name || ref.uid || '引用图',
+                            name: ref.name || ref.uid || (kind === 'video' ? '引用视频' : kind === 'audio' ? '引用音频' : '引用图'),
                             x: cursorX,
                             y: cursorY,
                             width,
                             height,
-                            mimeType: ref.mimeType || guessMimeFromSrc(ref.src),
                             assetId: ref.uid,
                             assetRef: { uid: ref.uid, src: ref.src },
                         };
+                        let el: CanvasElement;
+                        if (kind === 'video') {
+                            el = {
+                                ...common,
+                                type: 'video',
+                                href: ref.src,
+                                mimeType: ref.mimeType || guessMimeFromSrc(ref.src),
+                            } satisfies VideoElement;
+                        } else if (kind === 'audio') {
+                            el = {
+                                ...common,
+                                type: 'audio',
+                                href: ref.src,
+                                mimeType: ref.mimeType || guessMimeFromSrc(ref.src),
+                                duration,
+                            } satisfies AudioElement;
+                        } else {
+                            el = {
+                                ...common,
+                                type: 'image',
+                                href: ref.src,
+                                // 宿主给了档位就按档位渲染：href 是标准档（≤1024），远景换 256/512，
+                                // 1:1 以上才准入原图。没给档位时，LOD 自动退回只用 href。
+                                ...(ref.thumbnailSrc && ref.thumbnailSrc !== ref.src
+                                    ? { thumbnailHref: ref.thumbnailSrc }
+                                    : {}),
+                                ...(ref.mediumSrc && ref.mediumSrc !== ref.src
+                                    ? { mediumHref: ref.mediumSrc }
+                                    : {}),
+                                ...(ref.originalSrc && ref.pixelWidth && ref.pixelHeight
+                                    ? {
+                                          originalHref: ref.originalSrc,
+                                          originalPixelWidth: ref.pixelWidth,
+                                          originalPixelHeight: ref.pixelHeight,
+                                      }
+                                    : {}),
+                                mimeType: ref.mimeType || guessMimeFromSrc(ref.src),
+                            } satisfies ImageElement;
+                        }
+                        if ((ref.uid && existingKeys.has(`uid:${ref.uid}`)) || existingKeys.has(`src:${ref.src}`)) {
+                            duplicateCount++;
+                        }
                         placed.push(el);
                         cursorX += width + gap;
                         rowHeight = Math.max(rowHeight, height);
                     } catch {
+                        const reason = `${ref.name || ref.uid || '引用'}无法加载`;
+                        skippedReasons.push(reason);
                         console.warn('[import-ref] 跳过无法加载的引用:', ref.src);
                     }
                 }
-                if (placed.length) addElementsWithParenting(placed, true, importGroupId);
-                return placed.length;
+                if (placed.length) {
+                    addElementsWithParenting(placed, true, importGroupId);
+                    setSelectedElementIds(placed.map(element => element.id));
+                }
+                return {
+                    count: placed.length,
+                    attempted: refs.length,
+                    skipped: refs.length - placed.length,
+                    duplicateCount,
+                    boardId: before.activeBoardId,
+                    boardName: board?.name || '当前画板',
+                    skippedReasons: skippedReasons.slice(0, 8),
+                };
             },
             snapshot: () => elements.map(el => ({
                 id: el.id,
@@ -923,7 +1032,7 @@ const App: React.FC = () => {
             addBoard: handleAddBoard,
             boardList: boards.map(board => ({id:board.id,name:board.name})),
         });
-    }, [handleAddFiles, elements, documentState, handleFitCanvas, handleMasonryLayoutFor, boards, loadBoardData, activeBoardId, setActiveBoardId, handleAddBoard, pluginKernel]);
+    }, [handleAddFiles, elements, documentState, handleFitCanvas, handleMasonryLayoutFor, boards, loadBoardData, activeBoardId, setActiveBoardId, handleAddBoard, pluginKernel, getCanvasPoint, setSelectedElementIds]);
 
     useKeyboardShortcuts({
         presentationState,
@@ -2158,6 +2267,21 @@ const App: React.FC = () => {
                 viewDesaturate={viewDesaturate}
                 viewDimUnselected={viewDimUnselected}
             />
+
+            {elements.length === 0 && (
+                <div className="pointer-events-none absolute inset-0 z-[1] flex -translate-y-8 items-center justify-center px-6 text-center">
+                    <div className="max-w-md">
+                        <strong className="block text-base font-medium text-white/72">
+                            {language === 'zho' ? '把资产放到画布' : 'Bring assets onto the canvas'}
+                        </strong>
+                        <span className="mt-2 block text-sm leading-6 text-white/38">
+                            {language === 'zho'
+                                ? '从资产库右键资产发送到画布，或把图片、视频、音频拖进来'
+                                : 'Send assets from the library or drop images, videos, and audio here'}
+                        </span>
+                    </div>
+                </div>
+            )}
             
             <WorkspaceWidgetHost kernel={pluginKernel} placement="prompt" />
             <WorkspaceWidgetHost kernel={pluginKernel} placement="presentation" />

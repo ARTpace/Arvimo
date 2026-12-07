@@ -375,14 +375,16 @@ async function fetchRemoteBoard(pkg,button){
 /** 扫一遍资产库文件夹：下载落盘的资产包 + 用户自己拷进去的素材，只有这条路能看见。 */
 async function scanLibraryFiles(manual=false){
  const status=$('#local-file-status');
+ const scanButton=$('#local-rescan');
  // 命令条只放「图标 + 数字」，整句说明进 title —— 一行里塞「磁盘上另有 11 个资产包、2 个零散文件」
  // 会把排序、动作图标全挤到右边变成一堵墙，也是这一轮要求精简掉的长文字。
  const paint=(iconName,text,title='')=>{
   if(!status)return;
   status.hidden=!text;
-  status.classList.toggle('is-scanning',iconName==='rotate');
-  status.innerHTML=text?`${icon(iconName)}<b>${esc(text)}</b>`:'';
+  scanButton?.classList.toggle('is-scanning',iconName==='rotate');
+  status.textContent=text;
   status.title=title||'';
+  if(scanButton)scanButton.title=title?`${title}。点击重新扫描`:'重新扫描资产库文件夹里的素材';
  };
  if(manual)paint('rotate','扫描中','正在扫描资产库文件夹…');
  try{
@@ -408,7 +410,7 @@ async function scanLibraryFiles(manual=false){
 // 阶段 4：高级检索激活时「加载更多」改走服务端按页取数，回调由 advanced-query.js 挂到 state 上。
 const paging=createLibraryPaging({$,state,onMore:()=>renderGrid(),onRemoteMore:()=>state.onRemoteMore?.(),icon});
 const libraryScope=()=>boardHub?.store.activeId?'board:'+boardHub.store.activeId:cardGroups?.scope()||(localFiles.albumFolderActive()?'folder:'+localFiles.albumFolderScope():'library');
-const view=createLibraryView({libraryScope,activeBoardId:()=>boardHub?.store.activeId,$,icon,esc,fmt,pageRows:rows=>paging.slice(rows,{scope:libraryScope(),local:localFiles.albumFolderActive()&&!state.search&&!boardHub?.store.activeId}),localTags:model=>tagsFor(state,model),localPackages:()=>localFiles.packages(),localModelGroupTypes:()=> (state.options.localModelGroups||[]).map(row=>({rel:row.main.rel,assetType:'models'})),localEntries:()=>localFiles.entries(),openImageGallery:options=>localFiles.openImageGallery(options),state,onAddCustomCategory:createCustomCategory,onDeleteCustomCategory:deleteCustomCategory,onPickCustomCategory:pickCustomCategory,queuePulse,cardView,composite,filtered,activeModes,galleryActive,categories:CATEGORIES,describeArt:request=>artstation.describe(request),artstationUI:()=>artstation,downloadsUI:()=>downloads,filterTreesUI:()=>filterTrees,mergedFiltersUI:()=>mergedFilters,findModel,sendControl,isVisitor:visitor,imageDownload,gltfPreview,extraCards,toast,openPictureBoard:board=>feed.openPictureBoard(board),openPictureAuthor:(url,platform)=>feed.openPictureAuthor(url,platform),onFabSeller:name=>searchFabSeller(name),backToPictureBoards:()=>feed.backToPictureBoards(),reloadPictureSite:()=>feed.reloadPictureSite(),openPictureUrl:(url,platform,options)=>feed.openPictureUrl(url,platform,options),refreshAssets:()=>scanLibraryFiles(true),applyLocalType,notifyCategory:label=>assistant.notify({type:'category',label})});
+const view=createLibraryView({libraryScope,activeBoardId:()=>boardHub?.store.activeId,$,icon,esc,fmt,pageRows:rows=>paging.slice(rows,{scope:libraryScope(),local:localFiles.albumFolderActive()&&!state.search&&!boardHub?.store.activeId}),localTags:model=>tagsFor(state,model),localPackages:()=>localFiles.packages(),localModelGroupTypes:()=> (state.options.localModelGroups||[]).map(row=>({rel:row.main.rel,assetType:'models'})),localEntries:()=>localFiles.entries(),openImageGallery:options=>localFiles.openImageGallery(options),state,onAddCustomCategory:createCustomCategory,onDeleteCustomCategory:deleteCustomCategory,onPickCustomCategory:pickCustomCategory,queuePulse,cardView,composite,filtered,activeModes,galleryActive,categories:CATEGORIES,describeArt:request=>artstation.describe(request),artstationUI:()=>artstation,downloadsUI:()=>downloads,filterTreesUI:()=>filterTrees,mergedFiltersUI:()=>mergedFilters,findModel,sendControl,isVisitor:visitor,imageDownload,gltfPreview,extraCards,toast,notify:event=>assistant?.notify(event),openPictureBoard:board=>feed.openPictureBoard(board),openPictureAuthor:(url,platform)=>feed.openPictureAuthor(url,platform),onFabSeller:name=>searchFabSeller(name),backToPictureBoards:()=>feed.backToPictureBoards(),reloadPictureSite:()=>feed.reloadPictureSite(),openPictureUrl:(url,platform,options)=>feed.openPictureUrl(url,platform,options),refreshAssets:()=>scanLibraryFiles(true),applyLocalType,notifyCategory:label=>assistant.notify({type:'category',label})});
 // 画板视图：Artflow 完整应用以 iframe 装载（见 artflow-embed.js）。
 // 这里只负责「资产 → 画布」的解析与工具条动作；画布上的选择、框选、吸附、编队、
 // 撤销、便签/文字/形状/绘制等全部由 Artflow 自己提供，交互行为与它独立运行时一致。
@@ -420,7 +422,8 @@ function canvasKindOf(model){
  if(type==='textures')return 'material';
  if(type==='hdris')return 'hdri';
  if(type==='models'||platform==='sketchfab')return 'model';
- if(isVideoSite(platform)&&type==='videos')return 'video';
+ if(type==='audio'||isMusicSite(platform))return 'audio';
+ if((isVideoSite(platform)||type==='video')&&(type==='videos'||type==='video'))return 'video';
  if(/\.(mp4|webm|mov)(\?|$)/i.test(String(model.thumbnail||'')))return 'video';
  return 'image';
 }
@@ -442,6 +445,14 @@ function resolveCanvasAsset(uid){
  if(uid.startsWith('local:')){
   const [root,...rest]=uid.slice(6).split('|');
   const rel=rest.join('|');
+  if(/\.(mp4|webm|mov|m4v|mkv)(?:$|\?)/i.test(rel)){
+   return {src:`/api/local/play?root=${encodeURIComponent(root)}&rel=${encodeURIComponent(rel)}`,
+    kind:'video',name:rel.split('/').pop()||'本地视频',mimeType:mimeForCanvas(rel)};
+  }
+  if(/\.(mp3|wav|ogg|flac|m4a|aac|opus)(?:$|\?)/i.test(rel)){
+   return {src:`/api/local/play?root=${encodeURIComponent(root)}&rel=${encodeURIComponent(rel)}`,
+    kind:'audio',name:rel.split('/').pop()||'本地音频',mimeType:mimeForCanvas(rel)};
+  }
   const tiers=CANVAS_TIERS(`/api/local/thumb?root=${encodeURIComponent(root)}&rel=${encodeURIComponent(rel)}`);
   return {...tiers,kind:'image',name:rel.split('/').pop()||'本地文件'};
  }
@@ -456,12 +467,42 @@ function resolveCanvasAsset(uid){
  }
  const model=findModel(uid);
  if(!model)return null;
+ const kind=canvasKindOf(model);
+ if(kind==='video'||kind==='audio'){
+  const localRoot=String(model.localRoot||''),localRel=String(model.localRel||'');
+  const candidates=[
+   localRoot&&localRel?`/api/local/play?root=${encodeURIComponent(localRoot)}&rel=${encodeURIComponent(localRel)}`:'',
+   model.play,model.videoUrl,model.audioUrl,model.mediaUrl,model.previewUrl,
+   /\.(mp4|webm|mov|m4v|mkv|mp3|wav|ogg|flac|m4a|aac|opus)(?:$|\?)/i.test(String(model.url||''))?model.url:'',
+   /\.(mp4|webm|mov|m4v|mkv|mp3|wav|ogg|flac|m4a|aac|opus)(?:$|\?)/i.test(String(model.thumbnail||''))?model.thumbnail:'',
+  ].find(Boolean)||'';
+  const mediaSrc=canvasMediaSrc(candidates,kind);
+  if(!mediaSrc)return null;
+  return {src:mediaSrc,kind,name:model.name||model.title||'未命名媒体',
+   mimeType:model.mimeType||mimeForCanvas(localRel||candidates),
+   pixelWidth:Number(model.width)||0,pixelHeight:Number(model.height)||0};
+ }
  const raw=model.thumbnail||model.thumb||'';
  const tiers=CANVAS_TIERS(raw);
  if(!tiers)return null;
  // 原图档只给 LOD 准入用（放大到 1:1 才换），准入预算按真实像素算，所以宽高必须准。
  return {...tiers,kind:canvasKindOf(model),name:model.name||model.title||'未命名',
   pixelWidth:Number(model.width)||0,pixelHeight:Number(model.height)||0};
+}
+function mimeForCanvas(value){
+ const ext=(String(value||'').match(/\.([a-z0-9]+)(?:$|\?)/i)||[])[1]?.toLowerCase();
+ return ({mp4:'video/mp4',webm:'video/webm',mov:'video/quicktime',m4v:'video/x-m4v',mkv:'video/x-matroska',
+  mp3:'audio/mpeg',wav:'audio/wav',ogg:'audio/ogg',flac:'audio/flac',m4a:'audio/mp4',aac:'audio/aac',opus:'audio/ogg'})[ext]||'';
+}
+function canvasMediaSrc(raw,kind){
+ const value=String(raw||'').trim();
+ if(!value||/^(?:blob:|data:|\/(?:api\/)?)/i.test(value))return value;
+ try{
+  const url=new URL(value,location.href);
+  if(url.origin===location.origin)return url.href;
+  if(!/\.(mp4|webm|mov|m4v|mkv|mp3|wav|ogg|flac|m4a|aac|opus)(?:$|\?)/i.test(url.pathname+url.search))return '';
+  return `/api/${kind==='audio'?'audio':'video'}?url=${encodeURIComponent(url.href)}`;
+ }catch{return '';}
 }
 let canvasEntry=null;
 function enterCanvas(){
@@ -613,7 +654,11 @@ const assistantDownloads=createAssistantDownloads((event,failedIds=[])=>{
  assistant?.notify(event);
 });
 async function startSearch(options){
- if(state.route==='library'){localSearch?.search();return;}
+ if(state.route==='library'){
+  if(semanticSearch?.enabled())void semanticSearch.search($('#asset-query').value);
+  localSearch?.search();
+  return;
+ }
  if(pictureLocalSearchable(state.pictureSite)&&!/^https?:\/\//i.test($('#asset-query').value.trim())){
   clearTimeout(searchTimer);searchHistory?.close();state.pictureSite.albumSearch=$('#asset-query').value;
   if(state.pictureSite.localIndex){const ps=state.pictureSite;await readPersonalPage(ps,{offset:0,render:renderGrid,isCurrent:()=>state.pictureSite===ps&&state.route==='discover'});return;}
@@ -666,13 +711,54 @@ function removalCards(payload){
  const key=payload.root+'|'+payload.rel;
  return [...document.querySelectorAll('#grid .model-card[data-uid],#grid [data-file],#grid [data-package]')].filter(node=>uids?uids.has(node.dataset.uid):payload.uid&&node.dataset.uid===payload.uid||payload.root&&(node.dataset.file===key||node.dataset.package===key));
 }
-/** 把回收站变更写进 DB，供单卡和批量删除共用；正常保存仍保留失败补发。 */
+async function mutateAssetOps(ops){
+ const results=[];
+ for(let index=0;index<ops.length;index+=200){
+  const response=await fetch('/api/library/assets/mutate',{
+   method:'POST',
+   headers:{'Content-Type':'application/json','X-SFX-Local':'1'},
+   body:JSON.stringify({ops:ops.slice(index,index+200)}),
+  });
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw Error(data.error||`资产库写入失败（HTTP ${response.status}）`);
+  results.push(data);
+ }
+ return results;
+}
 async function trashOnServer(uids){
  const list=(uids||[]).filter(Boolean);
- if(!list.length)return;
- try{
-  await fetch('/api/library/assets/mutate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ops:list.map(uid=>({op:'asset:trash',uid}))})});
- }catch{}
+ if(!list.length)return [];
+ return mutateAssetOps(list.map(uid=>({op:'asset:trash',uid})));
+}
+async function restoreOnServer(uids){
+ const list=(uids||[]).filter(Boolean);
+ if(!list.length)return [];
+ return mutateAssetOps(list.map(uid=>({op:'asset:restore',uid})));
+}
+async function purgeOnServer(uids){
+ const removed=[];
+ for(let index=0;index<uids.length;index+=200){
+  const response=await fetch('/api/library/assets/remove',{
+   method:'POST',
+   headers:{'Content-Type':'application/json','X-SFX-Local':'1'},
+   body:JSON.stringify({uids:uids.slice(index,index+200)}),
+  });
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw Error(data.error||`彻底删除失败（HTTP ${response.status}）`);
+  removed.push(...(Array.isArray(data.uids)?data.uids:[]));
+ }
+ return removed;
+}
+async function canvasUsage(uids){
+ const usage={};
+ for(let index=0;index<uids.length;index+=200){
+  const query=encodeURIComponent(uids.slice(index,index+200).join(','));
+  const response=await fetch(`/api/library/assets/canvas-usage?uids=${query}`,{headers:{'X-SFX-Local':'1'}});
+  const data=await response.json().catch(()=>({}));
+  if(!response.ok)throw Error(data.error||'无法读取资产所在的画板');
+  for(const [uid,boards] of Object.entries(data.usage||{}))usage[uid]=boards;
+ }
+ return usage;
 }
 function ownedSelection(uids, trash=state.filter==='trash'){
  const selected=new Set(uids);
@@ -682,30 +768,60 @@ async function removeAssetCard(uids){
  if(visitor||state.filter==='trash')return;
  const targets=ownedSelection(uids,false);
  if(!targets.length)return;
- await withRemovalMotion(removalCards({uids:targets}),async()=>{
+ try{
   const current=ownedSelection(targets,false);
   if((state.trashed||[]).length+current.length>TRASH_LIMIT){
    toast(`回收站最多存放 ${TRASH_LIMIT} 条记录，请先恢复或清理部分记录`);return;
   }
-  const moved=trashModels(state,current);
-  if(!moved)return;
-  persistNow();renderGrid();counts();await trashOnServer(current);
-  toast(`已将 ${moved} 个资产移入回收站`);
- });
+  const usage=await canvasUsage(current);
+  const boards=new Map();
+  for(const rows of Object.values(usage))for(const board of rows||[])boards.set(board.id,board.name);
+  if(boards.size){
+   const names=[...boards.values()].slice(0,4).join('、');
+   if(!await askConfirm({
+    title:`资产仍在 ${boards.size} 个画板中`,
+    message:`移入回收站后，它会从「${names}」${boards.size>4?'等画板':''}隐藏；恢复到资产库后会回到原画板。`,
+    confirmText:'仍要移入回收站',
+    danger:true,
+   }))return;
+  }
+  await withRemovalMotion(removalCards({uids:current}),async()=>{
+   await trashOnServer(current);
+   const moved=trashModels(state,current);
+   if(!moved)return;
+   persistNow();renderGrid();counts();
+   toast(`已将 ${moved} 个资产移入回收站${boards.size?`；涉及 ${boards.size} 个画板，恢复后会自动回来`:''}`);
+  });
+ }catch(error){toast(`移入回收站失败：${error.message}`);}
 }
-function restoreAssetCards(uids){
+async function restoreAssetCards(uids){
  if(visitor||state.filter!=='trash')return;
- const {restored,refused}=restoreModels(state,uids);
- if(restored){persistNow();renderGrid();counts();}
- if(restored||refused)toast(refused?`已恢复 ${restored} 个，${refused} 个因资产库已满留在回收站`:`已恢复 ${restored} 个资产`);
+ const targets=ownedSelection(uids,true);
+ if(!targets.length)return;
+ const slots=Math.max(0,LIBRARY_LIMIT-state.models.length);
+ const allowed=targets.slice(0,slots);
+ if(!allowed.length){toast(`资产库最多保存 ${LIBRARY_LIMIT} 条记录，请先整理空间`);return;}
+ try{
+  await restoreOnServer(allowed);
+  const {restored,refused}=restoreModels(state,allowed);
+  const totalRefused=refused+targets.length-allowed.length;
+  if(restored){persistNow();renderGrid();counts();}
+  if(restored||totalRefused)toast(totalRefused?`已恢复 ${restored} 个，${totalRefused} 个因资产库已满留在回收站`:`已恢复 ${restored} 个资产`);
+ }catch(error){toast(`恢复资产失败：${error.message}`);}
 }
 async function purgeAssetCards(uids){
  if(visitor||state.filter!=='trash')return;
  const targets=ownedSelection(uids,true);
  if(!targets.length)return;
  if(!await askConfirm({title:`彻底删除 ${targets.length} 条记录`,message:'记录删除后不可恢复。磁盘文件会保留。',confirmText:'彻底删除',danger:true}))return;
- const removed=purgeModels(state,targets);
- if(removed){persistNow();renderGrid();counts();toast(`已彻底删除 ${removed} 条记录`);}
+ try{
+  await withRemovalMotion(removalCards({uids:targets}),async()=>{
+   const removedUids=await purgeOnServer(targets);
+   const removed=purgeModels(state,removedUids);
+   if(removed){persistNow();renderGrid();counts();}
+   toast(removed===targets.length?`已彻底删除 ${removed} 条记录`:`已删除 ${removed} 条，${targets.length-removed} 条未在服务端找到，已保留在回收站`);
+  });
+ }catch(error){toast(`彻底删除失败：${error.message}`);}
 }
 function selectedDiskAssets(selected, owned){
  const targets=new Map();
@@ -790,6 +906,7 @@ function selectionForContext(card){
  const groups=trash?[]:[...state.selected].map(importedGroupFor).filter(Boolean);
  if(!uids.length&&!files.length&&!groups.length)return null;
  return selectionMenuItems({count:state.selected.size,trash,
+  onCanvas:!trash&&uids.length?()=>sendToCanvas(uids):null,
   onDelete:files.length||groups.length?()=>deleteSelectedAssets(uids,files,groups):null,
   onTrash:!trash&&uids.length?()=>removeAssetCard(uids):null,
   onRestore:trash?()=>restoreAssetCards(uids):null,
@@ -832,20 +949,48 @@ async function deleteLibraryAsset(payload){
   });
  }catch(error){toast(error.message||'删除失败');}
 }
-function sendToCanvas(uids){
- // 画布（Artflow iframe）以资产 URL 为图片源铺图，不解码、不内嵌 —— 画布成为资产库的活视图。
- // 当前不在画布路由时画布未挂载，先切过去等 mount 再发。
- const api=window.__avArtflow;
- if(api&&api.addAssets){api.addAssets(uids);toast('已发送到画布');return;}
+async function sendToCanvas(items){
+ const list=(Array.isArray(items)?items:[items]).filter(Boolean);
+ if(!list.length)return {ok:false,count:0,skipped:0,message:'没有可发送的资产'};
  route('canvas');
- const start=Date.now();
- const wait=()=>{
-  const a=window.__avArtflow;
-  if(a&&a.addAssets){a.addAssets(uids);toast('已发送到画布');}
-  else if(Date.now()-start<3000)requestAnimationFrame(wait);
-  else toast('画布尚未就绪，请稍后重试');
- };
- requestAnimationFrame(wait);
+ toast(`正在发送 ${list.length} 个资产到画布…`);
+ try{
+  await enterCanvas();
+  const api=window.__avArtflow;
+  if(!api?.addAssets)throw Error('画布尚未就绪，请稍后重试');
+  const result=await api.addAssets(list);
+  const count=Number(result?.count)||0;
+  const skipped=Number(result?.skipped)||0;
+  if(!result?.ok&&!count){
+   toast(result?.message||'资产没有发送到画布');
+   return result||{ok:false,count:0,skipped:list.length};
+  }
+  const target=result.boardName?`到「${result.boardName}」`:'到画布';
+  const extras=[
+   skipped?`跳过 ${skipped} 个`: '',
+   Number(result.duplicateCount)>0?`其中 ${result.duplicateCount} 个画板已有`: '',
+  ].filter(Boolean);
+  toast(`已发送 ${count} 个资产${target}${extras.length?`，${extras.join('，')}`:''}${result.ok?'':`；${result.message||'后续批次未完成'}`}`);
+  return result;
+ }catch(error){
+  toast(`发送到画布失败：${error.message}`);
+  return {ok:false,count:0,skipped:list.length,message:error.message};
+ }
+}
+function pictureCanvasReference(img){
+ const data=img?.dataset||{};
+ const kind=data.type==='audio'?'audio':data.type==='video'?'video':'image';
+ const raw=kind==='video'?(data.play||data.url):data.url;
+ if(!raw)return null;
+ if(kind==='image'){
+  const tiers=CANVAS_TIERS(raw);
+  return tiers?{...tiers,kind,name:data.title||'图站图片'}:null;
+ }
+ const src=/^(?:blob:|data:|\/(?!\/))/i.test(raw)
+  ? raw
+  : `/api/${kind==='audio'?'audio':'video'}?url=${encodeURIComponent(raw)}`;
+ return {uid:'',src,kind,name:data.title||(kind==='audio'?'音频':'视频'),
+  mimeType:mimeForCanvas(raw)};
 }
 // 合集内成员卡的「从合集移出」：只在合集激活且这张卡确实是成员时给入口。
 const groupSplitOf=card=>{
@@ -944,7 +1089,7 @@ function cardContextItems(card){
  // 只在图站结果里成立：本地图片库的卡片结构不同，不能靠「有没有 img[data-url]」去猜。
  if(state.pictureSite&&state.route==='discover'&&card.classList.contains('model-card')){
   const img=card.querySelector('img[data-url],video[data-url]');
-  if(img)return pictureMenuItems({card,img,notify:toast,xhsCollection:view.xhsCollectionMenu(img.dataset),onBookmark:state.pictureSite?.platform==='xiaohongshu'&&state.pictureSite?.mode!=='boards'?()=>view.bookmarkCurrentPicture().catch(error=>toast(error.message)):null});
+  if(img)return pictureMenuItems({card,img,notify:toast,onSendToCanvas:sendToCanvas,canvasReference:()=>pictureCanvasReference(img),xhsCollection:view.xhsCollectionMenu(img.dataset),onBookmark:state.pictureSite?.platform==='xiaohongshu'&&state.pictureSite?.mode!=='boards'?()=>view.bookmarkCurrentPicture().catch(error=>toast(error.message)):null});
  }
  // 本地素材包卡：key 是「根目录|相对路径」，回列表里找回对象才能拿到标题与路径。
  if(resource?.pkg){
@@ -971,7 +1116,7 @@ async function addAlbumToBoard(pkg,items,targetBoard){
  persistNow();
  if(targetBoard){await boardHub.api.boardItems(targetBoard,assets.map(asset=>asset.uid),'add');
   if(!items){const old=legacyAlbumMembers(pkg,state.models,state.options.albumMemberUids);if(old.length)await boardHub.api.boardItems(targetBoard,old,'remove');}
-  toast(items?`已把 ${assets.length} 张图片加入画板`:'已将完整图集加入画板');await boardHub.store.refresh();}
+  toast(items?`已把 ${assets.length} 张图片加入合集`:'已将完整图集加入合集');await boardHub.store.refresh();}
  else await boardHub.pickBoards(assets.map(asset=>asset.uid),{mode:'add'});
  renderGrid();
 }
@@ -1093,12 +1238,14 @@ $('#downloads-view').hidden=name!=='downloads';$('#search-panel').hidden=name===
   }
  }
  $('#asset-query').placeholder=name==='library'?'搜索本地资产名称、作者、标签…':platformById(state.platform).placeholder;
- // 语义搜索开启时占位文案与按钮高亮都跟着路由变：切到发现页它不生效，样子就不该像开着。
+ // 增强搜索默认开启：资产库按语义检索，发现页先做 AI 拆解。
  semanticSearch?.repaint?.();
  $('#asset-query').setAttribute('aria-label',name==='library'?'搜索本地资产':'搜索在线资产');
  const searchLabel=name==='library'?'搜索资产库':'搜索 / 解析';
- $('#search-button').innerHTML=`${icon('search')}<span class="search-button-label">${searchLabel}</span>`;
- $('#search-button').setAttribute('aria-label',searchLabel);
+ const searchTitle=name==='library'?'搜索资产库（AI 语义增强已开启）':'搜索 / 解析（AI 拆解已开启）';
+ $('#search-button').innerHTML=`${icon('smart-search')}<span class="search-button-label">${searchLabel}</span>`;
+ $('#search-button').setAttribute('aria-label',searchTitle);
+ $('#search-button').title=searchTitle;
  $('#search-clear').hidden=!$('#asset-query').value;
  $('#search-clear').classList.toggle('visible',!!$('#asset-query').value);
  $('#search-panel').classList.toggle('has-search-text',!!$('#asset-query').value);
@@ -2046,20 +2193,19 @@ const localImport=createLocalImport({$,esc,toast,visitor,onChanged:()=>scanLibra
  renderGrid();await scanLibraryFiles(true);
 }});
 localImport.setup();
-const moveSelectionButton=document.createElement('button');
-moveSelectionButton.type='button';moveSelectionButton.className='text-button';moveSelectionButton.textContent='移动磁盘文件';moveSelectionButton.hidden=true;
-$('#delete-selected').before(moveSelectionButton);
-moveSelectionButton.onclick=async()=>{
- if(visitor||state.route!=='library'||state.filter==='trash'||boardHub?.store.activeId||!state.selected.size)return;
+function movableSelection(){
  const visible=new Map(filtered().filter(model=>state.selected.has(model.uid)).map(model=>[model.uid,model]));
  const models=[...state.selected].map(uid=>visible.get(uid));
  const root=models[0]?.localRoot;
- if(!root||models.some(model=>!model?.localRel||model.localRoot!==root||model.albumPackage)){
-  toast('请只选择当前筛选结果中、同一素材根目录下已入库的本地文件');return;
- }
+ return root&&models.every(model=>model?.localRel&&model.localRoot===root&&!model.albumPackage)?models:[];
+}
+async function moveSelectedLocalFiles(){
+ if(visitor||state.route!=='library'||state.filter==='trash'||boardHub?.store.activeId||!state.selected.size)return;
+ const models=movableSelection();
+ if(!models.length){toast('请只选择当前筛选结果中、同一素材根目录下已入库的本地文件');return;}
  const request=selectAllRequest;
- try{await localImport.moveSelected(root,[...new Set(models.map(model=>model.localRel))],initial=>downloads.pickFolder(initial),()=>request===selectAllRequest);}catch(error){toast(error.message);}
-};
+ try{await localImport.moveSelected(models[0].localRoot,[...new Set(models.map(model=>model.localRel))],initial=>downloads.pickFolder(initial),()=>request===selectAllRequest);}catch(error){toast(error.message);}
+}
 // 备份与迁移：设置里那块卡片（备份列表 / 导出整库 / 导入快照）。
 backupPanel=createBackupPanel({$,esc,toast,isVisitor:visitor});
 backupPanel.setup();
@@ -2092,11 +2238,10 @@ syncSelectionUI=()=>{
   button.hidden=!visible;
   if(label&&visible)button.textContent=`${label} (${count})`;
  };
- moveSelectionButton.hidden=visitor||!local||trash||!state.selected.size||!!boardHub?.store.activeId;
+ show('#send-to-canvas-selected',count>0&&!trash,'发送到画布');
  show('#delete-selected',count>0&&!trash,'移入回收站');
  show('#restore-selected',count>0&&trash,'恢复到资产库');
  show('#purge-selected',count>0&&trash,'彻底删除记录');
- show('#selection-bar .bd-selection-btn',count>0&&!trash);
  show('#selection-bar .be-open',count>0&&!trash);
 };
  $('#local-rescan')?.addEventListener('click',()=>scanLibraryFiles(true));
@@ -2326,26 +2471,17 @@ syncSelectionUI=()=>{
  themeInput.title='多个搜索词用逗号分隔，例如：house, tree, cart；AI 可将主题拆解成搜索词';
  let themeToken=0;
  themeInput.addEventListener('input',()=>{themeToken++;});
- const BREAK_KEY='av-ai-breakdown';
- let breakdownOn=false;
- try{breakdownOn=localStorage.getItem(BREAK_KEY)==='1';}catch{}
  const breakdownButton=$('#theme-breakdown-btn');
  function paintBreakdown(){
-  breakdownButton.classList.toggle('is-on',breakdownOn);
-  breakdownButton.setAttribute('aria-pressed',breakdownOn?'true':'false');
-  breakdownButton.title=breakdownOn?'AI 拆解已开启：每次搜索都会连同原句一起检索拆出来的词':'AI 拆解：点开后，之后每次搜索都会自动拆词，并和原句一起检索';
+  breakdownButton.classList.toggle('is-on',true);
+  breakdownButton.setAttribute('aria-pressed','true');
+  breakdownButton.title='AI 拆解默认开启：每次在线搜索都会连同原句一起检索拆出来的词';
  }
  paintBreakdown();
  themeInput.addEventListener('input',()=>{state.expandedQuery='';});
- breakdownButton.onclick=()=>{
-  breakdownOn=!breakdownOn;
-  try{localStorage.setItem(BREAK_KEY,breakdownOn?'1':'0');}catch{}
-  if(!breakdownOn)state.expandedQuery='';
-  paintBreakdown();
- };
  expandSearchQuery=async searchToken=>{
   state.expandedQuery='';
-  if(!breakdownOn||state.route!=='discover')return;
+  if(state.route!=='discover')return;
   const raw=themeInput.value.trim();
   if(!raw||/^https?:\/\//i.test(raw))return;
   const token=++themeToken;
@@ -2468,7 +2604,35 @@ $('#reset-local-filters').onclick=()=>{
   $('#asset-query').value='';$('#search-clear').hidden=true;$('#search-clear').classList.remove('visible');$('#search-panel').classList.remove('has-search-text');$('#local-kind').value='';$('#local-status').value='';$('#local-feature').value='all';state.libraryMode='';state.contentKind='';state.mode='';state.modelOnly=false;rememberMode('');renderPlatform();
   renderGrid();
  };
- $('#tag-all').onclick=tagAllAssets;
+ // 标签整理与管理共用一颗常驻按钮：打开菜单后二选一，不额外占命令条。
+ const tagQuick=$('#tag-quick'),tagQuickBtn=$('#tag-manage'),tagQuickMenu=$('#tag-quick-menu');
+ const closeTagQuick=()=>{
+  if(!tagQuickMenu||tagQuickMenu.hidden)return;
+  tagQuickMenu.hidden=true;
+  tagQuickBtn?.setAttribute('aria-expanded','false');
+ };
+ tagQuickBtn?.addEventListener('click',event=>{
+  event.stopPropagation();
+  if(!tagQuickMenu)return;
+  tagQuickMenu.hidden=!tagQuickMenu.hidden;
+  tagQuickBtn.setAttribute('aria-expanded',String(!tagQuickMenu.hidden));
+ });
+ tagQuick?.addEventListener('keydown',event=>{
+  if(event.key==='ArrowDown'&&tagQuickMenu){
+   event.preventDefault();
+   tagQuickMenu.hidden=false;
+   tagQuickBtn?.setAttribute('aria-expanded','true');
+   tagQuickMenu.querySelector('[role="menuitem"]')?.focus();
+  }
+ });
+ document.addEventListener('click',event=>{
+  if(!tagQuickMenu?.hidden&&!event.target.closest?.('#tag-quick'))closeTagQuick();
+ });
+ document.addEventListener('keydown',event=>{
+  if(event.key==='Escape'&&!tagQuickMenu?.hidden){closeTagQuick();tagQuickBtn?.focus();}
+ });
+ $('#tag-all').onclick=()=>{closeTagQuick();tagAllAssets();};
+ $('#tag-manage-open').onclick=()=>{closeTagQuick();openTagManage();};
 /** 包即真相：评分/备注/AI 标签写进浏览器状态的同时，异步补一份进磁盘 info.json。
  *  只对扫得到的资产包发请求；ZIP 包与未登记包静默跳过（状态才是主存储，失败不打扰用户）。 */
 function patchMetaFor(uid){
@@ -2515,7 +2679,6 @@ window.addEventListener('assetvault:local-health',()=>{
 // 资产检查（查「资产记录 ↔ 磁盘目录」有没有对上：重复卡 / 悬空 / 未登记）已并入「工具检测」面板，
 // 这里只负责把入口转过去 —— 筛选面板里那颗扫描图标仍走这个事件。
 window.addEventListener('assetvault:asset-audit',()=>toolCheckPanel?.open());
-$('#tag-manage').onclick=openTagManage;
 document.addEventListener('click',async e=>{
  const op=e.target.closest('[data-tm]');if(!op)return;
  const name=op.dataset.name;
@@ -2729,6 +2892,7 @@ $('#load-more').onclick=()=>more({more:true});$('#load-all').onclick=()=>more({m
  $('#deselect').onclick=()=>{selectAllRequest++;state.selected.clear();rangeSelect.exitSelectionMode();syncSelectionUI();};
  const handleSelectionAction=action=>()=>Promise.resolve(action([...state.selected])).catch(error=>toast(error.message));
  $('#delete-selected')?.addEventListener('click',handleSelectionAction(removeAssetCard));
+ $('#send-to-canvas-selected')?.addEventListener('click',handleSelectionAction(sendToCanvas));
  $('#restore-selected')?.addEventListener('click',handleSelectionAction(restoreAssetCards));
  $('#purge-selected')?.addEventListener('click',handleSelectionAction(purgeAssetCards));
  bindLibraryShortcuts({enabled:()=>state.route==='library',getBindings:()=>state.options.libraryShortcuts||{},commands:{
@@ -2801,6 +2965,18 @@ settingsPanel=createSettingsPanel({$,libraryShortcuts:{getBindings:()=>state.opt
   // 画板中枢：右键/批量加入画板 + 智能收集规则面板 + 待合并队列合并。
   // 自建 DOM，不改 index.html；纯文件模式下画板路由 503，中枢只提示不崩。
   boardHub=createBoardHub({$,state,esc,icon,toast,storage,persistNow,renderGrid,controls:query.controls});
+ boardHub.batchEdit.setAction('move', {
+  label:'移动磁盘文件',
+  title:'只移动当前筛选结果中、同一素材根目录下的本地文件',
+  visible:()=>!visitor&&state.route==='library'&&state.filter!=='trash'&&!boardHub?.store.activeId&&movableSelection().length>0,
+  run:moveSelectedLocalFiles,
+ });
+  boardHub.batchEdit.setAction('material', {
+   label:'组成材质',
+   title:'把选中的本地贴图组合成一个材质',
+   visible:()=>!!materialGroups?.canOpen?.(),
+   run:()=>materialGroups?.openSelected?.(),
+  });
   setupAiAssetHunt({hub:boardHub,state,esc,notify:toast,enabledPlatform:id=>platformSettings[id]!==false});
   // 画板卡片区挂在主网格上方：每帧 renderGrid 顺带重画它（路由切换 / 画板集合变化都要跟）。
   view.setBoardDeck(boardHub.deck);

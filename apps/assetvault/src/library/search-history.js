@@ -33,6 +33,7 @@ export function createSearchHistory({$,icon,state,persist,toast,onPick,onTerm,so
  input.setAttribute('aria-controls','history-pop');input.setAttribute('aria-expanded','false');
  let open=false,rows=[],highlight=-1,edited=false,placeFrame=0,expanded=false;
  const schedulePlace=()=>{if(open&&!placeFrame)placeFrame=requestAnimationFrame(()=>{placeFrame=0;if(open)place();});};
+ const isIsland=()=>!!input.closest('[data-search-layout=island]');
 
  // 分类 / 排序的中文标签就是搜索卡片里那两个下拉的选项文字，直接从下拉里读，
  // 不在这一份 UI 里再抄一版映射——改选项文案时不会漏掉这里。
@@ -55,6 +56,8 @@ export function createSearchHistory({$,icon,state,persist,toast,onPick,onTerm,so
  }
  /** animate 只在「刚打开」时为真：打字过滤时每敲一下都重绘，再播入场动画会闪。 */
  function render(animate=false){
+  // 岛模式和普通模式可以在浮层开着的瞬间切换，先按当前布局重挂宿主类，再生成对应结构。
+  box.classList.toggle('history-island',isIsland());
   // 打开时先给全量：点一下搜索框就是想看词组，不该被框里残留的上次关键词挡掉
   // （否则「点搜索框看历史」会只剩一条，看着像坏了）。用户开始改字，才按输入收窄历史。
   const term=edited?input.value.trim():'';
@@ -88,8 +91,18 @@ export function createSearchHistory({$,icon,state,persist,toast,onPick,onTerm,so
   }).join('');
   // 没有面板级标题和底部说明：浮层本身已经贴着搜索框，多两行只会把词组往下挤。
   const toggle=`<button type="button" class="text-button history-expand" data-history-expand aria-expanded="${expanded}">${expanded?'收起':'展开更多'}</button>`;
-  box.innerHTML=expanded?`<div class="term-groups" data-cols="${cols}">${groups}</div>${toggle}`
-   :`<div class="history-compact-row"><span class="history-compact-label">${icon('history')}最近检索</span><div class="history-compact-items">${rows.length?rows.map((item,index)=>`<button type="button" role="option" id="history-option-${index}" class="history-item term-chip" data-history="${index}" aria-selected="false" title="${esc(item.title||item.label)}"><strong>${esc(item.label)}</strong></button>`).join(''):'<span class="term-empty">暂无检索记录</span>'}</div>${toggle}</div>`;
+  const compact=`<div class="history-compact-row"><span class="history-compact-label">${icon('history')}最近检索</span><div class="history-compact-items">${rows.length?rows.map((item,index)=>`<button type="button" role="option" id="history-option-${index}" class="history-item term-chip" data-history="${index}" aria-selected="false" title="${esc(item.title||item.label)}"><strong>${esc(item.label)}</strong></button>`).join(''):'<span class="term-empty">暂无检索记录</span>'}</div>${toggle}</div>`;
+  const expandedBody=`<div class="term-groups" data-cols="${cols}">${groups}</div>${toggle}`;
+  const body=expanded?expandedBody:compact;
+  box.innerHTML=isIsland()
+   ?`<div class="pv-island-drawer history-island-drawer"><div class="pv-island-drawer-inner"><div class="pv-island-print history-island-print">${body}</div></div></div>`
+   :body;
+  const drawer=box.querySelector('.history-island-drawer');
+  if(drawer){
+   const reduced=window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+   if(!animate||reduced)drawer.classList.add('open');
+   else requestAnimationFrame(()=>requestAnimationFrame(()=>drawer.classList.add('open')));
+  }
   paintHighlight();
  }
  function paintHighlight(){
@@ -104,14 +117,29 @@ export function createSearchHistory({$,icon,state,persist,toast,onPick,onTerm,so
    input.setAttribute('aria-activedescendant',active.id);
   }else input.removeAttribute('aria-activedescendant');
  }
- /** 贴在搜索框正下方；下方放不下就翻到上面。宽度跟着搜索框走，最多 680px。 */
+ /** 普通模式贴在搜索框正下方；岛模式收成与 AI 解析相同的居中纸条。 */
  function place(){
-  const rect=anchor.getBoundingClientRect();
+  const island=input.closest('[data-search-layout=island]');
+  const panel=island?.querySelector('#search-panel');
+  const rect=(island?panel:anchor)?.getBoundingClientRect()||anchor.getBoundingClientRect();
   if(!rect.width||!rect.height||rect.bottom<=0||rect.top>=window.innerHeight){close();return;}
+  if(island){
+   const width=Math.min(rect.width,Math.max(0,window.innerWidth-24));
+   const left=Math.max(12,Math.min(rect.left+(rect.width-width)/2,window.innerWidth-width-12));
+   const top=Math.max(0,rect.bottom-1);
+   box.style.width=`${width}px`;
+   box.style.left=`${left}px`;
+   box.style.top=`${top}px`;
+   box.style.transform='none';
+   box.style.maxHeight='none';
+   box.style.setProperty('--history-island-max-height',`${Math.max(0,window.innerHeight-top-12)}px`);
+   box.dataset.side='down';
+   return;
+  }
+  box.style.removeProperty('--history-island-max-height');
   // 锚点是输入框那一段，比整块搜索卡片窄；分列排版要更宽，所以先抬到 720 再夹视口。
   const width=Math.min(MAX_WIDTH,Math.max(MIN_WIDTH,PREFERRED_WIDTH,rect.width),window.innerWidth-24);
   box.style.width=`${width}px`;
-  const island=input.closest('[data-search-layout=island]');
   const slot=island?.querySelector('.search-island-slot')?.getBoundingClientRect();
   const left=slot?slot.left+(slot.width-width)/2:rect.left;
   box.style.left=`${Math.max(12,Math.min(left,window.innerWidth-width-12))}px`;
@@ -169,6 +197,7 @@ export function createSearchHistory({$,icon,state,persist,toast,onPick,onTerm,so
   });
   // 点浮层以外任何地方收起；点搜索框自己不动，交给 click 处理，避免刚展开就被关掉。
   document.addEventListener('pointerdown',event=>{if(open&&!box.contains(event.target)&&!anchor.contains(event.target))close();},true);
+  box.addEventListener('history-close',close);
   // 平台下拉弹开时先收起浮层：两者都贴在搜索卡片下沿的同一处，同时开着必然互相压住。
   document.addEventListener('picker:open',()=>close());
   window.addEventListener('scroll',event=>{if(open&&!box.contains(event.target))schedulePlace();},{capture:true,passive:true});

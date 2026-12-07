@@ -27,7 +27,8 @@ import {ORGANIZE_TITLE, collectionNoun} from './organize-copy.js';
 // that another module owns. Splitting them out keeps app.js responsible for *deciding* what is true
 // (which feed answered, what is selected, what is queued) and this file for *drawing* it.
 // Collaborators that only exist once the app has finished wiring itself arrive as getters.
-import {discoveryFeedback,subtitleText,pageInfoNote} from './discovery-view.js';
+import {discoveryFeedback,isPictureContinuationWarning,subtitleText,pageInfoNote} from './discovery-view.js';
+import {showIslandNotice} from './search-island.js';
 import {aspectRatioStyle,displayGridClass,galleryAvailable} from './gallery-view.js';
 import {platformById,isPictureSite,pictureSiteLoginable,pictureSiteSearchable,platformLabel,THREEJS_CATEGORIES,THREEJS_GAME_CATEGORIES} from './platforms.js';
 import {bindSiteLogin} from './site-login.js';
@@ -72,7 +73,7 @@ const proxyImage=(raw,extra='')=>isSameOriginImage(raw)||/^data:/i.test(String(r
 export const FILTER_ROWS=['filters-sketchfab','filters-artstation','filters-polyhaven','filters-ambientcg','filters-polypizza','filters-kenney','filters-freestylized','filters-polyfork','filters-uiverse','filters-fab','filters-merged','filters-all','filters-platform-empty'];
 
 export function createLibraryView(ctx){
- const {$,icon,esc,fmt,state,queuePulse,cardView,composite,filtered,activeModes,galleryActive,categories,artstationUI,downloadsUI,filterTreesUI,mergedFiltersUI,findModel,sendControl,isVisitor=false,imageDownload,gltfPreview,extraCards=()=>[],openPictureBoard,openPictureAuthor,backToPictureBoards,toast,openImageGallery,refreshAssets=()=>{},pageRows=rows=>rows,reloadPictureSite=()=>{},openPictureUrl=()=>{},onFabSeller=null}=ctx;
+ const {$,icon,esc,fmt,state,queuePulse,cardView,composite,filtered,activeModes,galleryActive,categories,artstationUI,downloadsUI,filterTreesUI,mergedFiltersUI,findModel,sendControl,isVisitor=false,imageDownload,gltfPreview,extraCards=()=>[],openPictureBoard,openPictureAuthor,backToPictureBoards,toast,notify=()=>{},openImageGallery,refreshAssets=()=>{},pageRows=rows=>rows,reloadPictureSite=()=>{},openPictureUrl=()=>{},onFabSeller=null}=ctx;
  const masonry=observeMasonry($('#grid'));
  const libraryGridCache=createLibraryGridCache($('#grid'));
  const collectionMenu=createContextMenu({icon,notify:toast,targetOf:()=>null,buildItems:()=>{
@@ -105,9 +106,24 @@ function counts(){
  $('#nav-count').textContent=state.models.length+localExtra;$('#queue-count').textContent=queue;$('#queue-count').classList.toggle('has-queue',queue>0);
  $('#selected-count').textContent=state.selected.size;$('#selection-bar').hidden=!state.selected.size||state.route==='downloads';
 }
+let surfacedPictureWarning='';
+function surfacePictureWarning(ps){
+ const warning=isPictureContinuationWarning(ps)?ps.warning:'';
+ if(warning===surfacedPictureWarning)return;
+ surfacedPictureWarning=warning;
+ if(!warning){notify({type:'clear-message',id:'picture-warning'});return;}
+ const retry=()=>{
+  if(state.pictureSite!==ps||!ps.truncated)return false;
+  ps.retryAt=0;ps.warning='';ps.lastError='';
+  return loadMorePicture();
+ };
+ if(showIslandNotice(warning,retry))return;
+ notify({type:'message',message:{id:'picture-warning',kind:'warning',category:'search',text:warning,title:warning,priority:55,duration:6500,actions:[{label:'重试',run:retry}]}});
+}
 function renderStatus(){
  const el=$("#scan-status");
  const online=state.route==="discover",f=composite();
+ surfacePictureWarning(online?state.pictureSite:null);
  const lines=online?discoveryFeedback({picture:state.pictureSite,sources:f.sources,feeds:state.feeds,starting:state.discoveryStarting&&f.sources.length}):[];
  el.hidden=!lines.length;
  el.classList.toggle("idle",!lines.length);
@@ -406,8 +422,8 @@ function renderGrid(){
  $('#local-facets').hidden=online;
  if(!online){
   const total=state.filter==='trash'?(state.trashed||[]).length:state.route==='favorites'?state.models.filter(model=>state.favorites.has(model.uid)).length:state.models.length;
-  count.textContent=models.length===total?`${total} 项`:`${models.length}/${total}`;
-  count.title=downloadsUI()?.connected?'当前匹配数量 / 资产总数':'下载服务未连接，文件状态暂不可用';
+  count.textContent=models.length===total?`共 ${total} 项`:`匹配 ${models.length} / 共 ${total} 项`;
+  count.title='当前筛选匹配数量 / 当前范围资产总数';
   $('#local-status').disabled=!downloadsUI()?.connected;
   $('#reset-local-filters').hidden=!(state.localCategory||state.search.trim()||state.filter!=='all'||$('#local-kind').value||state.contentKind||(state.route==='library'&&state.mode)||$('#local-status').value||state.queryUids);
  }

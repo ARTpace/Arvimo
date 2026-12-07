@@ -6,8 +6,8 @@ import {downloadImage,imageStem} from './image-store.mjs';
 import {inspectMedia} from './media-file.mjs';
 
 /** Same queue, commit and library scanner as other downloads. Media are streamed, never buffered in RAM. */
-export async function runMediaJob(job,{signal,progress=()=>{},collect=collectPictureAssets,open=openPublic}={}){
- const plan=await collect(job.platform,{url:job.url},{signal,maxItems:120});
+export async function runMediaJob(job,{signal,progress=()=>{},collect=collectPictureAssets,open=openPublic,apiKey=''}={}){
+ const plan=await collect(job.platform,{url:job.url},{signal,maxItems:120,apiKey});
  if(plan.search)throw Error('请选择一首歌曲下载，不支持将搜索结果作为作品下载');
  if(plan.partial)throw Error('只读取到笔记封面，未取得完整媒体；请登录该平台并完成验证后重试');
  const items=(plan.items||[]).filter(item=>['image','video','audio'].includes(item.type||item.mediaType||'image'));

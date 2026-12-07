@@ -45,9 +45,9 @@ export function createBoardDrop({api, toast, selected = () => new Set(), onAdded
   const droppable = node => !!node && !node.classList.contains('is-smart') && !node.classList.contains('is-off');
   const idOf = node => node?.dataset?.bdChip || node?.dataset?.bdOpen || '';
   const nameOf = node => {
-    if (!node) return '画板';
-    if (node.dataset?.bdChip) return node.dataset.bdName || node.textContent.trim() || '画板';
-    return node.querySelector('.bd-card-foot strong')?.textContent?.trim() || '画板';
+    if (!node) return '合集';
+    if (node.dataset?.bdChip) return node.dataset.bdName || node.textContent.trim() || '合集';
+    return node.querySelector('.bd-card-foot strong')?.textContent?.trim() || '合集';
   };
 
   /* ── 顶部落点条 ─────────────────────────────────────────────────────────── */
@@ -59,7 +59,7 @@ export function createBoardDrop({api, toast, selected = () => new Set(), onAdded
     dock.hidden = true;
     const head = doc.createElement('span');
     head.className = 'bd-drop-head';
-    head.textContent = '拖到画板';
+    head.textContent = '拖到合集';
     const list = doc.createElement('div');
     list.className = 'bd-drop-list';
     dock.append(head, list);
@@ -73,7 +73,7 @@ export function createBoardDrop({api, toast, selected = () => new Set(), onAdded
     if (!rows.length) {
       const empty = doc.createElement('span');
       empty.className = 'bd-drop-empty';
-      empty.textContent = '还没有画板 —— 点上方「画板」新建一块';
+      empty.textContent = '还没有合集 —— 点上方「合集」新建一个';
       list.append(empty);
       return;
     }
@@ -81,11 +81,11 @@ export function createBoardDrop({api, toast, selected = () => new Set(), onAdded
       const chip = doc.createElement('span');
       chip.className = `bd-drop-chip${row.smart ? ' is-off' : ''}`;
       chip.dataset.bdChip = row.id;
-      chip.dataset.bdName = row.name || '画板';
-      chip.textContent = row.name || '画板';
+      chip.dataset.bdName = row.name || '合集';
+      chip.textContent = row.name || '合集';
       chip.title = row.smart
-        ? '智能画板按规则自动收集，不接收手拖'
-        : `${row.name || '画板'}${row.assetCount != null ? ` · ${row.assetCount} 个资产` : ''}`;
+        ? '智能合集按规则自动收集，不接收手拖'
+        : `${row.name || '合集'}${row.assetCount != null ? ` · ${row.assetCount} 个资产` : ''}`;
       list.append(chip);
     }
   }
@@ -102,7 +102,7 @@ export function createBoardDrop({api, toast, selected = () => new Set(), onAdded
       const extra = (data?.collections || []).filter(row => row?.id)
         .map(row => ({id: row.id, name: row.name, smart: !!row.smart, assetCount: row.assetCount}));
       if (extra.length && session) paintDock(extra);
-    } catch { /* 接口没起来：保持「还没有画板」提示，用户至少知道原因 */ }
+    } catch { /* 接口没起来：保持「还没有合集」提示，用户至少知道原因 */ }
   }
 
   function closeDock() {
@@ -119,7 +119,7 @@ export function createBoardDrop({api, toast, selected = () => new Set(), onAdded
       doc.body.append(ghost);
     }
     ghost.hidden = false;
-    ghost.textContent = hovered&&!idOf(hovered)&&session?.source ? cardDrop.label(session.source,hovered) : count > 1 ? `${count} 个资产` : '拖到卡片合并 / 拖到画板加入';
+    ghost.textContent = hovered&&!idOf(hovered)&&session?.source ? cardDrop.label(session.source,hovered) : count > 1 ? `${count} 个资产` : '拖到卡片合并 / 拖到合集加入';
     ghost.style.transform = `translate(${x + 14}px,${y + 12}px)`;
   }
 
@@ -145,7 +145,7 @@ export function createBoardDrop({api, toast, selected = () => new Set(), onAdded
       toast?.(uids.length > 1 ? `已把 ${uids.length} 个资产加入「${name}」` : `已加入「${name}」`);
       onAdded?.(id);
     } catch (error) {
-      toast?.(`加入画板失败：${error?.message || error}`);
+      toast?.(`加入合集失败：${error?.message || error}`);
     }
   }
 
@@ -200,11 +200,11 @@ export function createBoardDrop({api, toast, selected = () => new Set(), onAdded
       cleanup();
       if(node&&!idOf(node)&&cardDrop?.canDrop(source,node)){void cardDrop.drop(source,node);return;}
       if (droppable(node)) { void addToBoard(node, uids); return; }
-      if (node) { toast?.('智能画板按规则自动收集，不能手动加成员'); return; }
+      if (node) { toast?.('智能合集按规则自动收集，不能手动加成员'); return; }
       // 拖着走了却没落在任何画板上：教一次「往哪儿松手」，别让人以为拖不动。
       if (moved && !hinted) {
         hinted = true;
-        toast?.('把卡片拖到屏幕上沿的「拖到画板」条上，松手就加入');
+        toast?.('把卡片拖到屏幕上沿的「拖到合集」条上，松手就加入');
       }
     }, true);
 

@@ -2,7 +2,7 @@
 export const LIBRARY_BINDINGS=[
  ['search','搜索',['Ctrl+F']],['selectAll','全选',['Ctrl+A']],
  ['deselect','取消选择',['Escape','Ctrl+Shift+A']],['back','返回上级',['Alt+ArrowLeft']],
- ['import','导入',['Ctrl+I']],['newBoard','新建画板',['Ctrl+Shift+N']],
+ ['import','导入',['Ctrl+I']],['newBoard','新建合集',['Ctrl+Shift+N']],
  ['preview','预览',['Space','Enter']],['delete','移入回收站',['Delete']],
 ];
 export const LIBRARY_SHORTCUTS=LIBRARY_BINDINGS.map(([,label,keys])=>[keys.join(' / '),label]);

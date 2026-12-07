@@ -39,7 +39,7 @@ export function morePanel(host, ctx) {
       <div class="fd-collections" role="list"></div>
       <div class="fv-mode-row">
         ${iconButton({icon: 'plus', cls: 'fd-collection-new', title: '新建合集', esc})}
-        ${iconButton({icon: 'sparkle2', cls: 'fd-collection-smart', title: '存为智能画板（把当前筛选变成规则）', esc})}
+        ${iconButton({icon: 'sparkle2', cls: 'fd-collection-smart', title: '存为智能合集（把当前筛选变成规则）', esc})}
         ${iconButton({icon: 'layers', cls: 'fd-collection-add', title: '把当前结果加入合集', esc})}
         ${iconButton({icon: 'rotate', cls: 'fd-collection-reorder', title: '按当前顺序重排合集', esc})}
         ${iconButton({icon: 'trash', cls: 'fd-clear-all-panel', title: '清除全部筛选', esc})}

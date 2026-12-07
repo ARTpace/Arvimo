@@ -6,12 +6,12 @@
 import {icon} from './icon-set.js';
 import {
   FILTER_DIMENSIONS, SORT_DIMENSION,
-  SORT_CHIPS, dimensionActive,
+  SORT_CHIPS, dimensionActive, readDockState, writeDockState,
 } from './filter-dimensions.js';
-import {renderFilterPanel} from './filter-panels.js';
+import {createFilterPanelDrawer} from './filter-panel-drawer.js';
 import {createFilterState, activeFilterChips, hasActiveFilters} from './filter-state.js';
 import {loadTagRecency, saveTagRecency, withTagUsed, TAG_RECENCY_KEY} from './filter-recency.js';
-import {PANEL_VISUALS, PANEL_TIPS, SORT_VISUALS,
+import {PANEL_TIPS, SORT_VISUALS,
   FILTER_SKINS, readSkin, writeSkin} from './filter-visuals.js';
 
 
@@ -63,7 +63,7 @@ export function createFilterDock({
   dock.querySelectorAll('.fd-sep').forEach(sep => sep.remove());
   toolbar.append(sortWrap);
   let sortMenuOpen = false;
-  let openId = '', panel = null;
+  let openId = '', drawer = null;
 
   const expandBtn = dock.querySelector('#fd-expand');
   const expandBadge = dock.querySelector('.fd-expand-count');
@@ -182,25 +182,11 @@ export function createFilterDock({
       const html = chips.map(item => `<button type="button" class="fd-active-chip" data-field="${esc(item.field)}">${esc(`${item.label}：${item.detail}`)} ×</button>`).join('');
       if (resultChips.innerHTML !== html) resultChips.innerHTML = html;
     }
-    const chipHost = pop.querySelector('.fd-active');
-    if (chipHost) {
-      chipHost.hidden = !chips.length;
-      chipHost.innerHTML = chips.length
-        ? chips.map(item => `<button type="button" class="fd-active-chip" data-dim="${esc(item.id)}"
-            style="--fv-tone:${esc(PANEL_VISUALS[item.id]?.tone || '#C9F581')}"
-            title="${esc(`${item.label}：${item.detail || ''} · 点击移除`)}">
-            ${icon(PANEL_VISUALS[item.id]?.icon || 'filter')}<span>${esc(item.label)}</span><i>×</i></button>`).join('')
-          + `<button type="button" class="fd-clear-all" title="清除全部">${icon('trash')}</button>`
-        : '';
-    }
-    for (const section of pop.querySelectorAll('[data-filter-section]')) {
-      section.querySelector('.fd-pop-badge').hidden = !dimensionActive(section.dataset.filterSection, snap);
-    }
+    drawer?.refresh(snap);
     const activeDims = FILTER_DIMENSIONS.filter(dim => dimensionActive(dim.id, snap)).length;
     expandBadge.hidden = !activeDims;
     expandBadge.textContent = String(activeDims);
     expandBtn.classList.toggle('is-active', activeDims > 0);
-    panel?.refresh();
   }
 
   /** chip 单独清除：store 字段与几份仍留在 DOM 控件里的旧状态一起复位。 */
@@ -222,7 +208,7 @@ export function createFilterDock({
   function close() {
     if (!openId) return;
     openId = '';
-    panel = null;
+    drawer = null;
     setDrawerOpen(false);
     // 浮层销毁后别让 advanced-query 的同步链还握着已脱离文档的旧格式面板。
     controls.setDockFormatUI?.(null);
@@ -285,13 +271,16 @@ export function createFilterDock({
     openRoute = state.route;
     setDrawerOpen(true);
     pop.hidden = false;
-    pop.innerHTML = `<div class="fd-pop-head"><strong>筛选</strong><button type="button" class="icon-button fd-pop-close" aria-label="关闭筛选">${icon('close')}</button></div><div class="fd-active" hidden></div>${DOCK_DIMENSIONS.map(dim => `
-      <section data-filter-section="${esc(dim.id)}"><div class="fd-pop-head"><strong>${esc(dim.label)}</strong><span class="fd-pop-badge" hidden></span><button type="button" class="icon-button fd-pop-reset" data-dim="${esc(dim.id)}" aria-label="清除${esc(dim.label)}">${icon('trash')}</button></div><div class="fd-filter-fields"></div></section>`).join('')}`;
-    const panels = [...pop.querySelectorAll('[data-filter-section]')].map(section =>
-      renderFilterPanel(section.dataset.filterSection, section.querySelector('.fd-filter-fields'), ctx));
-    panel = {refresh: () => panels.forEach(item => item?.refresh())};
+    drawer = createFilterPanelDrawer({
+      host: pop,
+      ctx,
+      dimensions: DOCK_DIMENSIONS,
+      chipFilter: chip => chip.id !== 'sort',
+    });
+    const remembered = readDockState(storage).openId;
+    drawer.open(DOCK_DIMENSIONS.some(dim => dim.id === remembered) ? remembered : 'color');
     refresh();
-    pop.querySelector('.fd-pop-close').focus({preventScroll:true});
+    pop.querySelector('.fd-pop-close')?.focus({preventScroll:true});
   }
 
   resultChips?.addEventListener('click', event => {
@@ -316,8 +305,15 @@ export function createFilterDock({
 
   dock.addEventListener('click', event => {
     if (event.target.closest?.('.fd-pop-close')) return close();
+    const rail = event.target.closest?.('.fd-rail-btn');
+    if (rail) {
+      drawer?.open(rail.dataset.id);
+      writeDockState(storage, rail.dataset.id);
+      refresh();
+      return;
+    }
     const reset = event.target.closest?.('.fd-pop-reset');
-    if (reset) return clearDimension(reset.dataset.dim);
+    if (reset) return clearDimension(reset.dataset.dim || drawer?.id);
     const chip = event.target.closest?.('.fd-active-chip');
     if (chip) return clearDimension(chip.dataset.dim);
     if (event.target.closest?.('.fd-clear-all')) return clearEverything();

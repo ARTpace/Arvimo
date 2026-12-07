@@ -12,7 +12,7 @@
 //                缺省时画布退回「只用 src」的老行为。
 //                assetvault:command     { command: 'fit' | 'arrange' | 'snapshot' | 'toggle-hud' }
 //   画布 → 宿主   assetvault:ready
-//                assetvault:import-result  { ok, count, message? }
+//                assetvault:import-result  { requestId, ok, count, attempted, skipped, message?, boardId?, boardName? }
 //                assetvault:snapshot-result { elements }
 //
 // 为什么传引用（URL）而不是 File：画布只存真实 URL，渲染时按 src 实时取图，
@@ -112,7 +112,10 @@ export function bindCanvasWindowDrag(doc,dragWindow){
     win.removeEventListener('contextmenu',context,{capture:true});
   };
 }
-const MAX_IMPORT=200;
+const IMPORT_BATCH_SIZE=200;
+const READY_TIMEOUT=30000;
+const IMPORT_TIMEOUT=30000;
+const SAVE_TIMEOUT=25000;
 // 仅用于读取旧版浏览器回落存档；新存档由资产库 SQLite 统一管理。
 const BOARD_STORE_KEY='sfx-artflow-board-v1';
 const SAVE_DELAY=800;
@@ -167,7 +170,13 @@ export function mountArtflow(host,{resolve,onCount,onStatus,onSynced,onOpenLibra
     activeBoard=boards.some(board=>board.id===id)?id:boards[0]?.id||'';
   };
   const openLibrary=async()=>{
-    if(dirty){post({type:'assetvault:command',command:'export-document'});if(!await whenSaved())return;}
+    if(dirty){
+      post({type:'assetvault:command',command:'export-document'});
+      if(!await whenSaved()){
+        status('画布保存超时，资产库未打开，请重试','error');
+        return;
+      }
+    }
     if(activeBoard)onOpenLibrary?.(activeBoard);
   };
 
@@ -179,21 +188,69 @@ export function mountArtflow(host,{resolve,onCount,onStatus,onSynced,onOpenLibra
   let generation=0;
   const importedSources=new Map();
   const unavailableSources=new Set();
-  const waiters=[];
-  const savedWaiters=[];
-  const whenSaved=()=>!dirty&&!busy?Promise.resolve(true):new Promise(resolve=>savedWaiters.push(resolve));
+  const waiters=new Set();
+  const savedWaiters=new Set();
+  const importWaiters=new Map();
+  const settleSavedWaiters=result=>{
+    for(const waiter of [...savedWaiters]){
+      if(waiter.settled)continue;
+      waiter.settled=true;
+      clearTimeout(waiter.timer);
+      savedWaiters.delete(waiter);
+      waiter.resolve(result);
+    }
+  };
+  const whenSaved=()=>{
+    if(!dirty&&!busy)return Promise.resolve(true);
+    return new Promise(resolve=>{
+      const waiter={resolve,settled:false,timer:0};
+      waiter.timer=setTimeout(()=>{
+        if(waiter.settled)return;
+        waiter.settled=true;
+        savedWaiters.delete(waiter);
+        resolve(false);
+      },SAVE_TIMEOUT);
+      savedWaiters.add(waiter);
+    });
+  };
   const notifyReady=()=>{
     ready=true;
-    while(waiters.length)waiters.shift()();
+    for(const waiter of [...waiters]){
+      if(waiter.settled)continue;
+      waiter.settled=true;
+      clearTimeout(waiter.timer);
+      waiters.delete(waiter);
+      waiter.resolve(true);
+    }
   };
-  const whenReady=()=>ready?Promise.resolve():new Promise(resolve=>waiters.push(resolve));
+  const whenReady=()=>{
+    if(ready)return Promise.resolve(true);
+    return new Promise(resolve=>{
+      const waiter={resolve,settled:false,timer:0};
+      waiter.timer=setTimeout(()=>{
+        if(waiter.settled)return;
+        waiter.settled=true;
+        waiters.delete(waiter);
+        resolve(false);
+      },READY_TIMEOUT);
+      waiters.add(waiter);
+    });
+  };
 
   const status=(text,tone)=>onStatus?.(text,tone);
+  const settleImportWaiter=(requestId,result)=>{
+    const waiter=requestId&&importWaiters.get(requestId);
+    if(!waiter)return false;
+    importWaiters.delete(requestId);
+    clearTimeout(waiter.timer);
+    waiter.resolve(result);
+    return true;
+  };
 
   /** 文件先入库，文档只保存引用；base 用于合并库侧同时发生的成员变更。 */
   const persist=async document=>{
     if(!document||!initialized||busy)return;
-    if(cachedDocumentKey(document)===cachedDocumentKey(canvasBaseline)){dirty=false;while(savedWaiters.length)savedWaiters.shift()(true);if(pendingBoard)pull();return;}
+    if(cachedDocumentKey(document)===cachedDocumentKey(canvasBaseline)){dirty=false;settleSavedWaiters(true);if(pendingBoard)pull();return;}
     busy=true;const version=generation;
     try{
       // Reuse the streaming file importer; project JSON never needs to contain large media bytes.
@@ -239,8 +296,8 @@ export function mountArtflow(host,{resolve,onCount,onStatus,onSynced,onOpenLibra
       }
       onSynced?.(result);
       if(unavailable)status(`${unavailable} 个旧临时素材已失效，请重新导入；其他画布与画板已同步`,'error');
-    }catch(error){dirty=true;while(savedWaiters.length)savedWaiters.shift()(false);status(`画板同步未完成：${error.message}`,'error');}
-    finally{busy=false;if(!dirty){while(savedWaiters.length)savedWaiters.shift()(true);}if(dirty&&version!==generation)scheduleSave();else if(!dirty&&pendingBoard)pull();}
+    }catch(error){dirty=true;settleSavedWaiters(false);status(`画板同步未完成：${error.message}`,'error');}
+    finally{busy=false;if(!dirty)settleSavedWaiters(true);if(dirty&&version!==generation)scheduleSave();else if(!dirty&&pendingBoard)pull();}
   };
 
   /**
@@ -362,11 +419,20 @@ export function mountArtflow(host,{resolve,onCount,onStatus,onSynced,onOpenLibra
     if(data.type==='assetvault:document-changed'){showBoards(data.boards,data.activeBoardId);scheduleSave();return;}
     if(data.type==='assetvault:open-library-board'){if(data.boardId)activeBoard=data.boardId;void openLibrary();return;}
     if(data.type==='assetvault:import-result'){
-      if(data.ok)status(`已导入 ${data.count} 个资产`);
-      else status(data.message||'导入失败','error');
+      const pending=settleImportWaiter(data.requestId,data);
+      // 没有 requestId 的是旧协议或文件拖入；兼容原提示，新的批量发送由调用方统一展示。
+      if(!pending){
+        if(data.ok)status(`已导入 ${data.count} 个资产`);
+        else status(data.message||'导入失败','error');
+      }
       return;
     }
     if(data.type==='assetvault:document-result'){
+      if(!data.document){
+        settleSavedWaiters(false);
+        status('画布没有返回可保存的文档，资产库未打开，请重试','error');
+        return;
+      }
       persist(data.document);
       return;
     }
@@ -504,20 +570,60 @@ export function mountArtflow(host,{resolve,onCount,onStatus,onSynced,onOpenLibra
     count:()=>count,
     refresh:pull,
     openBoard(id){return trackLoading(async()=>{pendingBoard=id;await whenReady();await pull();},'正在加载画布…');},
-    /** 把资产引用铺到画布：只传 {uid,src,...}，画布以 src 为图片源，不解码、不内嵌。 */
+    /** 把资产引用铺到画布，按 200 条顺序发送并等待每一批的真实回执。 */
     async addAssets(list){
-      await whenReady();
-      const refs=[];
-      for(const item of (list||[]).slice(0,MAX_IMPORT)){
-        const info=item&&item.src?item:(resolve?resolve(item&&item.uid):null);
-        if(info&&info.src)refs.push({uid:item&&item.uid||info.uid||'',src:info.src,
-          thumbnailSrc:info.thumbnail||'',mediumSrc:info.medium||'',originalSrc:info.original||'',
-          pixelWidth:info.pixelWidth||0,pixelHeight:info.pixelHeight||0,
-          name:info.name,kind:info.kind||'image',mimeType:info.mimeType});
+      if(!await whenReady()){
+        return {ok:false,count:0,attempted:Array.isArray(list)?list.length:0,skipped:Array.isArray(list)?list.length:0,
+          message:'画布尚未就绪，请稍后重试'};
       }
-      if(!refs.length)return 0;
-      post({type:'assetvault:import-refs',refs});
-      return refs.length;
+      const refs=[];
+      let unresolved=0;
+      for(const item of (list||[])){
+        const info=item&&item.src?item:(resolve?resolve(item&&item.uid):null);
+        if(!info||!info.src){unresolved++;continue;}
+        const kind=info.kind==='video'||info.kind==='audio'?info.kind:'image';
+        const src=kind==='video'
+          ? (info.playbackSrc||info.videoUrl||info.play||info.src)
+          :kind==='audio'
+            ? (info.playbackSrc||info.audioUrl||info.play||info.src)
+            :info.src;
+        if(!src){unresolved++;continue;}
+        refs.push({uid:item&&item.uid||info.uid||'',src,
+          thumbnailSrc:info.thumbnail||info.cover||'',mediumSrc:info.medium||'',originalSrc:info.original||'',
+          pixelWidth:info.pixelWidth||info.width||0,pixelHeight:info.pixelHeight||info.height||0,
+          name:info.name||info.title,kind,mimeType:info.mimeType});
+      }
+      if(!refs.length){
+        return {ok:false,count:0,attempted:Array.isArray(list)?list.length:0,skipped:unresolved,
+          message:'没有可发送的图片、视频或音频地址'};
+      }
+      let count=0,skipped=unresolved,duplicateCount=0,boardName='',message='';
+      const skippedReasons=[];
+      let sequence=0;
+      for(let offset=0;offset<refs.length;offset+=IMPORT_BATCH_SIZE){
+        const batch=refs.slice(offset,offset+IMPORT_BATCH_SIZE);
+        const requestId=`canvas-import-${Date.now()}-${++sequence}`;
+        const result=await new Promise(resolve=>{
+          const timer=setTimeout(()=>{
+            importWaiters.delete(requestId);
+            resolve({ok:false,count:0,attempted:batch.length,skipped:batch.length,
+              message:'画布导入响应超时，请检查画布是否仍在运行'});
+          },IMPORT_TIMEOUT);
+          importWaiters.set(requestId,{resolve,timer});
+          post({type:'assetvault:import-refs',requestId,refs:batch});
+        });
+        count+=Number(result?.count)||0;
+        skipped+=Number(result?.skipped)||0;
+        duplicateCount+=Number(result?.duplicateCount)||0;
+        boardName=result?.boardName||boardName;
+        if(Array.isArray(result?.skippedReasons))skippedReasons.push(...result.skippedReasons);
+        if(!result?.ok){
+          message=result?.message||'画布未完成导入';
+          break;
+        }
+      }
+      return {ok:count>0&&!message,count,attempted:Array.isArray(list)?list.length:refs.length,skipped,
+        duplicateCount,boardName,skippedReasons:skippedReasons.slice(0,8),message};
     },
     /** 缩放到刚好装下全部内容（Artflow 自带的适应算法）。 */
     fit(){post({type:'assetvault:command',command:'fit'});},
@@ -537,6 +643,11 @@ export function mountArtflow(host,{resolve,onCount,onStatus,onSynced,onOpenLibra
       window.removeEventListener('focus',pull);
       window.removeEventListener('assetvault:board-changed',onBoardChange);
       clearInterval(pollTimer);clearTimeout(saveTimer);
+      for(const waiter of importWaiters.values())clearTimeout(waiter.timer);
+      importWaiters.clear();
+      for(const waiter of waiters){clearTimeout(waiter.timer);waiter.resolve(false);}
+      waiters.clear();
+      settleSavedWaiters(false);
       importedSources.clear();
       unavailableSources.clear();
       frame.remove();

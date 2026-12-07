@@ -10,13 +10,13 @@
  *
  * 协议（postMessage，宿主 → 画布）：
  *   { type: 'assetvault:import', files: File[], dropPoint?: {x,y} }
- *   { type: 'assetvault:import-refs', refs: AssetReference[], dropPoint?: {x,y} } → 回 assetvault:import-result
+ *   { type: 'assetvault:import-refs', requestId?, refs: AssetReference[], dropPoint?: {x,y} } → 回 assetvault:import-result
  *   { type: 'assetvault:snapshot' }            → 回 assetvault:snapshot-result
  *   { type: 'assetvault:command', command: 'fit' | 'arrange' | 'snapshot' | 'export-document' | 'toggle-hud' }
  *   { type: 'assetvault:command', command: 'restore-document', document }
  * 画布 → 宿主：
  *   { type: 'assetvault:ready' }
- *   { type: 'assetvault:import-result', ok, count, message? }
+ *   { type: 'assetvault:import-result', requestId?, ok, count, attempted, skipped, message?, boardId?, boardName? }
  *   { type: 'assetvault:snapshot-result', elements }
  *   { type: 'assetvault:document-result', document }
  *   { type: 'assetvault:restore-result', ok }
@@ -58,9 +58,21 @@ export interface AssetReference {
     pixelWidth?: number;
     pixelHeight?: number;
     name?: string;
-    /** 资源种类，目前只支持 image。 */
-    kind?: 'image';
+    /** 资源种类。图片走像素探测，视频和音频使用真实媒体地址。 */
+    kind?: 'image' | 'video' | 'audio';
     mimeType?: string;
+}
+
+export interface EmbedImportResult {
+    ok?: boolean;
+    count: number;
+    attempted: number;
+    skipped: number;
+    message?: string;
+    duplicateCount?: number;
+    boardId?: string;
+    boardName?: string;
+    skippedReasons?: string[];
 }
 
 export interface EmbedHostCallbacks {
@@ -68,7 +80,7 @@ export interface EmbedHostCallbacks {
     importFiles: (files: File[], dropPoint?: { x: number; y: number }) => Promise<number>;
     /** 通过外部引用（URL）放置图片：href 直接等于 src，不解码、不内嵌，存档只存 URL。
      *  dropPoint 与 importFiles 同义：宿主给落点就以它为原点，不给则落在画布原点。 */
-    importReferences?: (refs: AssetReference[], dropPoint?: { x: number; y: number }) => Promise<number>;
+    importReferences?: (refs: AssetReference[], dropPoint?: { x: number; y: number }) => Promise<EmbedImportResult>;
     /** 当前画布元素快照（只读）。 */
     snapshot: () => EmbedSnapshotElement[];
     /** 缩放到刚好装下全部内容（复用本体导航器的适应算法）。 */
@@ -134,25 +146,41 @@ export const installEmbedHost = (next: EmbedHostCallbacks): void => {
     if (!listening) {
         listening = true;
         window.addEventListener('message', event => {
-        const data = event.data as { type?: string; files?: File[]; refs?: AssetReference[]; dropPoint?: { x: number; y: number }; command?: string } | null;
+        const data = event.data as {
+            type?: string;
+            requestId?: string;
+            files?: File[];
+            refs?: AssetReference[];
+            dropPoint?: { x: number; y: number };
+            command?: string;
+        } | null;
         if (!data || typeof data.type !== 'string') return;
         if (!data.type.startsWith(`${EMBED_TARGET}:`)) return;
         if (!isTrustedOrigin(event)) return;
         const api = callbacks;
         if (!api) return;
+        const requestId = typeof data.requestId === 'string' && data.requestId ? data.requestId : undefined;
+        const result = (payload: Omit<EmbedImportResult, 'attempted' | 'skipped'> & Partial<Pick<EmbedImportResult, 'attempted' | 'skipped'>>) =>
+            post({
+                type: 'assetvault:import-result',
+                ...(requestId ? { requestId } : {}),
+                ...payload,
+                attempted: payload.attempted ?? payload.count,
+                skipped: payload.skipped ?? 0,
+            });
 
         if (data.type === `${EMBED_TARGET}:import`) {
             const files = Array.isArray(data.files) ? data.files : [];
             if (files.length === 0) {
-                post({ type: 'assetvault:import-result', ok: false, count: 0, message: '没有可导入的文件' });
+                result({ ok: false, count: 0, attempted: 0, message: '没有可导入的文件' });
                 return;
             }
             api.importFiles(files, data.dropPoint)
-                .then(count => post({ type: 'assetvault:import-result', ok: true, count }))
-                .catch(error => post({
-                    type: 'assetvault:import-result',
+                .then(count => result({ ok: true, count, attempted: files.length }))
+                .catch(error => result({
                     ok: false,
                     count: 0,
+                    attempted: files.length,
                     message: error instanceof Error ? error.message : String(error),
                 }));
             return;
@@ -161,19 +189,19 @@ export const installEmbedHost = (next: EmbedHostCallbacks): void => {
         if (data.type === `${EMBED_TARGET}:import-refs`) {
             const refs = Array.isArray(data.refs) ? data.refs : [];
             if (refs.length === 0) {
-                post({ type: 'assetvault:import-result', ok: false, count: 0, message: '没有可导入的引用' });
+                result({ ok: false, count: 0, attempted: 0, message: '没有可导入的引用' });
                 return;
             }
             if (!api.importReferences) {
-                post({ type: 'assetvault:import-result', ok: false, count: 0, message: '宿主不支持引用导入' });
+                result({ ok: false, count: 0, attempted: refs.length, message: '宿主不支持引用导入' });
                 return;
             }
             api.importReferences(refs, data.dropPoint)
-                .then(count => post({ type: 'assetvault:import-result', ok: true, count }))
-                .catch(error => post({
-                    type: 'assetvault:import-result',
+                .then(imported => result({ ok: true, ...imported, attempted: imported.attempted || refs.length }))
+                .catch(error => result({
                     ok: false,
                     count: 0,
+                    attempted: refs.length,
                     message: error instanceof Error ? error.message : String(error),
                 }));
             return;

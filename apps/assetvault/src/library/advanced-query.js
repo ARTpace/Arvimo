@@ -292,13 +292,13 @@ export function createAdvancedQuery({$, state, renderGrid, toast, esc, icon, res
 
   /** 新建手动画板。智能画板走画板模块的规则对话框（要命名 + 预览规则），不在这里分身。 */
   async function createBoard() {
-    const name = await askText({title: '新建画板', message: '建好后把卡片拖进来，或右键「加入画板」', placeholder: '给画板起个名字', maxLength: 80});
+    const name = await askText({title: '新建合集', message: '建好后把卡片拖进来，或右键「加入合集」', placeholder: '给合集起个名字', maxLength: 80});
     if (!name) return;
     try {
       await request('/collections', {method: 'POST', body: {name: name.trim()}});
       await refreshCollections();
       boardDirtyHook?.();
-      toast(`已新建画板「${name.trim()}」，把卡片拖进来或右键「加入画板」`);
+      toast(`已新建合集「${name.trim()}」，把卡片拖进来或右键「加入合集」`);
     } catch (error) { notify(error); }
   }
 
@@ -308,8 +308,8 @@ export function createAdvancedQuery({$, state, renderGrid, toast, esc, icon, res
       const manual = collections.filter(item => !item.smart);
       if (!manual.length) { toast('请先在「更多」面板新建或选择一个合集'); return; }
       const choice = await askChoice({
-        title: '加入哪个画板',
-        message: `当前加载的 ${lastUids.length} 条结果加入哪个画板？`,
+        title: '加入哪个合集',
+        message: `当前加载的 ${lastUids.length} 条结果加入哪个合集？`,
         choices: manual.map(item => ({label: item.name, value: item.id})),
       });
       if (!choice) return;

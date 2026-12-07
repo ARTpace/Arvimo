@@ -111,6 +111,19 @@ fn restart_app(app: &AppHandle) {
     app.request_restart();
 }
 
+#[cfg(debug_assertions)]
+fn watch_dev_restart_request(app: tauri::AppHandle) {
+    let Some(marker) = std::env::var_os("ARVIMO_DEV_RESTART_FILE") else {
+        return;
+    };
+    std::thread::spawn(move || {
+        while !std::path::Path::new(&marker).exists() {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+        restart_app(&app);
+    });
+}
+
 /// 「缩到托盘」：只把窗口藏起来，node 服务与后台下载照常跑，点托盘图标随时叫回来。
 #[tauri::command]
 fn hide_to_tray(app: AppHandle) {
@@ -462,7 +475,9 @@ fn main() {
             #[cfg(not(debug_assertions))]
             let app_data = data_path::resolve(&app.path().app_data_dir()?)?;
             #[cfg(debug_assertions)]
-            let app_data = library_project.join("../../_local/desktop-dev");
+            let app_data = std::env::var_os("ARVIMO_DEV_APP_DATA")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| library_project.join("../../_local/desktop-dev"));
 
             let data_dir = app_data.join("data");
             let download_dir = app_data.join("downloads");
@@ -481,9 +496,13 @@ fn main() {
             let _ = std::fs::create_dir_all(&browser_root);
 
             app.manage(Backend {
-                node_exe: resource_dir
-                    .join("binaries")
-                    .join("node-x86_64-pc-windows-msvc.exe"),
+                node_exe: std::env::var_os("ARVIMO_DEV_NODE_EXE")
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| {
+                        resource_dir
+                            .join("binaries")
+                            .join("node-x86_64-pc-windows-msvc.exe")
+                    }),
                 entry: {
                     #[cfg(debug_assertions)]
                     { library_project.join("server/library.mjs") }
@@ -505,6 +524,9 @@ fn main() {
                 download_dir,
                 license_path: app_data.join(licensing::LICENSE_FILE),
             });
+
+            #[cfg(debug_assertions)]
+            watch_dev_restart_request(app.handle().clone());
 
             // 授权闸门：没通过就完全不拉起本地服务，界面会停在 waiting.html 显示激活面板。
             // 这是整套授权的落点 —— 即使有人改了前端 JS，服务没起来也拿不到任何数据。

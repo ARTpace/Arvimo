@@ -68,7 +68,7 @@ export async function executeHunt(task,{api,sync,save=()=>{}}){
 
 export function setupAiAssetHunt({doc=document,hub,state,esc,notify,enabledPlatform=()=>true}){
  const anchor=doc.getElementById('theme-breakdown-btn');if(!anchor)return;
- const button=doc.createElement('button');button.type='button';button.className='hunt-trigger';button.textContent='找资产';button.title='AI 找资产：保存记录并添加到画板';button.setAttribute('aria-label','AI 找资产');anchor.parentElement.after(button);
+ const button=doc.createElement('button');button.type='button';button.className='hunt-trigger';button.textContent='找资产';button.title='AI 找资产：保存记录并添加到合集';button.setAttribute('aria-label','AI 找资产');anchor.parentElement.after(button);
  const panel=doc.createElement('dialog');panel.className='av-action-card hunt-panel';panel.setAttribute('aria-label','AI 找资产');doc.body.append(panel);
  const api=hub.api;
  let plan=null,platforms=[],busy=false,task=null,run=null,ranked=new Map(),failedVisual=false,goal='';
@@ -85,7 +85,7 @@ export function setupAiAssetHunt({doc=document,hub,state,esc,notify,enabledPlatf
   const boards=hub.store.list().filter(board=>!board.smart);
   panel.innerHTML=`<div class="hunt-head"><strong>找资产</strong><button type="button" data-close aria-label="关闭">×</button></div>
    <div class="hunt-fields">
-   <label>画板<select data-board ${locked?'disabled':''}><option value="">新建画板</option>${boards.map(b=>`<option value="${esc(b.id)}" ${task?.boardId===b.id?'selected':''}>${esc(b.name)}</option>`).join('')}</select></label>
+   <label>合集<select data-board ${locked?'disabled':''}><option value="">新建合集</option>${boards.map(b=>`<option value="${esc(b.id)}" ${task?.boardId===b.id?'selected':''}>${esc(b.name)}</option>`).join('')}</select></label>
    <label data-name-row>名称<input data-name maxlength="40" value="${esc(plan?.boardName||task?.plan?.boardName||'')}" ${locked?'disabled':''}></label>
    <label>来源<select data-scope ${locked?'disabled':''}>${[['platform','平台'],['local','资产库'],['both','资产库 + 平台']].map(([id,label])=>`<option value="${id}" ${(plan?.rule.scope||'platform')===id?'selected':''}>${label}</option>`).join('')}</select></label>
    <label>关键词<input data-query maxlength="300" value="${esc(plan?.rule.query||task?.plan?.rule.query||'')}" ${locked?'disabled':''}></label>
@@ -97,10 +97,10 @@ export function setupAiAssetHunt({doc=document,hub,state,esc,notify,enabledPlatf
    <label class="hunt-vision" title="仅在应用后端运行时每日收集，不自动调用视觉 AI">每日收集<span><input data-daily type="checkbox" ${task?.plan.rule.frequency==='daily'?'checked':''} ${locked?'disabled':''}><select data-hour aria-label="每日收集时间" ${locked?'disabled':''}>${Array.from({length:24},(_,i)=>`<option value="${i}" ${(plan?.rule.hour??9)===i?'selected':''}>${String(i).padStart(2,'0')}:00</option>`).join('')}</select></span></label>
    <label class="hunt-vision">视觉复核<input data-rank type="checkbox" ${task?.visual?'checked':''} ${locked?'disabled':''} title="上传缩略图拼图给已配置的视觉模型，最多 4 次请求"></label>
    </div>
-   <p class="hunt-note">仅保存记录并添加到画板，不下载原文件</p>
+   <p class="hunt-note">仅保存记录并添加到合集，不下载原文件</p>
    <p data-status role="status">${esc(plan?.degraded?plan.explain:task?'可核对并恢复上次任务':'确认条件后开始查找')}</p>
    <div class="hunt-results" data-results></div>
-   <div class="hunt-actions"><button type="button" data-rules>收集规则</button><button type="button" data-reset>新需求</button>${task?'<button type="button" data-recover>核对结果</button>':''}<button type="button" class="primary" data-start>${task&&locked?'继续任务':'添加到画板'}</button><button type="button" data-open ${task?.boardId?'':'hidden'}>打开画板</button></div>`;
+   <div class="hunt-actions"><button type="button" data-rules>收集规则</button><button type="button" data-reset>新需求</button>${task?'<button type="button" data-recover>核对结果</button>':''}<button type="button" class="primary" data-start>${task&&locked?'继续任务':'添加到合集'}</button><button type="button" data-open ${task?.boardId?'':'hidden'}>打开合集</button></div>`;
   panel.querySelector('[data-close]').onclick=()=>panel.close();
   panel.querySelector('[data-rules]').onclick=()=>{panel.close();hub.openCollect();};
   panel.querySelector('[data-reset]').onclick=()=>{if(busy)return;if(task&&task.phase!=='done'){message('请先核对上次任务状态，避免重复采集');return;}task=null;save();return startPlan();};
@@ -124,9 +124,9 @@ export function setupAiAssetHunt({doc=document,hub,state,esc,notify,enabledPlatf
  function finish(result){
   panel.querySelectorAll('[data-visual],[data-retry-board],[data-remove],[data-schedule]').forEach(el=>el.remove());
   run=result;
-  if(!run){message('未找到运行记录；可继续原任务，不会新建重复画板');return;}
+  if(!run){message('未找到运行记录；可继续原任务，不会新建重复合集');return;}
   if(['running','interrupted'].includes(run.status)){
-   message(run.status==='running'?'任务仍在运行，可稍后核对结果':'运行曾被中断，已保留画板。请核对板内结果后开启新需求，不自动重跑');
+   message(run.status==='running'?'任务仍在运行，可稍后核对结果':'运行曾被中断，已保留合集。请核对合集内结果后开启新需求，不自动重跑');
    if(run.status==='interrupted'){task.phase='done';save();}return;
   }
    const warning=run.warnings?.length?`；${run.warnings.join('；')}`:'';
@@ -219,7 +219,7 @@ export function setupAiAssetHunt({doc=document,hub,state,esc,notify,enabledPlatf
     };
     row.append(label,detail);list.append(row);
    }
-   message(`已复核 ${ranked.size}/${items.length}；${failedVisual?'部分未完成，候选已保留。':''}勾选后仅移出画板引用`);
+   message(`已复核 ${ranked.size}/${items.length}；${failedVisual?'部分未完成，候选已保留。':''}勾选后仅移出合集引用`);
    panel.querySelector('[data-remove]')?.remove();
    const remove=doc.createElement('button');remove.type='button';remove.dataset.remove='';remove.textContent='移出勾选项';
    remove.onclick=async()=>{const uids=[...list.querySelectorAll('input:checked')].map(el=>el.dataset.removeUid).filter(uid=>allowed.has(uid));if(!uids.length)return;

@@ -35,7 +35,7 @@ const keyOf = (platform, url) => `${platform}|${url}`;
 
 // 只搬运「这一批图共有的信息」，不搬 items / boards / truncated ——
 // 那三个跟着窗口走，把某一批的截断标记存进清单，翻到底之后还会残留成「还有更多」。
-const META_KEYS = ['title', 'author', 'authorUrl', 'cover', 'source', 'platform', 'client', 'label', 'rendition', 'tags', 'user', 'assetType', 'albums', 'boardId', 'collectionPlatform', 'collectionLabel', 'collectionOps', 'collectionHomeUrl', 'collectionCollectUrl', 'collectionCollectDetect','personalPaging','order','threejsFilters'];
+const META_KEYS = ['title', 'author', 'authorUrl', 'cover', 'source', 'platform', 'client', 'label', 'rendition', 'tags', 'user', 'assetType', 'albums', 'boardId', 'collectionPlatform', 'collectionLabel', 'collectionOps', 'collectionHomeUrl', 'collectionCollectUrl', 'collectionCollectDetect','personalPaging','order','threejsFilters','partial'];
 const metaOf = plan => {
   const meta = {};
   for (const key of META_KEYS) {
@@ -84,8 +84,8 @@ function merge(entry, plan) {
   if (items.length) {
     for (const item of items) {
       if (entry.items.length >= MAX_ITEMS) break;
-      const key=plan.personalPaging?item.key||item.url:item.url;
-      if (!item?.url || entry.seen.has(key)) continue;
+      const key=plan.personalPaging||!item?.url?item?.key||item?.pageUrl||item?.url:item.url;
+      if ((!item?.url && !item?.pageUrl) || entry.seen.has(key)) continue;
       entry.seen.add(key);
       entry.items.push(item);
     }

@@ -10,12 +10,10 @@
 import {mergeRemoteModels} from './library-page-fetch.js';
 
 export function createSemanticSearch({$,state,renderGrid,toast=()=>{}}) {
-  const KEY = 'av_semantic_search';
   const input = $('#asset-query');
   const panel = $('#search-panel');
-  let on = false;
-  try { on = localStorage.getItem(KEY) === '1'; } catch { /* 隐私模式下读不到，当作关闭 */ }
-  let timer = 0, seq = 0, button = null;
+  let on = true;
+  let timer = 0, seq = 0;
 
   const say = text => {
     const node = $('#local-translation');
@@ -122,10 +120,6 @@ export function createSemanticSearch({$,state,renderGrid,toast=()=>{}}) {
   }
 
   function paint() {
-    if (!button) return;
-    button.setAttribute('aria-pressed', String(on));
-    button.classList.toggle('is-on', on);
-    button.title = on ? '语义搜索已开启（按意思找，不按字面）' : '语义搜索（按意思找，不按字面）';
     // 只改资产库页的占位：发现页的占位由平台配置决定，不该被这里覆盖。
     if (state.route === 'library') {
       input.placeholder = on
@@ -138,7 +132,6 @@ export function createSemanticSearch({$,state,renderGrid,toast=()=>{}}) {
     // 语义只服务于「本地资产库」：在线发现页的结果不存在向量里，开着它只会给空网格。
     if (state.route !== 'library') { toast('语义搜索只在资产库页可用'); return; }
     on = next === true;
-    try { localStorage.setItem(KEY, on ? '1' : '0'); } catch { /* 存不下只影响下次记忆 */ }
     if (!on) clear();
     else if (input.value.trim()) search(input.value);
     paint();
@@ -146,35 +139,17 @@ export function createSemanticSearch({$,state,renderGrid,toast=()=>{}}) {
   }
 
   function setup() {
-    const host = input?.closest('.global-search');
-    if (host && !$('#semantic-toggle')) {
-      button = document.createElement('button');
-      button.id = 'semantic-toggle';
-      button.type = 'button';
-      button.className = 'ai-breakdown semantic-toggle';
-      button.setAttribute('aria-label', '语义搜索');
-      button.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M4 15c2.5 0 2.5-6 5-6s2.5 6 5 6 2.5-6 5-6"/><path d="M4 19h16"/></svg>';
-      button.addEventListener('click', event => { event.preventDefault(); toggle(); });
-      // 放在「AI 拆解」左边，视觉上同属搜索增强，不另起一栏。
-      const anchor = host.querySelector('#theme-breakdown-btn');
-      if (anchor) host.insertBefore(button, anchor);
-      else host.appendChild(button);
-    }
     paint();
 
     input?.addEventListener('input', () => {
-      if (!on) return;
+      if (!on || state.route !== 'library') return;
       const text = input.value.trim();
       clearTimeout(timer);
       if (!text) { clear(); return; }
       timer = setTimeout(() => search(text), 600);
     });
-    // Enter 时不拦截默认行为：语义只是加压一次立即查询，关键词路径照旧跑完。
-    input?.addEventListener('keydown', event => {
-      if (!on || event.key !== 'Enter' || event.isComposing) return;
-      clearTimeout(timer);
-      search(input.value);
-    });
+    // 回车与点击都统一走表单提交，再由 startSearch 同时启动语义和关键词检索。
+    // 如果这里再监听 Enter，一次提交会重复发出语义请求。
   }
 
   return {setup, toggle, search, similar, build, status, clear, repaint: paint, enabled: () => on};

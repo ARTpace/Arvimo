@@ -9,12 +9,16 @@
 //  3. 服务端入队接口要求 authorized: true；本客户端统一带上，调用方不必再传授权标志。
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {resolveUserPaths} from './data-dir.mjs';
+import {PICTURE_SITES, pictureSiteJobUid, pictureSiteLoginable} from '../src/library/platforms.js';
+import {isSocialMediaSite} from '../src/library/short-video-platforms.js';
+import {isMusicSite} from '../src/library/music-platforms.js';
 
 const DEFAULT_PORT = 4179;
 const LOCAL_HEADER = {'x-sfx-local': '1'};
 
-/** 平台 -> 搜索路由。八个平台的返回体统一是 {models, next, source, warnings}。 */
+/** 平台 -> 搜索路由。模型平台统一返回 {models, next, source, warnings}。 */
 export const SEARCH_ENDPOINTS = Object.freeze({
   sketchfab: '/api/search',
   artstation: '/api/artstation/search',
@@ -39,6 +43,34 @@ export const PLATFORM_KINDS = Object.freeze({
   ambientcg: 'ambientcg',
   civitai: 'civitai',
 });
+
+export const MEDIA_PLATFORMS = new Map(Object.values(PICTURE_SITES).map(site => [site.id, {
+  id: site.id,
+  label: site.label,
+  type: site.kind || 'image',
+  kind: site.kind === 'video' || isMusicSite(site.id) || isSocialMediaSite(site.id) ? 'media' : 'images',
+  searchable: site.search === true,
+  loginAvailable: pictureSiteLoginable(site.id),
+  loginFor: site.loginFor || null,
+  hosts: site.hosts,
+}]));
+
+function mediaPage(platform, value) {
+  if (typeof value !== 'string' || value.length > 4096) return null;
+  try {
+    const url = new URL(value);
+    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.port) return null;
+    if (!platform.hosts.some(host => url.hostname === host || url.hostname.endsWith(`.${host}`))) return null;
+    if (/\.(?:jpe?g|png|webp|avif|gif|svg|mp4|webm|mov|m4[av]|mp3|flac|ogg|wav|m3u8|mpd)(?:$|\/)/i.test(url.pathname)) return null;
+    if ([...url.searchParams.keys()].some(key => /^(?:x-amz-|x-goog-|signature$|sig$|expires$|token$|auth_key$)/i.test(key))) return null;
+    return value;
+  } catch { return null; }
+}
+
+export function mediaDownloadTarget(platform, value, assetType, name, author) {
+  const url = mediaPage(platform, value);
+  return url ? {uid: pictureSiteJobUid(platform.id, url), platform: platform.id, url, name, author, assetType} : null;
+}
 
 export class AVClientError extends Error {
   constructor(message, {status = null, code = 'AV_ERROR', details = null} = {}) {
@@ -126,24 +158,68 @@ export function createClient(options = {}) {
   // 登录闸门开了以后，CLI / MCP / 脚本这类本机进程不再有「人点过登录」的 cookie，
   // 改用机器令牌（与账号文件同一处，仅本机可读）。ADR-13 把账号提到库外面后，
   // 令牌也跟着搬了；dataDir 那份是给还没升级的老实例留的退路。
-  // 读不到就什么都不带 —— 没开登录的服务（测试实例）本来也不需要。
+  //
+  // MCP 由 AI 客户端拉起，不继承开发版启动器设置的 APPDATA/SFX_DATA_DIR，所以不能只认
+  // resolveUserPaths() 算出来的那一个目录：开发版实例的令牌在 <repo>/_local/<profile>/accounts，
+  // 只读 %APPDATA% 会一直 401「请先登录」。这里把候选按优先级列全，401 时依次换下一个。
+  async function tokenFiles() {
+    const dirs = [];
+    const push = value => { if (value && !dirs.includes(value)) dirs.push(value); };
+    if (env.SFX_ACCOUNTS_DIR) push(String(env.SFX_ACCOUNTS_DIR));
+    try {
+      const paths = resolveUserPaths(env);
+      push(paths.accountsDir);
+      push(paths.dataDir);
+    } catch { /* 路径解析失败时只靠下面的开发版兜底 */ }
+    // 开发版把 APPDATA 指到 <repo>/_local/<profile>；仓库就在本文件旁边（server → assetvault → apps → 仓库根），
+    // 按最近写入排序兜底。
+    const localRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '_local');
+    const profiles = [];
+    try {
+      for (const entry of await fs.readdir(localRoot, {withFileTypes: true})) {
+        if (!entry.isDirectory()) continue;
+        const dir = path.join(localRoot, entry.name, 'accounts');
+        try {
+          const stat = await fs.stat(path.join(dir, 'auth-token'));
+          profiles.push({dir, at: stat.mtimeMs});
+        } catch { /* 这个 profile 没有令牌 */ }
+      }
+    } catch { /* 没有 _local 目录（安装版）时走前面的候选 */ }
+    profiles.sort((a, b) => b.at - a.at).forEach(item => push(item.dir));
+    return dirs.map(dir => path.join(dir, 'auth-token'));
+  }
+
   // 首次读取用「在途 Promise」占位：getStatus 之类会并发发多个请求，若只用一个
   // 布尔位，第二个请求会在第一个还没读完时就跳过并裸发，401「请先登录」。
-  let machineToken = null, tokenLoading = null;
+  let tokensLoading = null, tokenIndex = 0;
+  function machineTokens() {
+    tokensLoading ??= (async () => {
+      const tokens = [];
+      for (const file of await tokenFiles()) {
+        try {
+          const value = String(await fs.readFile(file, 'utf8')).trim();
+          if (value && !tokens.includes(value)) tokens.push(value);
+        } catch { /* 读不到就试下一个 */ }
+      }
+      return tokens;
+    })();
+    return tokensLoading;
+  }
   async function machineAuth() {
-    if (!tokenLoading) {
-      tokenLoading = (async () => {
-        const paths = resolveUserPaths(env);
-        for (const dir of [paths.accountsDir, paths.dataDir]) {
-          try {
-            machineToken = (await fs.readFile(path.join(dir, 'auth-token'), 'utf8')).trim() || null;
-            if (machineToken) break;
-          } catch { machineToken = null; }
-        }
-      })();
-    }
-    await tokenLoading;
-    return machineToken ? {'x-av-token': machineToken} : {};
+    const tokens = await machineTokens();
+    return tokens[tokenIndex] ? {'x-av-token': tokens[tokenIndex]} : {};
+  }
+  /**
+   * 当前令牌被服务拒绝（属于别的实例）时换下一个候选。
+   * usedIndex 是这次请求实际用的下标：并发请求（如 getStatus 的三个调用）会同时 401，
+   * 只让第一个真正换令牌，其余的跟着重试，避免把候选一下跳过。
+   */
+  async function rotateToken(usedIndex) {
+    const tokens = await machineTokens();
+    if (tokenIndex !== usedIndex) return true;
+    if (tokenIndex + 1 >= tokens.length) return false;
+    tokenIndex += 1;
+    return true;
   }
 
   async function rawRequest(url, pathname, {method, body, timeoutMs, signal}) {
@@ -174,16 +250,20 @@ export function createClient(options = {}) {
     return data;
   }
 
-  /** 统一请求入口：服务重启换了端口时，自动重新发现一次再重试。 */
+  /** 统一请求入口：服务重启换了端口、或令牌属于另一个实例时，自动重试。 */
   async function request(pathname, {method = 'GET', body, timeoutMs = defaultTimeout, signal} = {}) {
-    const url = await discover();
-    try {
-      return await rawRequest(url, pathname, {method, body, timeoutMs, signal});
-    } catch (err) {
-      if (!isNetworkError(err) || options.baseUrl) throw err;
-      baseUrl = null;
-      const next = await discover();
-      return rawRequest(next, pathname, {method, body, timeoutMs, signal});
+    for (;;) {
+      const url = await discover();
+      const usedIndex = tokenIndex;
+      try {
+        return await rawRequest(url, pathname, {method, body, timeoutMs, signal});
+      } catch (err) {
+        if (err?.status === 401 && await rotateToken(usedIndex)) continue;
+        if (!isNetworkError(err) || options.baseUrl) throw err;
+        baseUrl = null;
+        const next = await discover();
+        return rawRequest(next, pathname, {method, body, timeoutMs, signal});
+      }
     }
   }
 
@@ -196,6 +276,24 @@ export function createClient(options = {}) {
       return discover();
     },
     request,
+
+    getPlatformSettings() {
+      return get('/api/platforms');
+    },
+
+    async searchMediaAssets({platform, q, url, limit, refresh}) {
+      const site = MEDIA_PLATFORMS.get(platform);
+      if (!site) throw new Error(`不支持的媒体平台 ${platform}`);
+      q = typeof q === 'string' ? q.trim() : '';
+      url = typeof url === 'string' ? url.trim() : '';
+      if (Boolean(q) === Boolean(url)) throw new Error('请提供 q 或 url 其中一项');
+      if (q && !site.searchable) throw new Error(`${site.label} 需要提供原始页面 URL`);
+      if (q && /https?:\/\//i.test(q)) throw new Error('页面链接请传给 url 参数');
+      if (url && !mediaPage(site, url)) throw new Error(`${site.label} 需要有效的原始页面 URL`);
+      const params = new URLSearchParams({platform, url: url || q, limit: String(limit)});
+      if (refresh) params.set('refresh', '1');
+      return get(`/api/picture-site/resolve?${params}`, {timeoutMs: 90_000});
+    },
 
     /** 服务版本、能力位、导出目标与服务是否就绪。 */
     async getStatus() {
@@ -287,6 +385,64 @@ export function createClient(options = {}) {
         ...(input.offset !== undefined ? {offset: Number(input.offset)} : {}),
         uidScope: 'page',
       });
+    },
+
+    /** 语义检索（ADR-15）：按自然语言描述找资产，不需要精确关键词。 */
+    async semanticSearch({q, limit} = {}) {
+      const query = String(q ?? '').trim();
+      if (!query) throw new AVClientError('需要查询词 q', {code: 'BAD_ARGUMENT'});
+      const size = Math.min(50, Math.max(1, Number(limit) || 12));
+      return get(`/api/library/semantic/search?q=${encodeURIComponent(query)}&limit=${size}`);
+    },
+
+    /**
+     * 在线图片站搜索（与工作台「采集」共用同一套适配器）。
+     * platform 省略或传 all 时并行搜所有已启用的图片站，结果按 uid 去重。
+     */
+    async searchImages({platform = 'all', q, limit, cursor, media = 'image'} = {}) {
+      const query = String(q ?? '').trim();
+      if (!query) throw new AVClientError('需要关键词 q', {code: 'BAD_ARGUMENT'});
+      return post('/api/collect/search', {
+        platform: String(platform || 'all'),
+        query,
+        media: media === 'video' ? 'video' : 'image',
+        limit: Math.min(60, Math.max(1, Number(limit) || 12)),
+        ...(cursor ? {cursor: String(cursor)} : {}),
+      }, {timeoutMs: 60_000});
+    },
+
+    /**
+     * 读取图片字节并转 base64，供 MCP 以 image 内容块回传给客户端。
+     * 相对路径（/api/local/thumb…）走本机服务并带机器令牌；远程 CDN 地址不带任何本机凭证。
+     */
+    async fetchImage(target, {maxBytes = 1_500_000} = {}) {
+      const url = String(target || '').trim();
+      if (!url) throw new AVClientError('需要图片地址', {code: 'BAD_ARGUMENT'});
+      const remote = /^https?:\/\//i.test(url);
+      for (;;) {
+        const full = remote ? url : (await discover()) + url;
+        const usedIndex = tokenIndex;
+        let res;
+        try {
+          res = await fetchImpl(full, {
+            headers: remote ? {} : {...LOCAL_HEADER, ...(await machineAuth())},
+            signal: AbortSignal.timeout(defaultTimeout),
+          });
+        } catch (err) {
+          throw new AVClientError(`无法读取图片：${err?.message || err}`, {code: 'NETWORK'});
+        }
+        if (res.status === 401 && !remote && await rotateToken(usedIndex)) continue;
+        if (!res.ok) throw new AVClientError(`读取图片失败：HTTP ${res.status}`, {status: res.status, code: 'HTTP_ERROR'});
+        const buffer = Buffer.from(await res.arrayBuffer());
+        if (buffer.byteLength > maxBytes) {
+          throw new AVClientError(`图片超过 ${Math.round(maxBytes / 1024)} KB，已跳过`, {code: 'BAD_ARGUMENT'});
+        }
+        return {
+          data: buffer.toString('base64'),
+          mimeType: String(res.headers.get('content-type') || '').split(';')[0] || 'image/png',
+          bytes: buffer.byteLength,
+        };
+      }
     },
 
     /** 合集（含智能合集）：服务端返回 parentId / assetCount / smart 规则。 */

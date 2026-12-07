@@ -15,6 +15,7 @@ import Database from 'better-sqlite3';
 import {normalizeAssetOps, AssetOpRejected} from '../server/library-asset-ops.mjs';
 import {createLibraryDb} from '../server/library-db.mjs';
 import {MAIN_STATE_KEY} from '../server/library-schema.mjs';
+import {saveCollection, setCollectionItems, collectionUids} from '../server/library-collections.mjs';
 import {translateStateChange} from '../src/library/tag-ops.js';
 import {createPersistentStorage} from '../src/library/persistent-storage.js';
 
@@ -46,10 +47,20 @@ test('trash / restore 的 model 可选，uid 以 op 为准；patch 仍禁止改 
 // ------------------------------------------------------------------ Shared card and selection action
 test('single and batch removal only send owned records to the trash endpoint',async()=>{
  const src=fs.readFileSync(new URL('../src/library/app.js',import.meta.url),'utf8').replaceAll('\r\n','\n');
- const start=src.indexOf('async function trashOnServer(uids){'),end=src.indexOf('function restoreAssetCards(',start),calls=[];
+ const start=src.indexOf('async function mutateAssetOps(ops){'),end=src.indexOf('async function restoreAssetCards(',start),calls=[];
  assert.ok(start>=0&&end>start&&end<src.indexOf('async function setup(){'));
  const state={models:[A,B],trashed:[]};
- const context=vm.createContext({state,visitor:false,TRASH_LIMIT:200,withRemovalMotion:async(cards,run)=>run(),removalCards:()=>[],trashModels:(_,uids)=>uids.length,persistNow(){},renderGrid(){},counts(){},toast(){},fetch:async(url,opt)=>calls.push({url,body:JSON.parse(opt.body)})});
+ const context=vm.createContext({
+  state,visitor:false,TRASH_LIMIT:200,LIBRARY_LIMIT:20000,
+  withRemovalMotion:async(cards,run)=>run(),removalCards:()=>[],
+  trashModels:(_,uids)=>uids.length,persistNow(){},renderGrid(){},counts(){},toast(){},
+  askConfirm:async()=>true,canvasUsage:async()=>({}),
+  fetch:async(url,opt={})=>{
+   if(String(url).startsWith('/api/library/assets/canvas-usage'))return {ok:true,json:async()=>({usage:{}})};
+   calls.push({url,body:JSON.parse(opt.body)});
+   return {ok:true,json:async()=>({applied:1})};
+  },
+ });
  vm.runInContext(src.slice(start,end)+'this.remove=removeAssetCard;',context);
  await context.remove([a]);
  await context.remove([a,b,'unknown']);
@@ -165,6 +176,14 @@ test('trash / restore 改 state + trashed_at、保留 position/rev、syncBlob �
     assert.equal(row(a).state, 'trashed');
     assert.deepEqual(again.conflicts.map(item => item.code), ['not_found']);
     assert.equal(native.prepare('SELECT count(*) n FROM assets WHERE uid = ?').get(b).n, 1, '别的资产不能被牵连');
+
+    db.withDbWrite(conn=>{
+      saveCollection(conn,{id:'board-a',name:'画板 A'});
+      setCollectionItems(conn,'board-a',[a],'set');
+    });
+    assert.equal(db.withDb(conn=>collectionUids(conn,'board-a').has(a)),true);
+    assert.deepEqual(db.removeAssets([a],{actor:'test'}).uids,[a]);
+    assert.equal(db.withDb(conn=>collectionUids(conn,'board-a').has(a)),false);
   } finally {
     db.close();
     fs.rmSync(dir, {recursive: true, force: true});

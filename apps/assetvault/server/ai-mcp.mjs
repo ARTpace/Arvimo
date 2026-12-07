@@ -5,13 +5,15 @@
 // 列举、工具调用、资源读取加起来不到百行，不值得为此引入依赖树。
 //
 // 关键设计：
-//  - 只暴露 8 个语义化工具，不把 100+ 个 /api 路由 1:1 映射进工具列表（吃上下文、易选错）。
+//  - 暴露语义化工具，不把 /api 路由 1:1 映射进工具列表。
+//  - 检索类工具（search_library / semantic_search / search_images）传 images: true 时把命中的图片作为
+//    MCP image 内容块回传，客户端才能直接展示或转发，而不是只拿到一个本地路径。
 //  - 搜索结果在常驻进程里缓存，返回给模型的是紧凑摘要 + handle；入队时用 handle 换回完整
 //    model 对象，避免把大段原始 JSON 塞进对话。这正是「长驻有状态」相对 CLI 的优势。
 //  - 下载一律立即返回任务 ID，不阻塞等待（转换可能跑 30 分钟，客户端会超时）。
 //  - 所有日志只写 stderr，stdout 是协议通道，绝不污染。
 import readline from 'node:readline';
-import {createClient, SEARCH_ENDPOINTS, PLATFORM_KINDS} from './ai-client.mjs';
+import {createClient, SEARCH_ENDPOINTS, PLATFORM_KINDS, MEDIA_PLATFORMS, mediaDownloadTarget} from './ai-client.mjs';
 
 const SERVER_INFO = {name: 'assetvault', version: '1.0.0'};
 const SUPPORTED_PROTOCOLS = ['2024-11-05', '2025-03-26', '2025-06-18'];
@@ -19,9 +21,13 @@ const LATEST_PROTOCOL = SUPPORTED_PROTOCOLS.at(-1);
 const client = createClient();
 
 const searchCache = new Map(); // batchId -> {platform, kind, models, q, createdAt}
+const mediaCache = new Map();
 const jobCache = new Map();    // jobId   -> 原始任务对象
 let searchSeq = 0;
+let mediaSeq = 0;
 const MAX_CACHE = 12;
+const MAX_MEDIA_ITEMS = 96;
+const MAX_MEDIA_WINDOW = 6000;
 
 const say = message => process.stdout.write(JSON.stringify(message) + '\n');
 const log = message => process.stderr.write(`[assetvault-mcp] ${message}\n`);
@@ -39,7 +45,7 @@ const TOOLS = [
   },
   {
     name: 'search_assets',
-    description: '在 3D 资产平台在线搜索。返回紧凑结果列表，每条带 handle；handle 可直接交给 enqueue_download，避免复制完整模型数据。cursor 来自上一次返回的 next，用于翻页。支持平台：sketchfab、artstation、polyhaven、polypizza、kenney、freestylized、polyfork、ambientcg。',
+    description: `在 ${Object.keys(SEARCH_ENDPOINTS).length} 个模型平台在线搜索。返回 sN:i 句柄供 enqueue_download 使用。翻页时把 next 作为 cursor。`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -49,6 +55,30 @@ const TOOLS = [
         cursor: {type: 'string', description: '翻页游标，取上一次返回的 next'},
         limit: {type: 'integer', minimum: 1, maximum: 24, description: '返回条数，默认 12'},
       },
+    },
+    annotations: readOnly,
+  },
+  {
+    name: 'list_media_platforms',
+    description: '按图片、视频、音频列出媒体平台及其启用、关键词搜索、登录与配置状态。',
+    inputSchema: {type: 'object', properties: {}},
+    annotations: {...readOnly, openWorldHint: false},
+  },
+  {
+    name: 'search_media_assets',
+    description: '按关键词或原始页面 URL 查找媒体。返回 mN:i 单项句柄及适用时的 mN 图片集合句柄，供 enqueue_download 使用。翻页时保留原查询并把 next 作为 cursor。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        platform: {type: 'string', enum: [...MEDIA_PLATFORMS.keys()]},
+        q: {type: 'string'},
+        url: {type: 'string'},
+        cursor: {type: 'string'},
+        limit: {type: 'integer', minimum: 1, maximum: 24},
+        refresh: {type: 'boolean'},
+      },
+      required: ['platform'],
+      oneOf: [{required: ['q']}, {required: ['url']}],
     },
     annotations: readOnly,
   },
@@ -71,8 +101,8 @@ const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        handles: {type: 'array', items: {type: 'string'}, description: 'search_assets 返回的 handle，如 "s3:0"；同一批必须来自同一平台'},
-        models: {type: 'array', items: {type: 'object'}, description: '完整的模型对象数组，用于没有 handle 的场景'},
+        handles: {type: 'array', items: {type: 'string'}, description: '模型 sN:i、媒体 mN:i 或图片集合 mN。同一次调用须使用同一平台与任务类型。'},
+        models: {type: 'array', items: {type: 'object'}, description: '无句柄时可提交完整模型对象数组。媒体仅接受搜索句柄。'},
         kind: {type: 'string', enum: Object.values(PLATFORM_KINDS), description: '仅当直接传 models 时需要；用 handles 时自动推断'},
         options: {type: 'object', description: '导出参数，如 {output:"zip",format:"glb",maxTextureEdge:2048}'},
         folder: {type: 'string', description: '本批次保存目录，须为本机绝对路径'},
@@ -133,9 +163,44 @@ const TOOLS = [
         sortOrder: {type: 'string', enum: ['asc', 'desc']},
         limit: {type: 'integer', minimum: 1, maximum: 50, description: '默认 20'},
         offset: {type: 'integer', minimum: 0, description: '翻页偏移'},
+        images: {type: 'boolean', description: '是否把命中的图片作为图片内容回传（默认 false，只回文字与路径）'},
+        imageLimit: {type: 'integer', minimum: 1, maximum: 4, description: '最多回传几张图，默认 2'},
       },
     },
     annotations: {...readOnly, openWorldHint: false},
+  },
+  {
+    name: 'semantic_search',
+    description: '按语义（自然语言描述）在本地资产库里找图，不需要精确关键词，例如「雨夜的森林小路」「室内设计效果图」。返回 uid / 名称 / 本地绝对路径 filePath；传 images: true 时会把命中的图片本身作为图片内容一并返回，可直接展示或转发给用户。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        q: {type: 'string', description: '自然语言描述，中文可用'},
+        limit: {type: 'integer', minimum: 1, maximum: 50, description: '默认 12'},
+        images: {type: 'boolean', description: '是否回传图片内容（默认 false）'},
+        imageLimit: {type: 'integer', minimum: 1, maximum: 4, description: '最多回传几张图，默认 2'},
+      },
+      required: ['q'],
+    },
+    annotations: {...readOnly, openWorldHint: false},
+  },
+  {
+    name: 'search_images',
+    description: '在在线图片站按关键词找图（小红书、花瓣、Pexels、Pixiv、Wallhaven、站酷、Pinterest 等）。不传 platform 时并行搜所有已启用的图片站，结果按 uid 去重。返回名称 / 作者 / 原图地址 / 来源页面；传 images: true 时把缩略图作为图片内容一并返回，可直接展示或转发给用户。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        q: {type: 'string', description: '关键词，中文可用'},
+        platform: {type: 'string', description: '图片站 id（如 xiaohongshu / huaban / pexels / pixiv / wallhaven / zcool / pinterest）；省略或 all 表示全部可用站'},
+        media: {type: 'string', enum: ['image', 'video'], description: '默认 image（图片站）；video 搜视频素材站'},
+        limit: {type: 'integer', minimum: 1, maximum: 60, description: '默认 12'},
+        cursor: {type: 'string', description: '翻页游标，取上一次返回的 next'},
+        images: {type: 'boolean', description: '是否回传图片内容（默认 false）'},
+        imageLimit: {type: 'integer', minimum: 1, maximum: 4, description: '最多回传几张图，默认 2'},
+      },
+      required: ['q'],
+    },
+    annotations: {...readOnly, openWorldHint: true},
   },
   {
     name: 'list_collections',
@@ -259,10 +324,100 @@ async function toolSearch(args) {
   };
 }
 
+async function toolListMediaPlatforms() {
+  const settings = await client.getPlatformSettings();
+  const groups = {image: [], video: [], audio: []};
+  let searchable = 0;
+  for (const site of MEDIA_PLATFORMS.values()) {
+    if (site.searchable) searchable++;
+    groups[site.type].push({
+      ...pick(site, ['id', 'label', 'searchable', 'loginAvailable', 'loginFor']),
+      enabled: settings?.[site.id] !== false,
+      ...(site.id === 'pixabay-video' ? {settingsKeyConfigured: settings?.pixabayKeySet === true} : {}),
+    });
+  }
+  return {groups, total: MEDIA_PLATFORMS.size, searchable, linkOnly: MEDIA_PLATFORMS.size - searchable};
+}
+
+const mediaText = (value, limit = 240) => typeof value === 'string'
+  ? value.replace(/(?:https?:\/\/|\/\/)[^\s<>"'，。；]+/gi, '[链接已省略]').slice(0, limit) : '';
+const loginHint = '请在 AssetVault 设置 → 平台模块中点击该平台的「登录」，并手动完成验证后重试。';
+
+async function toolSearchMedia(args) {
+  const site = MEDIA_PLATFORMS.get(args.platform);
+  if (!site) throw new Error('不支持的媒体平台，请调用 list_media_platforms');
+  const query = JSON.stringify([args.platform, args.q?.trim?.() || '', args.url?.trim?.() || '']);
+  const limit = Math.min(24, Math.max(1, Math.trunc(Number(args.limit) || 12)));
+  let offset = 0;
+  if (args.cursor !== undefined) {
+    const previous = mediaCache.get(args.cursor);
+    if (!previous || previous.query !== query || !previous.nextOffset) throw new Error('媒体游标已过期或查询不同，请重新调用 search_media_assets');
+    if (args.refresh) throw new Error('刷新时请从首页重新搜索，不传 cursor');
+    offset = previous.nextOffset;
+  }
+  const window = Math.min(MAX_MEDIA_WINDOW, offset + MAX_MEDIA_ITEMS);
+  let data;
+  try {
+    data = await client.searchMediaAssets({...args, limit: window});
+  } catch (error) {
+    const message = mediaText(error.message, 1000);
+    throw new Error(/登录|验证|验证码|captcha|sign.in|log.in|verification/i.test(message) ? `${message} ${loginHint}` : message);
+  }
+  const batchId = `m${++mediaSeq}`;
+  const boards = data.mode === 'boards';
+  const rows = (boards ? data.boards : data.items) || [];
+  const incomplete = data.partial === true || site.id === 'bilibili' && /试看|分离|分段|不完整|trial|separated|partial/i.test(data.warning || '');
+  if (incomplete) throw new Error(`${mediaText(data.warning) || '平台只返回了不完整的媒体，无法下载。'} ${loginHint}`);
+  const items = rows.slice(offset, window).map((raw, index) => {
+    const type = boards ? 'board' : raw.type || raw.mediaType || site.type;
+    const assetType = ['video', 'audio'].includes(type) ? type : site.type === 'image' ? 'images' : site.type;
+    const name = mediaText(raw.title || raw.name || data.title || site.label);
+    const author = mediaText(raw.author || data.author);
+    const target = mediaDownloadTarget(site, boards ? raw.url : raw.pageUrl, assetType, name, author);
+    const kind = type === 'video' || type === 'audio' ? 'media' : site.kind;
+    // Board listings on social sites are navigation targets. The media worker expects a work page.
+    const download = target && (!boards || kind === 'images') ? {kind, target} : null;
+    const metadata = {type, name, author, ...(target ? {pageUrl: target.url} : {})};
+    for (const key of ['width', 'height', 'duration']) if (Number.isFinite(raw[key])) metadata[key] = raw[key];
+    return {download, item: {...metadata, handle: download ? `${batchId}:${index}` : null}};
+  });
+  const complete = data.complete === true;
+  const total = Number.isFinite(data.total) && (complete || data.total > 0) ? data.total : null;
+  const more = rows.length > offset + limit || data.truncated === true;
+  const nextOffset = more && items.length && offset + limit < MAX_MEDIA_WINDOW ? offset + Math.min(items.length, limit) : null;
+  const source = mediaDownloadTarget(site, args.url?.trim?.(), 'images', mediaText(data.title || site.label), mediaText(data.author));
+  const collection = source && site.kind === 'images' && !boards && rows.length && rows.every(row => !['video', 'audio'].includes(row.type || row.mediaType))
+    ? {kind: 'images', target: source} : null;
+  const warning = mediaText(data.warning);
+  const metadata = {
+    batchId, platform: site.id, offset, complete, total,
+    truncated: more,
+    warning: [warning && (/登录|验证|captcha|sign.in|log.in|verification/i.test(warning) ? `${warning} ${loginHint}` : warning),
+      more && !nextOffset ? '该查询已达到可读取的窗口边界，请缩小查询范围或刷新后重试。' : ''].filter(Boolean).join(' ') || null,
+    collectionHandle: collection ? batchId : null,
+    next: nextOffset ? batchId : null,
+  };
+  const resourceTruncated = rows.length > window || data.truncated === true;
+  remember(mediaCache, batchId, {query, nextOffset, items, collection, metadata, resourceTruncated});
+  return {...metadata, items: items.slice(0, limit).map(row => row.item), resourceUri: `assetvault://search/${batchId}`};
+}
+
 async function toolEnqueue(args) {
   const groups = new Map();
   if (Array.isArray(args.handles) && args.handles.length) {
     for (const handle of args.handles) {
+      const media = /^(m\d+)(?::(\d+))?$/.exec(String(handle));
+      if (media) {
+        const batch = mediaCache.get(media[1]);
+        if (!batch) throw new Error(`媒体句柄 ${handle} 已过期，请重新调用 search_media_assets`);
+        const entry = media[2] === undefined ? batch.collection : batch.items[Number(media[2])]?.download;
+        if (!entry) throw new Error(`媒体句柄 ${handle} 没有可下载的原始页面`);
+        const {kind, target} = entry;
+        const key = `${kind}:${target.platform}`;
+        if (!groups.has(key)) groups.set(key, {kind, models: []});
+        groups.get(key).models.push(target);
+        continue;
+      }
       const match = /^s(\d+):(\d+)$/.exec(String(handle));
       if (!match) throw new Error(`handle 格式无效：${handle}`);
       const batchId = `s${match[1]}`;
@@ -276,14 +431,16 @@ async function toolEnqueue(args) {
   }
   if (Array.isArray(args.models) && args.models.length) {
     const kind = args.kind || 'sketchfab';
+    if (!Object.values(PLATFORM_KINDS).includes(kind)) throw new Error('媒体下载需要 search_media_assets 的句柄');
     const group = groups.get(kind) || {batchId: null, models: []};
     group.models.push(...args.models);
     groups.set(kind, group);
   }
   if (!groups.size) throw new Error('需要提供 handles 或 models');
-  if (groups.size > 1) throw new Error('不同平台的资产请分批下载：本次 handle 混用了多个平台');
+  if (groups.size > 1) throw new Error('不同平台或任务类型的资产请分批下载');
 
-  const [kind, group] = [...groups.entries()][0];
+  const [key, group] = [...groups.entries()][0];
+  const kind = group.kind || key;
   const result = await client.enqueueDownload({
     models: group.models,
     kind,
@@ -292,20 +449,28 @@ async function toolEnqueue(args) {
     force: args.force,
     openInBlender: args.openInBlender,
   });
+  if (group.kind && result?.error) throw new Error(mediaText(result.error, 1000));
   const added = result?.added || [];
   return {
     ...result,
     kind,
     requested: group.models.length,
     hint: added.length
-      ? `已加入 ${added.length} 个后台任务，下载不会阻塞本对话。用 get_jobs 查询进度；完成后可用 send_to_blender 或资源 assetvault://job/<任务ID> 查看详情。`
+      ? `已加入 ${added.length} 个后台任务。用 get_jobs 查询进度${group.kind ? '。' : '；完成后可用 send_to_blender 或资源 assetvault://job/<任务ID> 查看详情。'}`
       : '没有新增任务：可能已在队列中或已有成功保存的文件。查 duplicates 字段，必要时传 force: true。',
   };
 }
 
 async function toolGetJobs(args) {
   const snapshot = await client.getJobs();
-  const all = Array.isArray(snapshot?.jobs) ? snapshot.jobs : [];
+  const all = Array.isArray(snapshot?.jobs) ? snapshot.jobs.map(job => {
+    if (!['media', 'images'].includes(job.kind)) return job;
+    // Worker failures may log the expiring URL returned by an upstream service.
+    const scrub = value => typeof value === 'string' ? mediaText(value, 4096)
+      : Array.isArray(value) ? value.map(scrub)
+      : value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, scrub(item)])) : value;
+    return scrub(job);
+  }) : [];
   for (const job of all) if (job?.id) remember(jobCache, job.id, job);
   if (args.jobId) {
     const job = all.find(item => item.id === args.jobId) || jobCache.get(args.jobId);
@@ -387,6 +552,45 @@ async function toolSearchLibrary(args) {
     items: items.slice(0, 50).map(compactLibraryItem),
     uids: (Array.isArray(data?.uids) ? data.uids : items.map(row => row?.uid).filter(Boolean)).slice(0, 50),
     hint: 'uids 可直接交给 tag_assets / manage_collection；翻页用 offset。',
+  };
+}
+
+async function toolSemanticSearch(args) {
+  const data = await client.semanticSearch({q: args.q, limit: args.limit});
+  const items = Array.isArray(data?.items) ? data.items : [];
+  return {
+    q: data?.q ?? args.q,
+    model: data?.model || null,
+    total: data?.total ?? 0,
+    count: items.length,
+    items: items.map(compactLibraryItem),
+    uids: (Array.isArray(data?.uids) ? data.uids : items.map(row => row?.uid).filter(Boolean)).slice(0, 50),
+    hint: 'items[].filePath 是本机绝对路径；要把图片发给用户就在同一次调用里传 images: true。',
+  };
+}
+
+function compactImageItem(raw) {
+  const item = pick(raw, [
+    'uid', 'platform', 'name', 'author', 'thumbnail', 'url', 'pageUrl',
+    'assetType', 'license', 'width', 'height',
+  ]);
+  if (Array.isArray(raw?.tags)) item.tags = raw.tags.slice(0, 8);
+  return item;
+}
+
+async function toolSearchImages(args) {
+  const data = await client.searchImages({
+    platform: args.platform || 'all', q: args.q, limit: args.limit, cursor: args.cursor, media: args.media,
+  });
+  const items = Array.isArray(data?.items) ? data.items : [];
+  return {
+    platform: data?.platform || args.platform || 'all',
+    count: items.length,
+    next: data?.next || null,
+    ...(Array.isArray(data?.sources) ? {sources: data.sources} : {}),
+    warnings: Array.isArray(data?.warnings) ? data.warnings : [],
+    items: items.slice(0, 60).map(compactImageItem),
+    hint: 'items[].url 是原图地址、pageUrl 是来源页面；要把图片发给用户就在同一次调用里传 images: true。',
   };
 }
 
@@ -473,6 +677,8 @@ const HANDLERS = {
     };
   },
   search_assets: toolSearch,
+  list_media_platforms: toolListMediaPlatforms,
+  search_media_assets: toolSearchMedia,
   get_asset: args => client.getAsset(args).then(data => ({
     source: data?.source || null,
     count: Array.isArray(data?.models) ? data.models.length : 0,
@@ -488,6 +694,8 @@ const HANDLERS = {
   })),
   list_library: toolListLibrary,
   search_library: toolSearchLibrary,
+  semantic_search: toolSemanticSearch,
+  search_images: toolSearchImages,
   list_collections: toolListCollections,
   manage_collection: toolManageCollection,
   tag_assets: toolTagAssets,
@@ -499,11 +707,33 @@ const HANDLERS = {
   })),
 };
 
+/**
+ * 把检索结果里的缩略图读成 MCP image 内容块。单张失败只少一张图，不影响文字结果；
+ * 总大小有上限，避免一次工具调用把几 MB base64 塞进对话。
+ */
+async function imageBlocks(value, args) {
+  const items = Array.isArray(value?.items) ? value.items : [];
+  const wanted = Math.min(4, Math.max(1, Number(args?.imageLimit) || 2));
+  const blocks = [];
+  for (const item of items) {
+    if (blocks.length >= wanted) break;
+    const url = item?.thumbnail || item?.previewUrl || item?.url;
+    if (!url) continue;
+    try {
+      const shot = await client.fetchImage(url);
+      blocks.push({type: 'image', data: shot.data, mimeType: shot.mimeType});
+    } catch { /* 图片读不到时文字结果仍然有效 */ }
+  }
+  return blocks;
+}
+
 async function callTool(name, args) {
   const handler = HANDLERS[name];
   if (!handler) throw new Error(`未知工具 ${name}`);
   const value = await handler(args || {});
-  return {content: [{type: 'text', text: JSON.stringify(value, null, 2)}]};
+  const content = [{type: 'text', text: JSON.stringify(value, null, 2)}];
+  if (args?.images === true) content.push(...await imageBlocks(value, args));
+  return {content};
 }
 
 // ---------------------------------------------------------------- 协议处理
@@ -517,6 +747,10 @@ function resourcesList() {
       description: `${batch.models.length} 条完整原始模型数据，可用于检查筛选或构造自定义下载参数`,
       mimeType: 'application/json',
     });
+  }
+  for (const [id, batch] of mediaCache) {
+    resources.push({uri: `assetvault://search/${id}`, name: `媒体搜索 ${id}（${batch.metadata.platform}）`,
+      description: `最多 ${MAX_MEDIA_ITEMS} 条媒体元数据，已省略直链`, mimeType: 'application/json'});
   }
   for (const [id, job] of jobCache) {
     resources.push({
@@ -539,6 +773,11 @@ function resourcesRead(uri) {
   }
   if (uri.startsWith('assetvault://search/')) {
     const id = decodeURIComponent(uri.slice('assetvault://search/'.length));
+    if (/^m\d+$/.test(id)) {
+      const media = mediaCache.get(id);
+      if (!media) throw new Error(`媒体搜索批次 ${id} 已过期，请重新调用 search_media_assets`);
+      return text({...media.metadata, truncated: media.resourceTruncated, items: media.items.map(row => row.item)});
+    }
     const batch = searchCache.get(id);
     if (!batch) throw new Error(`搜索批次 ${id} 已过期，请重新调用 search_assets`);
     return text({platform: batch.platform, query: batch.q, models: batch.models});
@@ -558,7 +797,7 @@ async function handle(message) {
           protocolVersion,
           capabilities: {tools: {listChanged: false}, resources: {listChanged: false}, logging: {}},
           serverInfo: SERVER_INFO,
-          instructions: 'AssetVault 本地 3D 资产工作台。先调用 get_capabilities 确认服务已启动（其中 storage.engine 说明资产库内核是否在跑）；search_assets 找在线资产、handle 交给 enqueue_download、get_jobs 查进度；search_library 检索本地资产库，list_collections / manage_collection 管理合集，tag_assets 批量打标评分。下载不需要额外授权标志；写操作（合集、打标等）仍需传 confirm: true。',
+          instructions: 'AssetVault 本地资产工作台。先调用 get_capabilities 确认服务已启动（其中 storage.engine 说明资产库内核是否在跑）；search_assets 找在线 3D 资产、handle 交给 enqueue_download、get_jobs 查进度；list_media_platforms / search_media_assets 查找图片、视频、音频（媒体需登录或验证时，请用户在 AssetVault 手动完成）；search_library 按关键词/tag 检索本地库，semantic_search 按自然语言描述找图，search_images 在在线图片站（小红书 / 花瓣 / Pexels / Pixiv / Wallhaven / 站酷 / Pinterest 等）找图；检索类工具传 images: true 时会把命中的图片作为图片内容回传，用户说「找张图发给我」时用它。list_collections / manage_collection 管理合集，tag_assets 批量打标评分。下载不需要额外授权标志；写操作（合集、打标等）仍需传 confirm: true。',
         });
       }
       case 'ping':
@@ -587,7 +826,7 @@ async function handle(message) {
       case 'resources/templates/list':
         return ok(id, {
           resourceTemplates: [
-            {uriTemplate: 'assetvault://search/{batchId}', name: '搜索结果原始数据', description: '某次 search_assets 的完整模型列表', mimeType: 'application/json'},
+            {uriTemplate: 'assetvault://search/{batchId}', name: '搜索结果数据', description: '完整模型列表（sN）或最多 96 条安全媒体元数据（mN）', mimeType: 'application/json'},
             {uriTemplate: 'assetvault://job/{jobId}', name: '下载任务详情', description: '某个任务的完整字段与日志', mimeType: 'application/json'},
           ],
         });

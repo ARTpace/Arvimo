@@ -13,15 +13,15 @@ const uid='u'.repeat(32);
 const model={uid,name:'Robot',author:'stud',platform:'sketchfab',url:'https://sketchfab.com/models/abc'};
 const labels=items=>items.filter(i=>!i.separator).map(i=>i.label);
 
-test('库内菜单合并本地获取入口，并按当前画板上下文显示移出',()=>{
+test('库内菜单合并本地获取入口，并按当前合集上下文显示移出',()=>{
  const ctx={card:{},model,uid,canDownload:true,revealId:'job',onReveal(){},inLibrary:true,onBoardPicker(){},onDelete(){}};
  const names=labels(assetMenuItems(ctx).items);
  assert.equal(names.filter(name=>/文件夹/.test(name||'')).length,1);
  assert.ok(!names.includes('下载到本地'));
- assert.ok(!names.includes('从画板移出'));
+ assert.ok(!names.includes('从合集移出'));
  assert.ok(names.includes('移入回收站（保留文件）'));
  assert.ok(names.includes('删除资产及本地文件…'));
- assert.ok(labels(assetMenuItems({...ctx,inBoard:true}).items).includes('从画板移出'));
+ assert.ok(labels(assetMenuItems({...ctx,inBoard:true}).items).includes('从合集移出'));
 });
 
 test('远端资产卡菜单：预览/下载/收藏/标签/加入模型库都在',()=>{
@@ -44,7 +44,7 @@ test('发现页菜单（realm=discover）：只给获取与整理，不给本地
  assert.ok(names.includes('复制官方链接'),'源链接在发现页就该给');
  assert.ok(!names.includes('打开下载文件夹'),'发现页不该给打开下载文件夹');
  assert.ok(!names.includes('发送到其它软件…'),'发现页不该给发送给软件');
- assert.ok(!names.includes('加入画板…'),'发现页不该给加入画板');
+ assert.ok(!names.includes('加入合集…'),'发现页不该给加入合集');
  assert.ok(!names.includes('从模型库移除'),'发现页不该给移除');
  assert.ok(!names.includes('删除'),'发现页不该给删除');
 });

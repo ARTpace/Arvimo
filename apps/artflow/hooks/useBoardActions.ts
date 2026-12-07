@@ -19,7 +19,7 @@ export const useBoardActions = ({
 }: BoardActionsProps) => {
 
     const handleAddBoard = useCallback(() => {
-        const newBoard = createNewBoard(`Board ${boards.length + 1}`);
+        const newBoard = createNewBoard(`画板 ${boards.length + 1}`);
         setBoards(prev => [...prev, newBoard]);
         setActiveBoardId(newBoard.id);
     }, [boards.length, setBoards, setActiveBoardId]);
@@ -31,7 +31,7 @@ export const useBoardActions = ({
         const newBoard: Board = {
             ...boardContent,
             id: generateId(),
-            name: `${boardToDuplicate.name} Copy`,
+            name: `${boardToDuplicate.name} 副本`,
             // A duplicated board starts with its current elements, not the source board's undo stack.
             operationHistory: [],
             operationHistoryIndex: -1,

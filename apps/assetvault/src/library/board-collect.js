@@ -15,7 +15,7 @@ export function createBoardCollect({
   if (!api || !store || !state || !mergeModels || !persistNow) throw Error('智能收集面板缺少依赖');
   const dialog = doc.createElement('dialog');
   dialog.className = 'bd-dialog bd-collect';
-  dialog.setAttribute('aria-label', '智能收集画板');
+  dialog.setAttribute('aria-label', '智能收集合集');
   dialog.innerHTML = boardCollectHtml({icon, esc});
   doc.body.appendChild(dialog);
 
@@ -101,7 +101,7 @@ export function createBoardCollect({
     const rows = store.flat();
     $('.bd-board').innerHTML = rows.length
       ? rows.map(row => `<option value="${esc(row.id)}">${esc('　'.repeat(row.depth) + (row.smart ? '⚡ ' : '') + row.name)}</option>`).join('')
-      : '<option value="">（还没有画板）</option>';
+      : '<option value="">（还没有合集）</option>';
     if (current) $('.bd-board').value = current;
     else if (store.activeId) $('.bd-board').value = store.activeId;
   }
@@ -174,7 +174,7 @@ export function createBoardCollect({
 
   async function saveRule() {
     const rule = formRule();
-    if (!rule.boardId) { toast('先选择或新建一个目标画板'); return; }
+    if (!rule.boardId) { toast('先选择或新建一个目标合集'); return; }
     if (rule.scope!=='local'&&!rule.platforms.length) { toast('至少选一个平台'); return; }
     if (!rule.query) { toast('填一个收集关键词'); return; }
     if(rule.queries.length>2||rule.queries.some(q=>q.length>300)||!Number.isInteger(rule.maxCalls)||rule.maxCalls<1||rule.maxCalls>12){toast('扩展词最多两项，平台调用上限为 1–12');return;}
@@ -218,14 +218,14 @@ export function createBoardCollect({
     if (action === 'new-board') { $('.bd-inline-new').hidden = false; $('.bd-new-board-name').focus(); return; }
     if (action === 'create-board') {
       const name = $('.bd-new-board-name').value.trim();
-      if (!name) { toast('请输入画板名称'); return; }
+      if (!name) { toast('请输入合集名称'); return; }
       try {
         const id = await store.create({name});
         renderBoards();
         $('.bd-board').value = id;
         $('.bd-new-board-name').value = '';
         $('.bd-inline-new').hidden = true;
-        toast('画板已创建');
+        toast('合集已创建');
       } catch (error) { toast(error?.message || '新建失败'); }
       return;
     }

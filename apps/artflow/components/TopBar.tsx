@@ -59,6 +59,7 @@ export const TopBar: React.FC<TopBarProps> = ({
     <>
       <HoverReveal
         edge="top"
+        alwaysOpen={elements.length === 0}
         panelClassName="absolute top-4 left-4 z-20 flex items-center gap-2"
         panelData={{ 'data-bp-topbar-side': 'left' }}
         enterTranslateClass="-translate-y-2"
@@ -113,6 +114,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
       <HoverReveal
         edge="top"
+        alwaysOpen={elements.length === 0}
         panelClassName="absolute top-4 right-4 z-20 flex items-center gap-2"
         panelData={{ 'data-bp-topbar-side': 'right' }}
         enterTranslateClass="-translate-y-2"

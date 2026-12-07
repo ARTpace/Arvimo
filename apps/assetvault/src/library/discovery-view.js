@@ -9,6 +9,11 @@ import {FEED_LABELS,feedLabel,ORIGIN_COPY,platformById,isPictureSite,pictureSite
 export const SOURCE_LABELS=FEED_LABELS;
 export const DEFAULT_STATUS='关键词直接搜索，不需要先复制官网网址。';
 
+/** 小红书续载停顿时，内容已经有结果，提示应进灵动岛而不是另占一行。 */
+export function isPictureContinuationWarning(ps){
+ return !ps?.localIndex&&/小红书暂未返回后续.*可点击重试继续加载/.test(String(ps?.warning||''));
+}
+
 /** 交错合并：否则第一个平台的长列表会把另一个平台整个压到看不见。 */
 export function interleave(lists){
  const out=[],depth=Math.max(0,...lists.map(list=>list.length));
@@ -71,7 +76,7 @@ export function discoveryFeedback({picture:ps, sources=[], feeds={}, starting=fa
   if(ps.controller||ps.busy)return [rows?'正在后台更新…':ps.status||'正在加载…'];
   if(ps.loadingMore)return [rows?'正在加载更多…':'正在读取首屏…'];
   if(ps.syncStarting||['running','pausing'].includes(job?.status))return ['正在后台更新收藏…'];
-  if(ps.warning)return [ps.warning];
+  if(ps.warning&&!isPictureContinuationWarning(ps))return [ps.warning];
   if(job?.backgroundWaiting)return ['稍后后台校对'];
   if(job?.status==='paused')return ['收藏更新已暂停'];
   return !rows&&ps.url?['没有找到内容']:[];

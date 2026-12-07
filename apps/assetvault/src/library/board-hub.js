@@ -40,7 +40,7 @@ export function createBoardHub({
       store.setActive(id);
       gotoLibrary();
       controls?.applyCollection?.(id, {force: true, refresh: true});
-      if (created) toast?.('已进入新建的智能画板');
+      if (created) toast?.('已进入新建的智能合集');
     },
   });
   // 画板卡片区：主网格上方一排「大封面 + 小图条」的画板卡，进入画板后由面包屑接管返回。
@@ -60,20 +60,15 @@ export function createBoardHub({
   // 工具栏里的 ⚡「智能收集画板」入口已按 2026-11-18 反馈去掉：命令条上已经有一颗「画板」键，
   // 两颗同名键并排看不出差别，收集规则仍可从画板卡的入口打开（对外仍是 api.openCollect）。
 
-  // 批量栏入口：先快照选中集合，避免打开选择器期间网格重绘把 state.selected 清空。
-  const selectionBar = doc.querySelector('#selection-bar');
-  if (selectionBar) {
-    const button = doc.createElement('button');
-    button.type = 'button';
-    button.className = 'secondary bd-selection-btn';
-    button.title = '把选中的资产加入画板';
-    button.innerHTML = `${icon('layers')}加入画板`;
-    button.addEventListener('click', () => picker.open([...state.selected]));
-    selectionBar.appendChild(button);
-  }
   // 批量整理：打标 / 评分 / 收藏 / 备注，自建面板并往同一个批量栏挂按钮。
-  // 与「加入画板」共用 state.selected 快照语义，不引入第二份选择真值。
+  // 低频批量动作也收进这一个面板，不再在底栏逐颗增加按钮。
   const batchEdit = createBatchEdit({state, esc, toast, persistNow, renderGrid, document: doc});
+  batchEdit.setAction('collection', {
+    label: '加入合集',
+    title: '把选中的资产加入合集',
+    visible: () => state.selected.size > 0,
+    run: () => picker.open([...state.selected]),
+  });
 
   // 服务端调度器在后台采集完前端不会收到推送，用低频轮询 + 聚焦补一次即可，
   // 不需要 WebSocket；syncPending 幂等，重复拉取没有副作用。

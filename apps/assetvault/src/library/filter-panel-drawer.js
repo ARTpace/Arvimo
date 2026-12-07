@@ -5,7 +5,10 @@ import {PANEL_TIPS, PANEL_VISUALS} from './filter-visuals.js';
 import {iconButton} from './filter-panel-common.js';
 import {activeFilterChips} from './filter-state.js';
 import {renderFilterPanel} from './filter-panels.js';
-export function createFilterPanelDrawer({host, ctx, dimensions = FILTER_DIMENSIONS, closable = true}) {
+export function createFilterPanelDrawer({
+  host, ctx, dimensions = FILTER_DIMENSIONS, closable = true,
+  chipFilter = () => true,
+}) {
   const {esc} = ctx;
   let id = '', panel;
   function refresh(snapshot) {
@@ -14,7 +17,7 @@ export function createFilterPanelDrawer({host, ctx, dimensions = FILTER_DIMENSIO
       button.classList.toggle('is-set', dimensionActive(button.dataset.id, snapshot));
       button.setAttribute('aria-selected', String(button.dataset.id === id));
     }
-    const chips = activeFilterChips(snapshot), active = host.querySelector('.fd-active');
+    const chips = activeFilterChips(snapshot).filter(chipFilter), active = host.querySelector('.fd-active');
     if (active) {
       active.hidden = !chips.length;
       active.innerHTML = chips.map(item => `<button type="button" class="fd-active-chip" data-dim="${esc(item.id)}" title="${esc(`${item.label}：${item.detail || ''} · 点击移除`)}" style="--fv-tone:${esc(PANEL_VISUALS[item.id]?.tone || '#C9F581')}">${icon(PANEL_VISUALS[item.id]?.icon || 'filter')}<span>${esc(item.label)}</span><i>×</i></button>`).join('') + (chips.length ? `<button type="button" class="fd-clear-all" title="清除全部">${icon('trash')}</button>` : '');

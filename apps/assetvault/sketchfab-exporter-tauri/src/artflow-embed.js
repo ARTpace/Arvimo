@@ -148,7 +148,10 @@ function bindCanvasWindowDrag(doc, dragWindow) {
     win.removeEventListener("contextmenu", context, { capture: true });
   };
 }
-var MAX_IMPORT = 200;
+var IMPORT_BATCH_SIZE = 200;
+var READY_TIMEOUT = 3e4;
+var IMPORT_TIMEOUT = 3e4;
+var SAVE_TIMEOUT = 25e3;
 var BOARD_STORE_KEY = "sfx-artflow-board-v1";
 var SAVE_DELAY = 800;
 var documentKey = (document2) => JSON.stringify(document2 && { ...document2, assets: document2.assets?.map((asset) => ({ ...asset, metadata: {} })) });
@@ -185,7 +188,10 @@ function mountArtflow(host, { resolve, onCount, onStatus, onSynced, onOpenLibrar
   const openLibrary = async () => {
     if (dirty) {
       post({ type: "assetvault:command", command: "export-document" });
-      if (!await whenSaved()) return;
+      if (!await whenSaved()) {
+        status("\u753B\u5E03\u4FDD\u5B58\u8D85\u65F6\uFF0C\u8D44\u4EA7\u5E93\u672A\u6253\u5F00\uFF0C\u8BF7\u91CD\u8BD5", "error");
+        return;
+      }
     }
     if (activeBoard) onOpenLibrary?.(activeBoard);
   };
@@ -197,20 +203,68 @@ function mountArtflow(host, { resolve, onCount, onStatus, onSynced, onOpenLibrar
   let generation = 0;
   const importedSources = /* @__PURE__ */ new Map();
   const unavailableSources = /* @__PURE__ */ new Set();
-  const waiters = [];
-  const savedWaiters = [];
-  const whenSaved = () => !dirty && !busy ? Promise.resolve(true) : new Promise((resolve2) => savedWaiters.push(resolve2));
+  const waiters = /* @__PURE__ */ new Set();
+  const savedWaiters = /* @__PURE__ */ new Set();
+  const importWaiters = /* @__PURE__ */ new Map();
+  const settleSavedWaiters = (result) => {
+    for (const waiter of [...savedWaiters]) {
+      if (waiter.settled) continue;
+      waiter.settled = true;
+      clearTimeout(waiter.timer);
+      savedWaiters.delete(waiter);
+      waiter.resolve(result);
+    }
+  };
+  const whenSaved = () => {
+    if (!dirty && !busy) return Promise.resolve(true);
+    return new Promise((resolve2) => {
+      const waiter = { resolve: resolve2, settled: false, timer: 0 };
+      waiter.timer = setTimeout(() => {
+        if (waiter.settled) return;
+        waiter.settled = true;
+        savedWaiters.delete(waiter);
+        resolve2(false);
+      }, SAVE_TIMEOUT);
+      savedWaiters.add(waiter);
+    });
+  };
   const notifyReady = () => {
     ready = true;
-    while (waiters.length) waiters.shift()();
+    for (const waiter of [...waiters]) {
+      if (waiter.settled) continue;
+      waiter.settled = true;
+      clearTimeout(waiter.timer);
+      waiters.delete(waiter);
+      waiter.resolve(true);
+    }
   };
-  const whenReady = () => ready ? Promise.resolve() : new Promise((resolve2) => waiters.push(resolve2));
+  const whenReady = () => {
+    if (ready) return Promise.resolve(true);
+    return new Promise((resolve2) => {
+      const waiter = { resolve: resolve2, settled: false, timer: 0 };
+      waiter.timer = setTimeout(() => {
+        if (waiter.settled) return;
+        waiter.settled = true;
+        waiters.delete(waiter);
+        resolve2(false);
+      }, READY_TIMEOUT);
+      waiters.add(waiter);
+    });
+  };
   const status = (text, tone) => onStatus?.(text, tone);
+  const settleImportWaiter = (requestId, result) => {
+    const waiter = requestId && importWaiters.get(requestId);
+    if (!waiter) return false;
+    importWaiters.delete(requestId);
+    clearTimeout(waiter.timer);
+    waiter.resolve(result);
+    return true;
+  };
   const persist = async (document2) => {
     if (!document2 || !initialized || busy) return;
     if (cachedDocumentKey(document2) === cachedDocumentKey(canvasBaseline)) {
       dirty = false;
-      while (savedWaiters.length) savedWaiters.shift()(true);
+      settleSavedWaiters(true);
       if (pendingBoard) pull();
       return;
     }
@@ -278,13 +332,11 @@ function mountArtflow(host, { resolve, onCount, onStatus, onSynced, onOpenLibrar
       if (unavailable) status(`${unavailable} \u4E2A\u65E7\u4E34\u65F6\u7D20\u6750\u5DF2\u5931\u6548\uFF0C\u8BF7\u91CD\u65B0\u5BFC\u5165\uFF1B\u5176\u4ED6\u753B\u5E03\u4E0E\u753B\u677F\u5DF2\u540C\u6B65`, "error");
     } catch (error) {
       dirty = true;
-      while (savedWaiters.length) savedWaiters.shift()(false);
+      settleSavedWaiters(false);
       status(`\u753B\u677F\u540C\u6B65\u672A\u5B8C\u6210\uFF1A${error.message}`, "error");
     } finally {
       busy = false;
-      if (!dirty) {
-        while (savedWaiters.length) savedWaiters.shift()(true);
-      }
+      if (!dirty) settleSavedWaiters(true);
       if (dirty && version !== generation) scheduleSave();
       else if (!dirty && pendingBoard) pull();
     }
@@ -431,11 +483,19 @@ function mountArtflow(host, { resolve, onCount, onStatus, onSynced, onOpenLibrar
       return;
     }
     if (data.type === "assetvault:import-result") {
-      if (data.ok) status(`\u5DF2\u5BFC\u5165 ${data.count} \u4E2A\u8D44\u4EA7`);
-      else status(data.message || "\u5BFC\u5165\u5931\u8D25", "error");
+      const pending = settleImportWaiter(data.requestId, data);
+      if (!pending) {
+        if (data.ok) status(`\u5DF2\u5BFC\u5165 ${data.count} \u4E2A\u8D44\u4EA7`);
+        else status(data.message || "\u5BFC\u5165\u5931\u8D25", "error");
+      }
       return;
     }
     if (data.type === "assetvault:document-result") {
+      if (!data.document) {
+        settleSavedWaiters(false);
+        status("\u753B\u5E03\u6CA1\u6709\u8FD4\u56DE\u53EF\u4FDD\u5B58\u7684\u6587\u6863\uFF0C\u8D44\u4EA7\u5E93\u672A\u6253\u5F00\uFF0C\u8BF7\u91CD\u8BD5", "error");
+        return;
+      }
       persist(data.document);
       return;
     }
@@ -576,28 +636,93 @@ function mountArtflow(host, { resolve, onCount, onStatus, onSynced, onOpenLibrar
         await pull();
       }, "\u6B63\u5728\u52A0\u8F7D\u753B\u5E03\u2026");
     },
-    /** 把资产引用铺到画布：只传 {uid,src,...}，画布以 src 为图片源，不解码、不内嵌。 */
+    /** 把资产引用铺到画布，按 200 条顺序发送并等待每一批的真实回执。 */
     async addAssets(list) {
-      await whenReady();
+      if (!await whenReady()) {
+        return {
+          ok: false,
+          count: 0,
+          attempted: Array.isArray(list) ? list.length : 0,
+          skipped: Array.isArray(list) ? list.length : 0,
+          message: "\u753B\u5E03\u5C1A\u672A\u5C31\u7EEA\uFF0C\u8BF7\u7A0D\u540E\u91CD\u8BD5"
+        };
+      }
       const refs = [];
-      for (const item of (list || []).slice(0, MAX_IMPORT)) {
+      let unresolved = 0;
+      for (const item of list || []) {
         const info = item && item.src ? item : resolve ? resolve(item && item.uid) : null;
-        if (info && info.src) refs.push({
+        if (!info || !info.src) {
+          unresolved++;
+          continue;
+        }
+        const kind = info.kind === "video" || info.kind === "audio" ? info.kind : "image";
+        const src = kind === "video" ? info.playbackSrc || info.videoUrl || info.play || info.src : kind === "audio" ? info.playbackSrc || info.audioUrl || info.play || info.src : info.src;
+        if (!src) {
+          unresolved++;
+          continue;
+        }
+        refs.push({
           uid: item && item.uid || info.uid || "",
-          src: info.src,
-          thumbnailSrc: info.thumbnail || "",
+          src,
+          thumbnailSrc: info.thumbnail || info.cover || "",
           mediumSrc: info.medium || "",
           originalSrc: info.original || "",
-          pixelWidth: info.pixelWidth || 0,
-          pixelHeight: info.pixelHeight || 0,
-          name: info.name,
-          kind: info.kind || "image",
+          pixelWidth: info.pixelWidth || info.width || 0,
+          pixelHeight: info.pixelHeight || info.height || 0,
+          name: info.name || info.title,
+          kind,
           mimeType: info.mimeType
         });
       }
-      if (!refs.length) return 0;
-      post({ type: "assetvault:import-refs", refs });
-      return refs.length;
+      if (!refs.length) {
+        return {
+          ok: false,
+          count: 0,
+          attempted: Array.isArray(list) ? list.length : 0,
+          skipped: unresolved,
+          message: "\u6CA1\u6709\u53EF\u53D1\u9001\u7684\u56FE\u7247\u3001\u89C6\u9891\u6216\u97F3\u9891\u5730\u5740"
+        };
+      }
+      let count2 = 0, skipped = unresolved, duplicateCount = 0, boardName = "", message = "";
+      const skippedReasons = [];
+      let sequence = 0;
+      for (let offset = 0; offset < refs.length; offset += IMPORT_BATCH_SIZE) {
+        const batch = refs.slice(offset, offset + IMPORT_BATCH_SIZE);
+        const requestId = `canvas-import-${Date.now()}-${++sequence}`;
+        const result = await new Promise((resolve2) => {
+          const timer = setTimeout(() => {
+            importWaiters.delete(requestId);
+            resolve2({
+              ok: false,
+              count: 0,
+              attempted: batch.length,
+              skipped: batch.length,
+              message: "\u753B\u5E03\u5BFC\u5165\u54CD\u5E94\u8D85\u65F6\uFF0C\u8BF7\u68C0\u67E5\u753B\u5E03\u662F\u5426\u4ECD\u5728\u8FD0\u884C"
+            });
+          }, IMPORT_TIMEOUT);
+          importWaiters.set(requestId, { resolve: resolve2, timer });
+          post({ type: "assetvault:import-refs", requestId, refs: batch });
+        });
+        count2 += Number(result?.count) || 0;
+        skipped += Number(result?.skipped) || 0;
+        duplicateCount += Number(result?.duplicateCount) || 0;
+        boardName = result?.boardName || boardName;
+        if (Array.isArray(result?.skippedReasons)) skippedReasons.push(...result.skippedReasons);
+        if (!result?.ok) {
+          message = result?.message || "\u753B\u5E03\u672A\u5B8C\u6210\u5BFC\u5165";
+          break;
+        }
+      }
+      return {
+        ok: count2 > 0 && !message,
+        count: count2,
+        attempted: Array.isArray(list) ? list.length : refs.length,
+        skipped,
+        duplicateCount,
+        boardName,
+        skippedReasons: skippedReasons.slice(0, 8),
+        message
+      };
     },
     /** 缩放到刚好装下全部内容（Artflow 自带的适应算法）。 */
     fit() {
@@ -629,6 +754,14 @@ function mountArtflow(host, { resolve, onCount, onStatus, onSynced, onOpenLibrar
       window.removeEventListener("assetvault:board-changed", onBoardChange);
       clearInterval(pollTimer);
       clearTimeout(saveTimer);
+      for (const waiter of importWaiters.values()) clearTimeout(waiter.timer);
+      importWaiters.clear();
+      for (const waiter of waiters) {
+        clearTimeout(waiter.timer);
+        waiter.resolve(false);
+      }
+      waiters.clear();
+      settleSavedWaiters(false);
       importedSources.clear();
       unavailableSources.clear();
       frame.remove();

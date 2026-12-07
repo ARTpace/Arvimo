@@ -29,7 +29,7 @@
 - [ArtStation Marmoset 搜索](artstation-marmoset-search.md)
 - [小猫助手](mascot-assistant.md)
 - [AI 场景助手方案](ai-scene-assistant.md)
-- [AI 桥接：MCP server 与 CLI](ai-bridge.md)
+- [AI 桥接：MCP 模型与媒体搜索、下载及 CLI](ai-bridge.md)
 
 ## 性能与界面
 

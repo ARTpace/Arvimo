@@ -18,7 +18,7 @@ const resolveElementUpdate = (previous: Element[], update: ElementUpdate): Eleme
     typeof update === 'function' ? update(previous) : update;
 
 export const useCanvasState = () => {
-    const documentState = useMemo(() => createCanvasDocumentState([migrateLegacyBoardHistory(createNewBoard('Board 1'))]), []);
+    const documentState = useMemo(() => createCanvasDocumentState([migrateLegacyBoardHistory(createNewBoard('画板 1'))]), []);
     const { boards, activeBoardId } = useSyncExternalStore(documentState.subscribe, documentState.getSnapshot, documentState.getSnapshot);
     const { setBoards, setActiveBoardId } = documentState;
     /** 每次 interaction 的起点；mousemove 只改 elements，mouseup 才生成一条 operation。 */

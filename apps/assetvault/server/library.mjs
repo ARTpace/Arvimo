@@ -662,7 +662,7 @@ export function createLibraryServer({scan=scanPage,search=searchPage,open=openPu
   const collectSearch=createCollectSearch({open,civitaiKey:platforms.civitaiKey()});
   const collectRunner=createCollectRunner({rules:collectRules,pending:collectPendingStore,guard:collectGuard,storage:libraryStorage,search:collectSearch.search,platformEnabled:id=>platforms.enabled(id),onWarn:message=>console.warn(`[AssetVault] ${message}`)});
   const collectScheduler=createCollectScheduler({rules:collectRules,runner:collectRunner,onWarn:message=>console.warn(`[AssetVault] ${message}`)});
-  const collectApi=createCollectApi({rules:collectRules,runner:collectRunner,pending:collectPendingStore,scheduler:collectScheduler,storage:libraryStorage,platformEnabled:id=>platforms.enabled(id)});
+  const collectApi=createCollectApi({rules:collectRules,runner:collectRunner,pending:collectPendingStore,scheduler:collectScheduler,storage:libraryStorage,search:collectSearch.search,platformEnabled:id=>platforms.enabled(id)});
   // WebDAV 云同步：整库快照推到用户自己的网盘，多设备之间按 rev 收敛。
   // 定时器自己 unref，且「没配地址」时根本不起，不会给纯本地用户留后台空转。
   const webdavSync=createWebdavSync({storage:libraryStorage,dataDir:collectDir,onSynced:()=>libraryApi.events.emit({kind:'assets'}),onWarn:message=>console.warn(`[AssetVault] ${message}`)});
@@ -751,6 +751,12 @@ export function createLibraryServer({scan=scanPage,search=searchPage,open=openPu
         // 等答复真的写出去再动手，否则前端拿到的是「连接已断开」而不是「正在重启」。
         setTimeout(()=>{try{onRestart();}catch(error){console.warn(`[AssetVault] 重启失败：${error.message}`);}},400);
         return;
+      }
+      if(u.pathname==='/api/library/assets/canvas-usage'&&req.method==='GET'){
+        if(req.lanVisitor||req.headers['x-sfx-local']!=='1'||req.headers.origin&&req.headers.origin!==`http://${req.headers.host}`||req.headers['sec-fetch-site']==='cross-site')return json(res,403,{error:'仅主机同源页面可以读取画板引用'});
+        const uids=String(u.searchParams.get('uids')||'').split(',').map(item=>item.trim()).filter(Boolean).slice(0,500);
+        try{return json(res,200,{usage:await canvasBoards.usage(uids)});}
+        catch(error){return json(res,500,{error:`读取画板引用失败：${error.message}`});}
       }
       if(await libraryApi.handle(req,res,u))return;
       if(await collectApi.handle(req,res,u))return;
