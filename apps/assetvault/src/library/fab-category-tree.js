@@ -170,5 +170,10 @@ export function createFabCategoryTree({mount, groups = [], types = [], onChange 
     paint();
   }
 
-  return {render, reset, setType, value: () => ({type: pickedType, category: pickedCategory})};
+  return {render, reset, setType, clearCategory() {
+    if (!pickedCategory) return;
+    pickedCategory = null;
+    paint();
+    onChange({type: pickedType, category: null});
+  }, value: () => ({type: pickedType, category: pickedCategory})};
 }

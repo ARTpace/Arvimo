@@ -100,3 +100,42 @@
 - 实现位置：`src/library/island-progress.js`（槽位表与渲染）、`src/library/search-island.css`（`[data-multi]` 下的槽位、分隔与折叠标）、`src/library/search-island.js`（`ISLAND_WIDTH.tasks` 与 `islandTargetWidth` 分支）、`test/library-island-progress.test.js`。
 - 验证：新增 5 项测试通过（单条布局不变、多条并排且只有一个 action、超 4 条折叠并优先保留运行态、完成态退场与悬停暂停、rolling 停在 90%）；`npm run build:library` 构建并同步桌面 26 个文件成功。
 - 未验证：真实浏览器与桌面窗口下的 4 槽布局、470px 以下窄窗、浅色主题与 200% 缩放。另：`test/library-search-island.test.js` 在当前工作树本就 0 通过（HEAD 版本同样失败，缺 `MutationObserver` / `Element.animate`），与本次改动无关。
+
+## 发现结果与大图预览
+
+- 搜索框旁的排序保留为直接入口；同源排序不在筛选抽屉和结果区重复显示。平台专用且没有副本的排序、搜索和筛选入口不变。
+- 点击封面或在封面按钮上按 Enter / 空格即可打开大图；收藏、下载和打开原网页仍是独立操作。单图不翻页，作品内多图仍可翻页，不把其他搜索结果串进画廊。
+- 关闭按钮和 Esc 走原生弹窗关闭；归还发现页原卡片焦点及滚动，卡片失效时回到搜索框或结果区。不重跑搜索，也不修改筛选或排序。
+- 定向验证：`node --test apps/assetvault/test/library-gallery-interaction.test.js apps/assetvault/test/library-card-view.test.js`，35 项通过。`node apps/assetvault/scripts/build-library.mjs` 构建并同步桌面前端，已核对产物。未操作或重启正在运行的桌面实例，下载进度和重试保持原入口。
+
+## 结果工具栏合并
+
+发现、资产库和收藏复用同一组筛选、排序和类型节点：左侧与结果数同组，中间类型切换，右侧保留分页数量（发现）和视图。完整搜索与灵动岛不再改变类型轨的位置；窄窗先缩间距，空间不足时允许换行。
+
+验证：`node --test test/library-search-island.test.js` 通过 9 项，`npm run audit:motion` 通过，`npm run build:library` 已同步并校验 26 个桌面前端文件。未实机验证窄窗换行、滚动吸顶和弹层位置。
+
+后续修正：发现与本地工具栏采用等宽侧列，类型图标与灵动岛共用内容区中轴；1050px 及以下类型组独占一行。左组沿用筛选 → 排序 → 结果数量的节点顺序，右组与自动续页不变。定向测试 10 项及 `audit:motion` 通过，`build:library` 同步并校验 26 个桌面前端文件；未在桌面窗口实测对齐、窄窗和弹层。
+
+## 发现页请求反馈
+
+
+
+| 实际入口 | 状态来源 |
+
+| --- | --- |
+
+| 初始化、平台切换、提交或筛选检索、加载更多 / 至上限 | `requestFeed` → 当前聚合源逐条状态，部分失败不被成功源掩盖 |
+
+| 粘贴模型链接、Civitai、网页提取 | `submitLink` → `web` 流 |
+
+| 独立图站首页、关键词、分享链接、画板、作者、关注 / 点赞 / 历史；视频、音乐、文本链接模式 | `showPictureSite` → `renderPictureSite`；缓存回源与分页也同步状态 |
+
+| 小红书本地收藏 / 专辑 | `readPersonalPage` 与后台同步任务 → `renderPictureSite` |
+
+
+
+复用 `#scan-status` → 猫头气泡；普通布局、搜索面板隐藏或小红书任务占岛时由原状态行显示。结果数保留，移除图站结果区重复提示及转圈；刷新、重试和登录一键可达。卡片内部的媒体加载、预览和下载仍走各自的状态通道。
+
+
+
+验证：状态气泡、发现视图、链接解析及个人内容 UI 共 26 项通过，包含关注页失败压过残留加载状态、迟到响应和断连保留卡片；`audit:motion` 通过，`build:library` 同步并校验 26 个文件。扩展回归 34 项中有 3 项未通过（预览缓存、桌面外链、筛选抽屉测试）；未重启或操作用户实例，未做真实账号关注页截图复现，未逐站实测网络、登录和限流。

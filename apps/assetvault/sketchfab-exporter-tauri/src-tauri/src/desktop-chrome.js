@@ -2,9 +2,10 @@
 (() => {
   if (window.self !== window.top) return;
   if (document.getElementById('arvimo-window-chrome')) return;
-  // 控制组宽度：3 个 32px 键 + 2 个 6px 间距 + 10px 右边距（box-sizing:border-box）。
+  // 控制组宽度：4 个 32px 键 + 3 个 6px 间距 + 10px 右边距（box-sizing:border-box）。
   // .drag 的右边界与下面的兜底命中判定都引用它，改尺寸只改这一处。
-  const W = 118;
+  const W = 156;
+  document.documentElement.style.setProperty('--arvimo-window-controls-width', `${W}px`);
   const isCanvas = () => document.body?.dataset.route === 'canvas';
   const host = document.createElement('div');
   host.id = 'arvimo-window-chrome';
@@ -19,6 +20,7 @@
     /* 整条 chrome 只从侧边栏右边缘开始（--arvimo-drag-left 由脚本实时同步）：
        以前它铺满窗口宽度，hover 后 44px 高会把侧边栏顶部的折叠键整块盖住、吃掉点击。 */
     :host{position:fixed;top:0;right:0;left:var(--arvimo-drag-left,0px);margin:0;width:auto;height:44px;z-index:2147483647;color:#8893a3;font:13px system-ui;user-select:none;border:0!important;padding:0!important;background:transparent!important;overflow:visible!important;pointer-events:none}
+    :host-context(html.nav-top) header::before{inset-inline-start:0}
     :host::after{content:'';position:fixed;inset:0;box-sizing:border-box;border:1px solid rgba(255,255,255,.22);border-radius:6px;pointer-events:none}
     .drag{position:absolute;top:0;left:0;right:${W}px;height:44px;background:transparent;pointer-events:auto}
     header{position:relative;width:${W}px;height:44px;box-sizing:border-box;margin-left:auto;display:flex;align-items:center;justify-content:flex-end;gap:6px;padding-right:10px;background:transparent;opacity:0;transition:opacity .2s ease-out;pointer-events:auto}
@@ -28,12 +30,13 @@
     button{width:32px;height:32px;display:flex;align-items:center;justify-content:center;border:0;border-radius:8px;background:transparent!important;color:#8893a3;cursor:pointer;transition:background .18s ease,color .18s cubic-bezier(.2,.8,.2,1)}
     button:hover{color:#fff;background:rgba(255,255,255,.1)!important}
     button:active{background:rgba(255,255,255,.16)!important}
+    button[aria-pressed="true"]{color:#c9f581;background:rgba(255,255,255,.1)!important}
     button:focus-visible{outline:2px solid #c9f581;outline-offset:-2px}
     .close:hover{color:#fff;background:#ef4444!important}
     .close:active{background:#dc2626!important}
     button svg{width:12px;height:12px;display:block;flex:none}
     @media(prefers-reduced-motion:reduce){header{transition:none}button{transition:none}}
-  </style><div class="drag" aria-hidden="true"></div><header aria-label="窗口控制"><button data-action="minimize" aria-label="最小化" title="最小化"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M5 12h14"/></svg></button><button data-action="maximize" aria-label="最大化或还原" title="最大化 / 还原"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/></svg></button><button class="close" data-action="close" aria-label="关闭窗口" title="关闭窗口"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button></header>`;
+  </style><div class="drag" aria-hidden="true"></div><header aria-label="窗口控制"><button data-action="toggle-pin" aria-label="窗口置顶" aria-pressed="false" title="置顶窗口"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M16 9V4l1-1H7l1 1v5l-3 4v2h14v-2zM12 15v6"/></svg></button><button data-action="minimize" aria-label="最小化" title="最小化"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M5 12h14"/></svg></button><button data-action="maximize" aria-label="最大化或还原" title="最大化 / 还原"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/></svg></button><button class="close" data-action="close" aria-label="关闭窗口" title="关闭窗口"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button></header>`;
   const invoke = action => window.__TAURI__.core.invoke('desktop_window_action', {action}).catch(console.error);
   // ponytail: 侧栏和顶部空白复用原生拖窗，不铺额外遮罩覆盖搜索和模式按钮。
   document.addEventListener('mousedown', event => {
@@ -56,8 +59,20 @@
     event.stopPropagation();
     invoke(event.detail === 2 ? 'maximize' : 'drag');
   });
+  const pin = root.querySelector('[data-action=toggle-pin]');
+  const syncPin = pinned => {
+    if (typeof pinned !== 'boolean') return;
+    pin.setAttribute('aria-pressed', String(pinned));
+    pin.title = pinned ? '取消置顶' : '置顶窗口';
+  };
+  let pinPending = true;
+  invoke('pin-state').then(syncPin).finally(() => { pinPending = false; });
   root.querySelectorAll('button').forEach(button => button.addEventListener('click', event => {
-    invoke(button.dataset.action);
+    if (button === pin) {
+      if (pinPending) return;
+      pinPending = true;
+      invoke('toggle-pin').then(syncPin).finally(() => { pinPending = false; });
+    } else invoke(button.dataset.action);
     if (event.detail) button.blur();
   }));
   // popover 的 UA 默认样式（border:solid / padding / background）在部分 WebView2
@@ -95,7 +110,10 @@
     if (moving && !document.hidden && window.requestAnimationFrame) islandFrame = window.requestAnimationFrame(() => { islandFrame = 0; syncIslandGap(); });
   };
   const syncDragLeft = () => {
-    const right = sidebar ? sidebar.getBoundingClientRect().right : 0;
+    // 横栏自己提供空白拖窗区，原生层只留右侧窗口按钮。
+    const right = sidebar && document.documentElement.classList.contains('nav-top')
+      ? window.innerWidth - W
+      : sidebar ? sidebar.getBoundingClientRect().right : 0;
     dragLeft = Math.max(0, Math.round(right));
     host.style.setProperty('--arvimo-drag-left', `${dragLeft}px`);
     syncIslandGap();

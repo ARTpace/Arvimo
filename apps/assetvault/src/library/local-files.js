@@ -501,7 +501,7 @@ function collectionMedia(imgs,pkg,count=4){
   if(pkg.remote){
    const remote=Array.isArray(pkg.remoteImages)?pkg.remoteImages:[];
    if(remote.length){
-    const previewPkg={...pkg,imageUrl:(rel,useThumb)=>{
+    const previewPkg={...pkg,sourcePageUrl:pkg.sourceUrl,imageUrl:(rel,useThumb)=>{
      const item=remote[Number(rel)]||remote[0]||{};
      const raw=(useThumb&&item.thumb)?item.thumb:item.url;
      return `/api/image?url=${encodeURIComponent(raw||'')}&v=2${useThumb?'':'&full=1'}`;
@@ -563,7 +563,7 @@ function openGallery(pkg,images,index=0){
  $('#file-preview-title').innerHTML=`${icon(PACKAGE_ICON[pkg.category]||'image')}图片预览`;
  // 这一行「资产包预览 · 只读」压在画面正中，纯噪音，直接留空。
  $('#file-preview-hint').textContent='';
- stage.innerHTML=`${pkg.sourcePageUrl?`<a class="gallery-source-link" title="打开原网页" aria-label="打开原网页" href="${esc(pkg.sourcePageUrl)}" target="_blank" rel="noopener noreferrer">${icon('external')}</a>`:''}<div class="local-gallery-main" data-gallery-main data-preview-pan>
+ stage.innerHTML=`<a class="gallery-source-link" title="打开原网页" aria-label="打开原网页" target="_blank" rel="noopener noreferrer" hidden>${icon('external')}</a><div class="local-gallery-main" data-gallery-main data-preview-pan>
    <img class="local-gallery-photo" alt="" draggable="false">
    <video class="local-gallery-video" controls playsinline loop preload="auto" hidden></video>
    <iframe data-gallery-viewer title="交互式 3D 预览" allow="fullscreen" allowfullscreen hidden style="position:absolute;inset:0;width:100%;height:100%;border:0"></iframe>
@@ -572,30 +572,33 @@ function openGallery(pkg,images,index=0){
    ${pkg.note?'<div class="xhs-float-title" data-xhs-title></div>':''}
    ${pkg.note?`<div class="xhs-pager"><span data-xhs-page></span><div class="xhs-dots" data-xhs-dots></div></div>`:''}
    <div class="local-gallery-hud">
-    <button type="button" data-gallery-nav="-1" title="上一张" aria-label="上一张">‹</button>
+    ${images.length>1?`<button type="button" data-gallery-nav="-1" title="上一张" aria-label="上一张">${icon('chevron')}</button>
     <span data-gallery-page></span>
-    <button type="button" data-gallery-nav="1" title="下一张" aria-label="下一张">›</button>
-    <i class="gallery-hud-divider" aria-hidden="true"></i>
-    <button type="button" data-gallery-zoom="out" aria-label="缩小">−</button>
+    <button type="button" data-gallery-nav="1" title="下一张" aria-label="下一张">${icon('chevron')}</button>
+    <i class="gallery-hud-divider" aria-hidden="true"></i>`:''}
+    <button type="button" data-gallery-zoom="out" title="缩小" aria-label="缩小">${icon('minus')}</button>
     <span data-gallery-zoom-label>100%</span>
-    <button type="button" data-gallery-zoom="in" aria-label="放大">+</button>
+    <button type="button" data-gallery-zoom="in" title="放大" aria-label="放大">${icon('plus')}</button>
     <i class="gallery-hud-divider" aria-hidden="true"></i>
     <button type="button" data-gallery-zoom="reset" title="适应窗口" aria-label="适应窗口">${icon('scan')}</button>
+    <a data-gallery-original title="打开原图" aria-label="打开原图" target="_blank" rel="noopener noreferrer" hidden>${icon('image')}</a>
    </div>
   </div>`;
  // 本地图集将缩略图放到右栏，信息保留为可展开区域。
  if(!pkg.note&&!pkg.details){
-  aside.innerHTML='<div class="gallery-side-info"><div data-gallery-info></div></div><label class="gallery-thumb-size" title="缩略图尺寸"><span aria-hidden="true">⊞</span><input type="range" min="0" max="5" step="1" data-gallery-thumb-size aria-label="缩略图尺寸"></label>';
-  aside.classList.add('gallery-thumb-sidebar');
+  aside.innerHTML='<div class="gallery-side-info"><div data-gallery-info></div></div>';
+  if(images.length>1){
+   aside.insertAdjacentHTML('beforeend','<label class="gallery-thumb-size" title="缩略图尺寸"><span aria-hidden="true">⊞</span><input type="range" min="0" max="5" step="1" data-gallery-thumb-size aria-label="缩略图尺寸"></label>');
+   aside.classList.add('gallery-thumb-sidebar');
+  }
  }
  const strip=ensureStrip(dlg);
  const recommendationStrip=!!(pkg.relatedNotes||pkg.noteLoading);
- strip.classList.toggle('is-related-notes',recommendationStrip);
  strip.classList.remove('is-overview');
- strip.hidden=!recommendationStrip&&galleryImages.length<2;
+ strip.hidden=galleryImages.length<2;
  // 不再一次性把全部缩略图 src 写死（一条 222 张的图集会瞬间发出 222 个请求，卡住图片服务与磁盘）；
  // 改成「占位 + 滚到附近才加载」，宽度也从 256 降到 128，更快更省。
- strip.innerHTML=(recommendationStrip?[]:galleryImages).map((item,i)=>{
+ strip.innerHTML=(strip.hidden?[]:galleryImages).map((item,i)=>{
   const body=item.type==='3d'?'<strong>3D</strong>'
    :isVideoItem(item)?'<strong>VIDEO</strong>'
    :`<img data-lazy-src="${esc(packageImageUrl(pkg,item.rel,128))}" alt="" decoding="async">`;
@@ -612,11 +615,13 @@ function openGallery(pkg,images,index=0){
  }
  setupStripLazyLoad(strip);
  if(recommendationStrip){
+  const strip=pkg.relatedStrip=document.createElement('section');
+  strip.className='local-gallery-strip is-related-notes gallery-related-details';
   const label=pkg.relatedNotes?.label||'相似图文';
   strip.setAttribute('aria-label',label);
-  strip.innerHTML=`<span class="related-notes-status" role="status" aria-busy="true">正在加载${esc(label)}…</span>`;
+  strip.innerHTML=`<h3>${esc(label)}</h3><span class="related-notes-status" role="status" aria-busy="true">正在加载${esc(label)}…</span>`;
   if(pkg.relatedNotes)void (async()=>{
-   const status=strip.firstElementChild;
+   const status=strip.querySelector('.related-notes-status');
    let shown=0,attempted=false;
    for await(const notes of pkg.relatedNotes.load()){
     if(galleryPkg!==pkg||!dlg.open)return;
@@ -660,12 +665,15 @@ function openGallery(pkg,images,index=0){
  stage.querySelector('.local-gallery-photo')?.addEventListener('dragstart',event=>event.preventDefault());
  preloadGallery();
  showGalleryImage(galleryIndex,{reveal:true});
- if(!dlg.open)dlg.showModal();
+ if(!dlg.open){
+  dlg.showModal();
+  if(pkg.returnToList)dlg.addEventListener('close',pkg.returnToList,{once:true});
+ }
  lockPageScroll();
 }
 
 function ensureStrip(dlg){
- let strip=dlg.querySelector('.local-gallery-strip');
+ let strip=dlg.querySelector('.local-gallery-strip:not(.is-related-notes)');
  if(!strip){
   strip=document.createElement('div');
   strip.className='local-gallery-strip';
@@ -733,6 +741,27 @@ function showGalleryImage(index,{reveal=false}={}){
  if(!item)return;
  galleryIndex=index;
  const stage=$('#file-preview-stage'),is3d=item.type==='3d',isVideo=isVideoItem(item);
+ const sourceLink=stage?.querySelector('.gallery-source-link');
+ if(sourceLink){
+  const href=[item.pageUrl,galleryPkg.sourcePageUrl].find(value=>{
+   if(typeof value!=='string'||!/^https?:\/\//i.test(value.trim()))return false;
+   try{
+    const url=new URL(value);
+    return ![item.url,item.thumb,item.embedUrl,item.play].some(media=>{
+     try{return new URL(media).href===url.href;}catch{return false;}
+    });
+   }catch{return false;}
+  });
+  sourceLink.hidden=!href;
+  if(href){
+   sourceLink.setAttribute('href',href.trim());
+   sourceLink.dataset.pvCopy=href.trim();
+   sourceLink.dataset.pvLabel='链接';
+  }else{
+   sourceLink.removeAttribute('href');
+   delete sourceLink.dataset.pvCopy;
+  }
+ }
  const viewer=stage?.querySelector('[data-gallery-viewer]');
  if(viewer){
   viewer.hidden=!is3d;
@@ -792,6 +821,12 @@ function showGalleryImage(index,{reveal=false}={}){
  }
  const hud=stage?.querySelector('.local-gallery-hud');
  if(hud)hud.hidden=is3d||isVideo;
+ const original=hud?.querySelector('[data-gallery-original]');
+ const originalUrl=item.url||(galleryPkg.root&&!galleryPkg.remote?packageFileUrl(galleryPkg,item.rel):'');
+ if(original){
+  original.hidden=is3d||isVideo||!(/^(https?:\/\/|\/(?!\/))/i.test(originalUrl||''));
+  if(original.hidden)original.removeAttribute('href');else original.href=originalUrl;
+ }
   const img=stage?.querySelector('img');
   if(img){
    img.hidden=is3d||isVideo;
@@ -820,7 +855,7 @@ function showGalleryImage(index,{reveal=false}={}){
    img.alt=item.name;
    const url=packagePhotoUrl(galleryPkg,item.rel);
    // 当前图独立持有src，预取淘汰不会中止当前图加载。
-   img.src=url;
+   if(url)img.src=url;else img.removeAttribute('src');
   }
  }
  preloadGallery();
@@ -828,7 +863,8 @@ function showGalleryImage(index,{reveal=false}={}){
  const aside=$('#file-preview-details');
  const info=aside?.querySelector('[data-gallery-info]')||aside;
  if(info){info.classList.add('pv-sidebar');info.innerHTML=galleryInfoHtml(galleryPkg,item);}
- galleryPkg.details?.(item,galleryIndex,galleryImages.length);
+ galleryPkg.details?.(item,galleryIndex,galleryImages.length,is3d||isVideo);
+ if(galleryPkg.relatedStrip)aside?.append(galleryPkg.relatedStrip);
  if(!galleryPkg.details&&info)compactPreview(info,{...item,uid:`${galleryPkg.root||galleryPkg.title}|${item.rel}`,name:item.name||galleryPkg.title,platform:'local',assetType:'images'});
  // ⓘ 现在固定在预览弹窗头部（preview-sidebar.js），不再被搬进底部控制条 ——
  // 同一个按钮在图片 / 视频 / 3D / 图集四种形态里位置不同，根源就是这行 append。
@@ -843,7 +879,7 @@ function showGalleryImage(index,{reveal=false}={}){
  if(dots)dots.innerHTML=!galleryPkg?.noteLoading&&galleryImages.length>1&&galleryImages.length<=12
   ?galleryImages.map((_,i)=>`<i class="${i===index?'is-on':''}"></i>`).join('')
   :'';
- const strip=$('#file-preview-dialog .local-gallery-strip');
+ const strip=$('#file-preview-dialog .local-gallery-strip:not(.is-related-notes)');
  strip?.querySelector('.local-gallery-thumb.is-active')?.classList.remove('is-active');
  const active=strip?.querySelector(`[data-gallery-index="${index}"]`);
  if(active){
@@ -964,13 +1000,16 @@ function unlockPageScroll(){document.documentElement.classList.remove('file-prev
   // 文档渲染器（独立 bundle）把清理函数挂在 host 上：EPUB 的 rendition 持有 iframe 与事件，
   // 不清会一直活着。这里只认通用钩子，不 import doc-render.js，主包因此不会背 1.2MB。
   for(const node of stage.querySelectorAll('[data-doc-host]')){try{node.__avDispose?.();}catch{}}
-  for(const node of stage.querySelectorAll('img')){node.onload=null;node.onerror=null;node.removeAttribute('src');}
+  for(const node of stage.querySelectorAll('img')){
+   node.onload=null;node.onerror=null;node.removeAttribute('src');
+   if(node.dataset.previewObjectUrl)URL.revokeObjectURL(node.dataset.previewObjectUrl);
+  }
   stage.replaceChildren();
   stage.hidden=false;
   stage.classList.remove('is-gallery');
   const dlg=$('#file-preview-dialog');
   dlg?.classList.remove('is-gallery','is-xhs-note');
-  dlg?.querySelector('.local-gallery-strip')?.remove();
+  for(const strip of dlg?.querySelectorAll('.local-gallery-strip')||[])strip.remove();
   dlg?.querySelector('.gallery-thumb-sidebar')?.classList.remove('gallery-thumb-sidebar');
 }
 
@@ -1061,7 +1100,7 @@ function unlockPageScroll(){document.documentElement.classList.remove('file-prev
  }
 
  /** 解码结果（RGBA）画到 canvas。超过 8192 的图先缩再画：canvas 有尺寸上限，直接建会得到空白。 */
- function paintBitmap(stage,{width,height,data}){
+ function paintBitmap({width,height,data}){
   const scratch=document.createElement('canvas');
   scratch.width=width;scratch.height=height;
   scratch.getContext('2d').putImageData(new ImageData(data,width,height),0,0);
@@ -1072,11 +1111,10 @@ function unlockPageScroll(){document.documentElement.classList.remove('file-prev
   const ctx=canvas.getContext('2d');
   ctx.imageSmoothingQuality='high';
   ctx.drawImage(scratch,0,0,canvas.width,canvas.height);
-  canvas.className='file-preview-canvas';
-  stage.replaceChildren(canvas);
+  return canvas;
  }
 
- async function drawTga(url,stage){
+ async function drawTga(url){
   const {TGALoader}=await import('./image-decoders.js');
   const tex=await new Promise((res,rej)=>new TGALoader().load(url,res,undefined,rej));
   const image=tex.image||{};
@@ -1090,9 +1128,8 @@ function unlockPageScroll(){document.documentElement.classList.remove('file-prev
    out.data[j]=data[j];out.data[j+1]=data[j+1];out.data[j+2]=data[j+2];out.data[j+3]=data[j+3]??255;
   }
   ctx.putImageData(out,0,0);
-  canvas.className='file-preview-canvas';
-  stage.replaceChildren(canvas);
   tex.dispose?.();
+  return canvas;
 }
 
  /** 后端把浏览器解不了的格式转成 PNG：相机 RAW / AI / HEIC / DDS / PSD。 */
@@ -1192,28 +1229,43 @@ function unlockPageScroll(){document.documentElement.classList.remove('file-prev
    // 文本预览按注册表分派：43 种文本后缀与 MTL 都能看，不受 kind 取值影响。
    if(mode==='text'){await showTextPreview(file,url);return;}
    if(file.kind==='image'){
-    if(mode==='native'){
-     showOther(file,`<img class="file-preview-image" src="${url}" alt="${esc(file.name)}">`,'图片预览 · 只读');
-    }else if(/\.tga$/i.test(file.name)){
-     const stage=showOther(file,'',`正在解码 ${file.name}…`);
-     await drawTga(url,stage);
-     $('#file-preview-hint').textContent='TGA 已解码为图片 · 只读';
-    }else if(/\.(tif|tiff)$/i.test(file.name)){
-     const stage=showOther(file,'',`正在解码 ${file.name}…`);
-     const {decodeTiff}=await import('./image-decoders.js');
-     const decoded=await decodeTiff(await fetchBytes(url));
-     paintBitmap(stage,decoded);
-     $('#file-preview-hint').textContent=decoded.pages>1
-      ? `TIFF 已解码 · 共 ${decoded.pages} 页，这里只显示第 1 页`
-      : 'TIFF 已解码为图片 · 只读';
-    }else if(/\.psd$/i.test(file.name)){
-     const stage=showOther(file,'',`正在解码 ${file.name}…`);
-     const {decodePsd}=await import('./image-decoders.js');
-     const decoded=decodePsd(await fetchBytes(url));
-     paintBitmap(stage,decoded);
-     $('#file-preview-hint').textContent=`PSD 合并图像 · ${decoded.width}×${decoded.height}${decoded.bitDepth===16?' · 16 位':''}${decoded.layers?' · 只显示拼合结果':''}`;
-    }else if(mode==='thumb'){
-     showDerivedImage(file,'已由 ffmpeg 转成 PNG 预览（浏览器不认原始格式）· 只读');
+    if(['native','thumb','decode-tga','decode-tiff','decode-psd'].includes(mode)){
+     const decode=mode.startsWith('decode-');
+     const aside=$('#file-preview-details');
+     openGallery({title:file.name,category:'images',root:file.root,
+      imageUrl:()=>decode?'':mode==='thumb'?derivedImageUrl(file):url,
+      details:()=>{aside.classList.add('pv-sidebar');aside.innerHTML=detailsHtml(file);compactPreview(aside,file);},
+     },[file]);
+     if(decode){
+      const img=$('#file-preview-stage .local-gallery-photo');
+      const loading=$('#file-preview-stage .local-gallery-loading');
+      const hint=$('#file-preview-hint');
+      const current=()=>img.isConnected&&$('#file-preview-dialog').open;
+      loading.textContent=`正在解码 ${file.name}…`;
+      try{
+       let canvas,message;
+       if(mode==='decode-tga'){canvas=await drawTga(url);message='TGA 已解码为图片 · 只读';}
+       else{
+        const {decodeTiff,decodePsd}=await import('./image-decoders.js');
+        const bytes=await fetchBytes(url);
+        const decoded=mode==='decode-tiff'?await decodeTiff(bytes):decodePsd(bytes);
+        if(!current())return;
+        canvas=paintBitmap(decoded);
+        message=mode==='decode-tiff'?(decoded.pages>1?`TIFF 已解码 · 共 ${decoded.pages} 页，这里只显示第 1 页`:'TIFF 已解码为图片 · 只读'):`PSD 合并图像 · ${decoded.width}×${decoded.height}${decoded.bitDepth===16?' · 16 位':''}${decoded.layers?' · 只显示拼合结果':''}`;
+       }
+       if(!current())return;
+       const blob=await new Promise(resolve=>canvas.toBlob(resolve));
+       if(!current())return;
+       if(!blob)throw Error('无法生成图片预览');
+       img.dataset.previewObjectUrl=URL.createObjectURL(blob);
+       img.src=img.dataset.previewObjectUrl;
+       hint.textContent=message;
+      }catch(error){
+       if(!current())return;
+       loading.hidden=true;
+       hint.textContent=`解码失败：${error.message}`;
+      }
+     }
     }else{
      showOther(file,`<div class="file-preview-note">这个格式浏览器解不了：.${esc(file.ext)}。用 Photoshop 或 Krita 打开，或者先转成 PNG。</div>`,'格式不支持');
     }
@@ -1433,7 +1485,7 @@ function unlockPageScroll(){document.documentElement.classList.remove('file-prev
     return;
    }
    const overview=event.target.closest('[data-gallery-overview]');
-   if(overview){const strip=previewDialog.querySelector('.local-gallery-strip');const on=strip?.classList.toggle('is-overview');overview.setAttribute('aria-pressed',String(!!on));return;}
+   if(overview){const strip=previewDialog.querySelector('.local-gallery-strip:not(.is-related-notes)');const on=strip?.classList.toggle('is-overview');overview.setAttribute('aria-pressed',String(!!on));return;}
    const thumb=event.target.closest('[data-gallery-index]');
    if(thumb&&galleryPkg){showGalleryImage(Number(thumb.dataset.galleryIndex));return;}
    const zoom=event.target.closest('[data-gallery-zoom]');
@@ -1444,7 +1496,7 @@ function unlockPageScroll(){document.documentElement.classList.remove('file-prev
    }
   });
   previewDialog?.addEventListener('keydown',event=>{
-   if(event.target.closest('input,textarea,select')||!galleryPkg||(event.key!=='ArrowLeft'&&event.key!=='ArrowRight'))return;
+   if(event.target.closest('input,textarea,select')||!galleryPkg||galleryImages.length<2||(event.key!=='ArrowLeft'&&event.key!=='ArrowRight'))return;
    event.preventDefault();
    const next=galleryIndex+(event.key==='ArrowRight'?1:-1);
    if(next>=0&&next<galleryImages.length)showGalleryImage(next,{reveal:true});
@@ -1458,7 +1510,7 @@ function unlockPageScroll(){document.documentElement.classList.remove('file-prev
   });
  }
 
- function openImageGallery({title,images,index=0,onChange,note=false,noteLoading=false,relatedNotes,sourcePageUrl}){
+ function openImageGallery({title,images,index=0,onChange,note=false,noteLoading=false,relatedNotes,sourcePageUrl,returnToList}){
   const items=images.map((item,i)=>({...item,rel:String(i),name:item.title||`图片 ${i+1}`}));
   // v=2 与卡片缩略图保持同一套版本戳：之前服务端把一次 4xx 的图连同 7 天 max-age 一起发回去，
   // 浏览器就把「裂图」记了一周。卡片早就加了 v=2 绕开，预览和缩略图条没加，于是卡片正常、
@@ -1468,7 +1520,7 @@ function unlockPageScroll(){document.documentElement.classList.remove('file-prev
   const imgUrl=(rel,useThumb)=>{const it=items[Number(rel)]||{};const local=String(it.localThumb||'');const raw=(useThumb||noteLoading)&&local.startsWith('/api/personal-content/media?')?local:useThumb&&it.thumb?it.thumb:it.url;return /^\/(?!\/)/.test(String(raw||''))?raw:`/api/image?url=${encodeURIComponent(raw)}&v=3&preview=1${useThumb?'':'&full=1'}`;};
   const thumbUrl=rel=>imgUrl(rel,true);
   const videoUrls=rel=>{const it=items[Number(rel)]||{};return [...new Set([it.play||it.url,...(it.alternates||[])].filter(Boolean))].map(url=>/^\/(?!\/)/.test(url)?url:`/api/video?url=${encodeURIComponent(url)}`);};
-  openGallery({title,category:'images',note,noteLoading,relatedNotes,sourcePageUrl,imageUrl:imgUrl,thumbUrl,videoUrl:rel=>videoUrls(rel)[0],videoUrls,details:onChange},items,index);
+  openGallery({title,category:'images',note,noteLoading,relatedNotes,sourcePageUrl,returnToList,imageUrl:imgUrl,thumbUrl,videoUrl:rel=>videoUrls(rel)[0],videoUrls,details:onChange},items,index);
  }
  /** 右键菜单直接调动作，不再靠卡片上隐藏按钮的模拟点击。key = root|rel。 */
  function packageAction(key,action){

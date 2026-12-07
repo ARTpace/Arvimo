@@ -86,3 +86,9 @@ test('持久化：写入 → 重新创建恢复；坏存档与只读存储都不
   assert.equal(createFilterState({storage}).get().colors.length, 0);
   assert.doesNotThrow(() => createFilterState({storage: {setItem() { throw Error('quota'); }}}).set({tags: ['a']}));
 });
+
+ test('result condition fields distinguish shared drawer dimensions', () => {
+  const chips = activeFilterChips({tags:['wood'],excludeTags:['metal'],localStatus:'missing',formats:['png'],sort:'name'});
+  assert.deepEqual(chips.filter(chip => chip.id !== 'sort').map(chip => chip.field),
+    ['tags','excludeTags','formats','localStatus']);
+ });

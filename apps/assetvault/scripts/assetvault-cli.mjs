@@ -64,7 +64,7 @@ const USAGE = {
   search: 'search --q <关键词> [--platform <平台>] [--filters <JSON>] [--cursor <值>] [--limit 20]',
   get: 'get --uid <32位ID> | --url <页面地址>',
   jobs: 'jobs [--state <状态>] [--id <任务ID>] [--limit 20]',
-  enqueue: 'enqueue --models <JSON数组> --authorized [--kind <类型>] [--options <JSON>] [--folder <目录>]',
+  enqueue: 'enqueue --models <JSON数组> [--kind <类型>] [--options <JSON>] [--folder <目录>]',
   job: 'job --action cancel|retry|hold|resume|remove --id <任务ID>',
   library: 'library [--scan] [--force] [--limit 20]',
   'send-blender': 'send-blender --id <任务ID>',
@@ -104,14 +104,10 @@ async function main() {
     case 'enqueue': {
       const models = jsonArg(args.models, '--models');
       if (!Array.isArray(models)) throw new Error('--models 必须是 JSON 数组');
-      if (args.authorized !== true && args.authorized !== 'true') {
-        throw new Error('必须显式加上 --authorized，表示你已确认拥有这些模型的下载与使用授权');
-      }
       const kind = args.kind || (models[0]?.platform && PLATFORM_KINDS[models[0].platform]) || 'sketchfab';
       return json(await client.enqueueDownload({
         models,
         kind,
-        authorized: true,
         options: args.options === undefined ? undefined : jsonArg(args.options, '--options'),
         folder: args.folder === true ? undefined : args.folder,
         force: args.force === true,

@@ -7,6 +7,8 @@
 import {setTreeOpen} from './disclosure-motion.js';
 export function setupFilterDrawer() {
   const trigger = document.getElementById('filter-drawer-trigger');
+  const localTrigger = document.getElementById('local-category-trigger');
+  let opener = trigger, route;
   const drawer = document.getElementById('filter-drawer');
   const body = document.getElementById('filter-drawer-body');
   const sidebar = document.getElementById('sidebar');
@@ -29,17 +31,23 @@ export function setupFilterDrawer() {
     if (sf.parentElement !== host) host.insertBefore(sf, spacer || null);
   };
 
-  const openDrawer = () => {
+  const openDrawer = (button) => {
     if (open) return;
     clearTimeout(restoreTimer);
+    opener = button;
+    route = document.body.dataset.route;
+    const label = button.getAttribute('aria-label');
+    drawer.querySelector('[role="dialog"]').setAttribute('aria-label', label);
+    drawer.querySelector('.filter-drawer-head span').lastChild.textContent = label;
     portalToDrawer();
     drawer.inert=false;
     drawer.classList.add('open');
     drawer.setAttribute('aria-hidden', 'false');
-    trigger.setAttribute('aria-expanded', 'true');
+    opener.setAttribute('aria-expanded', 'true');
     document.documentElement.classList.add('filter-drawer-open');   // 驱动主内容右移让位（CSS）
     expandParents();
     open = true;
+    drawer.querySelector('[data-drawer-close]')?.focus({preventScroll:true});
   };
 
   // 抽屉里默认展开**父级分支**（分类/类型/…），子分组仍折叠——列表太长会拉不到底。
@@ -55,16 +63,21 @@ export function setupFilterDrawer() {
     if (!open) return;
     drawer.classList.remove('open');
     drawer.setAttribute('aria-hidden', 'true');
-    trigger.setAttribute('aria-expanded', 'false');
+    opener.setAttribute('aria-expanded', 'false');
     document.documentElement.classList.remove('filter-drawer-open');
     open = false;
     drawer.inert=true;
-    if(drawer.contains(document.activeElement))trigger.focus({preventScroll:true});
+    if(drawer.contains(document.activeElement)){
+      const target=(opener.hidden || route !== document.body.dataset.route)?document.querySelector(`nav button[data-route="${document.body.dataset.route}"]`):opener;
+      target?.focus({preventScroll:true});
+    }
     if(window.matchMedia('(prefers-reduced-motion: reduce)').matches)restoreToSidebar();
     else restoreTimer=setTimeout(restoreToSidebar,220);
   };
 
-  trigger.addEventListener('click', () => (open ? closeDrawer() : openDrawer()));
+  for (const button of [trigger, localTrigger].filter(Boolean)) {
+    button.addEventListener('click', () => (open ? closeDrawer() : openDrawer(button)));
+  }
   drawer.querySelectorAll('[data-drawer-close]').forEach((el) =>
     el.addEventListener('click', closeDrawer)
   );
@@ -74,7 +87,7 @@ export function setupFilterDrawer() {
   // 点抽屉和触发键之外的空白就收起；抽屉开着时右侧主内容被推开，点那里等同于「点外面」。
   document.addEventListener('pointerdown', (e) => {
     if (!open) return;
-    if (drawer.contains(e.target) || trigger.contains(e.target)) return;
+    if (drawer.contains(e.target) || opener.contains(e.target)) return;
     const chrome = document.getElementById('arvimo-window-chrome');
     if (chrome) {
       if (e.composedPath().includes(chrome)) return;
@@ -87,13 +100,8 @@ export function setupFilterDrawer() {
     closeDrawer();
   }, true);
 
-  // 用户在抽屉开着时把侧栏展开：先把分类移回侧栏并关抽屉，避免分类卡在抽屉里。
-  const narrow = window.matchMedia('(max-width:780px)');
-  const syncDrawer = () => {
-    if (document.body.dataset.route === 'canvas' && open) closeDrawer();
-  };
-  const mo = new MutationObserver(syncDrawer);
-  mo.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] });
+  const mo = new window.MutationObserver(() => {
+    if (open && document.body.dataset.route !== route) closeDrawer();
+  });
   mo.observe(document.body, { attributes: true, attributeFilter: ['data-route'] });
-  narrow.addEventListener('change', syncDrawer);
 }

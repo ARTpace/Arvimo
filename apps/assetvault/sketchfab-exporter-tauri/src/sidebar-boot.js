@@ -1,4 +1,4 @@
-/* 首帧脚本：在 <head> 里同步执行，早于第一次绘制，先把「侧边栏折叠态」挂到 <html> 上。
+/* 首帧脚本：在 <head> 里同步执行，早于第一次绘制，先把导航布局和左栏折叠态挂到 <html> 上。
  *
  * 为什么不是内联 <script>：页面 CSP 是 `script-src 'self'`，内联脚本会被直接拒绝执行
  * （只在控制台留一条 Refused to execute inline script），结果就是 -- 每次刷新都要等
@@ -9,10 +9,13 @@
  *
  * KEY 与 sidebar-collapse.js 共用；那边负责交互与最终状态，这里只负责「首帧别画错」。
  */
+let topNavigation = true;
 try {
-  if (localStorage.getItem('av:sidebar:collapsed') === '1') {
+  topNavigation = localStorage.getItem('av:navigation-layout') !== 'left';
+  if (!topNavigation && localStorage.getItem('av:sidebar:collapsed') === '1') {
     document.documentElement.classList.add('side-collapsed');
   }
-} catch (e) {
-  // 隐私模式 / 存储被禁用时读不到，按展开态画即可，交互时 sidebar-collapse.js 会再判一次。
+} catch {
+  // 存储不可用时仍可使用默认布局。
 }
+document.documentElement.classList.toggle('nav-top', topNavigation);

@@ -94,5 +94,40 @@ export function createFileOrganizeUi({esc,toast,onOrganized}) {
       run(()=>move(from,(to?to+'/':'')+from.split('/').at(-1)));
     });
   }
-  return {async open(root){ensure();if(busy)return;folder=root;rel='';offset=0;if(!dialog.open)dialog.showModal();await run(async()=>{status('正在读取目录…');await refresh();status('');});}};
+  async function open(root){ensure();if(busy)return;folder=root;rel='';offset=0;if(!dialog.open)dialog.showModal();await run(async()=>{status('正在读取目录…');await refresh();status('');});}
+  let picking=false;
+  async function moveSelected(root, sources, pickFolder, isCurrent) {
+    if(busy||picking)return;
+    picking=true;
+    try {
+      const target=await pickFolder(root);
+      if(!target||!isCurrent())return;
+      const normalize=value=>value.replace(/\\/g,'/').replace(/\/+$/,'');
+      const base=normalize(root), dir=normalize(target);
+      if(dir.toLowerCase()!==base.toLowerCase()&&!dir.toLowerCase().startsWith(base.toLowerCase()+'/'))throw Error('请选择同一素材根目录内的目标文件夹');
+      const dest=dir.slice(base.length).replace(/^\//,'');
+      const plans=sources.map(from=>({from,to:[dest,from.split('/').at(-1)].filter(Boolean).join('/')}));
+      if(new Set(plans.map(plan=>plan.to.toLowerCase())).size!==plans.length)throw Error('所选文件在目标目录中会重名，请分开移动');
+      folder=root;
+      const previews=[];
+      for(const plan of plans)previews.push(await api('preview',plan));
+      if(!isCurrent())return;
+      const warnings=[...new Set(previews.flatMap(preview=>preview.warnings||[]))];
+      if(!await askConfirm({title:'移动磁盘文件',message:`将 ${plans.length} 个原文件移动到：\n${target}\n同名文件不会覆盖，可在整理记录中逐项撤销。${warnings.length?'\n'+warnings.join('\n'):''}`,confirmText:'移动磁盘文件'}))return;
+      if(!isCurrent())return;
+      let completed=0,syncFailed=false;
+      try {
+        for(const plan of plans){
+          const result=await api('move',{...plan,acceptReferenceRisk:warnings.length>0});
+          completed++;
+          try{await onOrganized?.(result);}catch{syncFailed=true;}
+        }
+      }catch(error){toast?.(`已移动 ${completed}/${plans.length} 个文件，已停止：${error.message}`);}
+      if(completed){
+        await open(root);
+        status(`已移动 ${completed}/${plans.length} 个文件，可在下方撤销。${syncFailed?'部分界面定位未刷新，请重新扫描。':''}`);
+      }
+    }finally{picking=false;}
+  }
+  return {open,moveSelected};
 }

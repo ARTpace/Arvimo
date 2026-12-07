@@ -8,6 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
+import {assembleLibraryStyles} from './lib/library-styles.mjs';
 
 const read = (root, rel) => {
   try { return fs.readFileSync(path.join(root, rel), 'utf8'); } catch { return ''; }
@@ -76,7 +77,9 @@ export async function checkFrontendArtifacts({report, group, log, root, base}) {
   }
 
   // B2 变量闭环：css 用到但没人写的 --av-* → 那块永远透不出来。
-  const css = read(root, 'src/library/app.css');
+  // 卡片样式已拆到 cards/*.css，构建时按 @card-style 原位拼装进 app.css；检查按最终产物口径。
+  let css = read(root, 'src/library/app.css');
+  try { css = assembleLibraryStyles(); } catch (error) { log(`  （样式拼装失败，退回 app.css：${error.message}）`); }
   const appearance = read(root, 'src/library/appearance.js');
   const used = new Set([...css.matchAll(/var\((--av-[a-z-]+)/g)].map(m => m[1]));
   const defined = new Set([...appearance.matchAll(/setProperty\('(--av-[a-z-]+)'/g)].map(m => m[1]));
@@ -163,7 +166,10 @@ export async function checkInteractionGuards({report, group, log, root, base, ap
   // 再套 /api/image?url= 会被图床白名单拒掉（卡片变成裂图）。判据只盯「碰本地缩略图却没写同源守卫」的文件。
   const GUARD = /\^\\\/\(\?!\\\/\)|isSameOriginImage|isLocalUrl|SAME_ORIGIN/;
   const risky = files.filter(f => f !== 'image-src.js' && (() => {
-    const src = read(root, `src/library/${f}`);
+    // 只看真实代码：说明注释里同时提到两种 URL 是正常文档，不算风险。
+    const src = read(root, `src/library/${f}`)
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/^\s*\/\/.*$/gm, '');
     return src.includes('/api/local/thumb') && src.includes('/api/image?url=') && !GUARD.test(src);
   })());
   const hasThumbSrc = /export\s+function\s+thumbSrc|export\s+const\s+thumbSrc/.test(imageSrc);

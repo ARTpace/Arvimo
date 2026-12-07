@@ -161,10 +161,10 @@ test('命令条：1440 不折行、图标带悬停短标签、长状态压成「
     '窄屏兜底折行要留在 1180 以下');
 
   // 4) 动作键用可见短标签替换原来的 .vh 长文字。
-  for (const [id, text] of [['local-rescan', '扫描'], ['tag-all', 'AI 标签'], ['tag-manage', '标签']]) {
+  for (const [id, text] of [['local-rescan', '扫描'], ['tag-all', '视觉标签'], ['tag-manage', '标签']]) {
     assert.match(html, new RegExp(`id="${id}"[\\s\\S]{0,160}class="tb-label">${text}<`), `${id} 缺短标签`);
   }
-  assert.match(read('board-hub.js'), /class="tb-label">画板</, '画板入口也要短标签');
+  assert.match(html, /id="bd-quick-btn"[^>]*>[\s\S]{0,160}class="tb-label">画板</, '画板入口也要短标签');
 
   // 5) 磁盘包数只留图标 + 数字，整句进 title（以前一个人独吞 18ch，把动作键全推到右边）。
   assert.match(app, /status\.title=title/, '完整说明要进 title');

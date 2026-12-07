@@ -12,6 +12,8 @@ import {userMetaFor} from './library-state.js';
 import {uiElementSlot} from './ui-element-preview.js';
 import {registerFavoriteTarget,favoriteButtonHtml} from './favorite-targets.js';
 import {formatKind,canPreviewModelInViewer} from './format-registry.js';
+import {jobKindOf} from './platforms.js';
+import {ACTIVE,WAITING,STATE_LABELS} from './download-progress.js';
 
 /** /api/local/thumb 只对光栅图出 PNG；模型等非图片格式会回退成原始二进制流，
  *  <img> 拿到的不是图片，必然裂图（2026-11-14）。这类资产直接给格式占位，不发无效请求。
@@ -75,6 +77,29 @@ function sameMaterialTier(job,m){
  if(fmt==='SBSAR')return true;
  return (job.options?.resolution||'2K')===(m.materialResolution||'2K');
 }
+function matchesDownloadTier(job,m){
+ if(m.platform==='civitai')return String(job.versionId||'')===String(m.versionId||'')&&String(job.fileId||'')===String(m.fileId||m.civitaiFiles?.[0]?.id||'');
+ if(isFsSkybox(m)||isMaterial(m)&&m.platform==='freestylized')return (job.options?.resolution||'2K')===(m.materialResolution||'2K');
+ if(isHdri(m))return (job.options?.resolution||'2K')===(m.materialResolution||'2K');
+ return !isMaterial(m)||sameMaterialTier(job,m);
+}
+function discoveryJobs(jobs,m){
+ const platform=m.platform||'sketchfab',kind=jobKindOf([m]);
+ return jobs.filter(j=>j.uid===m.uid&&j.platform===platform&&j.kind===kind);
+}
+function discoveryDownloadState(jobs,m){
+ const matching=discoveryJobs(jobs,m).filter(j=>matchesDownloadTier(j,m));
+ const busy=matching.findLast(j=>ACTIVE.has(j.state)||WAITING.has(j.state));
+ if(busy)return {job:busy,label:STATE_LABELS[busy.state],icon:'clock'};
+ const saved=matching.findLast(j=>j.state==='saved'&&j.fileExists===true&&j.filePath&&j.id);
+ if(saved)return {job:saved,action:'reveal-download',label:'打开下载文件位置',icon:'folder'};
+ const last=matching.at(-1);
+ // ponytail: 不猜旧任务的输出变体或可续传路径；有残留文件或多个失败目标就留给下载管理。
+ if(last?.id&&!last.fileExists&&['failed','interrupted'].includes(last.state)&&matching.filter(j=>['failed','interrupted'].includes(j.state)).length===1){
+  return {job:last,action:'retry-discovery-download',label:`${STATE_LABELS[last.state]}，重试`,icon:'rotate'};
+ }
+ return null;
+}
 function materialFormatSelect(m){
  if(m.platform!=='ambientcg'||!isMaterial(m)||m.sourceType==='substance')return '';
  const current=materialFormat(m);
@@ -95,20 +120,24 @@ function civitaiFileSelect(m){
 function card(m,{gallery=false}={}){
  if(m.albumPackage&&albumCard&&state?.filter!=='trash')return albumCard(m);
  const pictureMode=state.route==='discover'&&m.platform==='artstation'&&!state.modelOnly;
- const art=m.platform==='artstation',art3d=art&&artstationUI().has3dScene(m),saved=state.favorites.has(m.uid),selected=state.selected.has(m.uid),backendJobs=downloadsUI()?.jobs||[],task=backendJobs.findLast(t=>t.uid===m.uid)||state.tasks.findLast(t=>t.uid===m.uid);
+ const art=m.platform==='artstation',art3d=art&&artstationUI().has3dScene(m),saved=state.favorites.has(m.uid),selected=state.selected.has(m.uid),backendJobs=downloadsUI()?.jobs||[];
+ const discover=state.route==='discover'&&!isVisitor;
+ const taskState=discover?discoveryDownloadState(backendJobs,m):null;
+ const cardJobs=discover?discoveryJobs(backendJobs,m):backendJobs;
+ const task=discover?null:backendJobs.findLast(t=>t.uid===m.uid)||state.tasks.findLast(t=>t.uid===m.uid);
  // 所有模型平台（含 ArtStation 图片模式）都登记成可收藏目标：图片模式以前不画心形键，
  // 现在统一补上，且 collect() 能通过 findModel 的兜底真正把这条记录留在资产库里。
  registerFavoriteTarget(m.uid,m);
  // 有精度选择的资产（材质/HDRI/天空盒），「已下载」必须按精度对上：8K 下载过不代表 2K 也
  // 有了。历史任务没记精度的一律视为默认 2K，老记录不会集体变灰。
  const hasResSelect=isMaterial(m)||isHdri(m)||isFsSkybox(m);
- const savedJob=backendJobs.findLast(t=>t.uid===m.uid&&t.state==='saved'&&t.fileExists!==false&&t.id&&(!hasResSelect||sameMaterialTier(t,m)));
+ const savedJob=cardJobs.findLast(t=>t.uid===m.uid&&t.state==='saved'&&t.fileExists!==false&&t.id&&(discover?matchesDownloadTier(t,m):!hasResSelect||sameMaterialTier(t,m)));
  const pulse=queuePulse.has(m.uid)&&Date.now()-queuePulse.get(m.uid)<6000;
  const busy=pulse||task&&['queued','held','retry_wait','running','transferring','validating','saving','cancelling'].includes(task.state),downloaded=!!savedJob||task&&task.fileExists!==false&&['saved','sent'].includes(task.state)&&(!hasResSelect||sameMaterialTier(task,m));
  // 已下载的精度集合：喂给精度下拉打勾用。与 savedJob 同一判据（saved + 文件还在），
  // 只是不收窄到当前所选精度——四档里哪几档下过都要标出来。SBSAR 与 JPG 分开计。
  const fmt=materialFormat(m);
- const downloadedRes=hasResSelect?new Set(backendJobs.filter(t=>t.uid===m.uid&&t.state==='saved'&&t.fileExists!==false&&t.id&&(t.options?.textureFormat||'JPG')===fmt).map(t=>t.options?.resolution||'2K')):new Set();
+ const downloadedRes=hasResSelect?new Set(cardJobs.filter(t=>t.uid===m.uid&&t.state==='saved'&&t.fileExists!==false&&t.id&&(t.options?.textureFormat||'JPG')===fmt).map(t=>t.options?.resolution||'2K')):new Set();
  // 媒体区的入口两种视图都有：有 Marmoset 场景的开 3D 预览弹窗，纯图片作品直接开官方作品页
  // ——没有场景的图片套一层弹窗等于白点，用户要的是这张图的出处。
  // Poly Haven 只有 models 有网格可转，HDRI 是全景图、贴图是平铺图，转不了视角就别写「3D 预览」。
@@ -136,20 +165,23 @@ function card(m,{gallery=false}={}){
     const materialResolution=materialFormatSelect(m)+materialResolutionSelect(m,downloadedRes)+civitaiFileSelect(m);
  // 访客的下载键永远是「下载到我这台电脑」：主机上已有副本只意味着这次可以直传、不用重新下载，
  // 不该把按钮变成「已下载」并禁用——那会让访客以为文件已经在自己的电脑里。
- const dlBusy=busy,dlDisabled=busy||(!isVisitor&&downloaded);
- const dlTitle=busy?'队列中':isVisitor?(savedJob?'主机已有副本，直接传输到这台电脑':'下载到这台电脑'):'下载到本地';
- const dlLabel=busy?'队列':isVisitor?'下载到本机':'下载';
- const dlAria=isVisitor?'下载到这台电脑':busy?'队列中':'下载到本地';
+ const dlBusy=!!(busy||taskState&&!taskState.action);
+ const dlTitle=busy?'队列中':taskState?.label||(isVisitor?(savedJob?'主机已有副本，直接传输到这台电脑':'下载到这台电脑'):'下载到本地');
+ const dlLabel=taskState?.label||(busy?'队列':isVisitor?'下载到本机':'下载');
+ const dlAria=isVisitor?'下载到这台电脑':dlTitle;
+ const dlIcon=dlBusy?'clock':taskState?.icon||'download';
+ const dlAttrs=`data-action="${busy?'download':taskState?.action||'download'}" data-uid="${esc(m.uid)}"${discover?` data-discovery-download="${esc(m.platform||'sketchfab')}"`:''}${taskState?.job.id?` data-id="${esc(taskState.job.id)}"`:''} ${dlBusy?'disabled':''} title="${dlTitle}" aria-label="${dlAria}"`;
+ const showDownload=m.platform!=='local'&&(!(downloaded&&!isVisitor)||!!taskState);
  // 已下载的资产不再显示那个不能点的「✓ 已下载」键（2026-10-29 用户要求）：
  // 封面上只剩一个「发送到」键 —— 已下载的资产唯一还需要做的就是导出到别的软件。
  // 本地素材（platform='local'）文件就在本机，没有「下载」这个动作可做：给它一颗点了必然失败的键
 // 只会误导，直接不渲染 —— 打开/预览走封面热区。
-const downloadButton=(downloaded&&!isVisitor)||m.platform==='local'?'':`<button class="card-download${dlBusy?' busy':''}" data-action="download" data-uid="${m.uid}" ${dlDisabled?'disabled':''} title="${dlTitle}" aria-label="${dlAria}">${icon(busy?'clock':'download')}<span>${dlLabel}</span></button>`;
+ const downloadButton=showDownload?`<button class="card-download${dlBusy?' busy':''}" ${dlAttrs}>${icon(dlIcon)}<span>${dlLabel}</span></button>`:'';
  // 发现页瀑布流：`.card-bottom` 整块是 display:none，底栏那颗下载键会跟着消失，
  // 于是封面右下角补一颗悬浮键。沿用封面上其它图标（收藏 / 信息）的语言 ——
  // 无底无边框、只在卡片 hover（或选中 / 键盘聚焦）时浮现，已下载与本地素材不再给键。
- const galleryDownload=gallery&&state.route==='discover'&&!(downloaded&&!isVisitor)&&m.platform!=='local'
-  ?`<button class="card-dl${dlBusy?' busy':''}" data-action="download" data-uid="${m.uid}" ${dlDisabled?'disabled':''} title="${dlTitle}" aria-label="${dlAria}">${icon(dlBusy?'clock':'download')}</button>`:'';
+ const galleryDownload=gallery&&state.route==='discover'&&showDownload
+  ?`<button class="card-dl${dlBusy?' busy':''}" ${dlAttrs}>${icon(dlIcon)}</button>`:'';
  // meta 一行化：作者与平台标签重复时（如 ambientCG）不再显示，只留「标题 · 作者 · 许可」。
  const byline=m.author&&m.author.trim()!==platformLabel(m.platform)?authorButton(m,'card-byline'):'';
  // 左上角只放资源类型标志（模型/材质/HDRI/天空盒…）。下载与导出状态由左下角「已加入模型库」、
@@ -206,7 +238,7 @@ const downloadButton=(downloaded&&!isVisitor)||m.platform==='local'?'':`<button 
     :m.thumbnail&&!noCover?cardMedia({src:esc(imageUrl(m,{gallery})),alt:esc(m.name),className:modelCover?'thumbnail model-thumb':'thumbnail'}):cardMedia({icon:icon('cube'),text:coverText});
   // UI 元素卡片的封面上不能盖热区：那层 .preview-hit 会把指针全吃掉，组件本身就点不动了。
   // 交互留给组件自己（悬停 / 按下都有真实反馈），打开信息弹窗走这颗悬浮键 —— 只占底部一小条，
-  // 不挡组件的中部操作；标题键同样能开弹窗，键盘与触屏都有入口。
+  // 不挡组件的中部操作；这颗按钮也可用键盘与触屏激活。
   const uiOpen=isUiElement?`<button class="ui-element-open" data-action="preview" data-uid="${m.uid}" title="查看 UI 信息并复制代码" aria-label="查看 ${esc(m.name)} 的信息与代码">${icon('scan')}<span>查看信息 · 代码</span></button>`:'';
   const previewHit=isUiElement?uiOpen:`<button class="preview-hit" data-action="preview" data-uid="${m.uid}" aria-label="${previewLabel} ${esc(m.name)}"></button>`;
   return assetCard({
@@ -215,7 +247,7 @@ const downloadButton=(downloaded&&!isVisitor)||m.platform==='local'?'':`<button 
   className:[selected?'selected':'',needsFullThumb(m)?'thumb-contain':'',isUiElement?'ui-element-card':''].filter(Boolean).join(' '),
   media,
  overlay:`${typeLabel}${selectLabel}${state.filter==='trash'?'':previewHit+favoriteButton+factsBtn}`,
- titleAttrs:state.filter==='trash'?'':`title="${esc(m.name)}" data-action="preview" data-uid="${m.uid}"`,
+ titleAttrs:state.filter==='trash'?'':`title="${esc(m.name)}"${state.route==='discover'?'':` data-action="preview" data-uid="${m.uid}"`}`,
  title:esc(m.name),
  // 图片类资产常常没有作者，占位「未知作者」不如直接让位给来源平台名。
  byline:((imageLike&&!(m.author||'').trim())?'':byline)+sourceBadge,
@@ -228,5 +260,5 @@ const downloadButton=(downloaded&&!isVisitor)||m.platform==='local'?'':`<button 
  actions:state.filter==='trash'?(isVisitor?'':trashActions):`${state.route!=='discover'?exportControl:''}${downloadButton}`,
 });
 }
- return {imageUrl,card,materialResolutionSelect,materialFormatSelect,civitaiFileSelect};
+ return {imageUrl,card,materialResolutionSelect,materialFormatSelect,civitaiFileSelect,discoveryDownloadState};
 }

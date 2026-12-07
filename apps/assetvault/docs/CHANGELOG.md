@@ -2,6 +2,52 @@
 
 功能与修复的版本记录。README 只保留「是什么、怎么用」，详细变更集中在此。
 
+## 3.34.3（下载自动入库；包内 info.json 自带平台身份，搬目录也认得出）
+
+- 修：`POST /api/downloads/tasks` 只入队、从不写资产库。界面下载会先 `collectModels()` 登记，
+  所以有平台卡；MCP / CLI 直接提交任务时跳过这一步，落盘的包在扫描侧只能当「未登记」素材包显示
+  （贴图被当图集拼宫格、平台缩略图与作者信息全丢）。现在路由在入队成功后把 `input.models` 里的
+  合法 uid（32 位 hex、非访客请求、未在库中）按 `asset:add` 补登记，UI / CLI / MCP 三个入口一致。
+  启动时还会把 `state === 'saved'` 的历史下载任务补登记一次，已出现的「未登记」卡片重启后自愈。
+- 用户域字段（评分 / 备注 / 标签 / 收藏）不受影响；已存在的 uid 一律跳过，不会覆盖现有记录。
+- 改：身份以目录为准。模型包保存后把 `platform` / `license` / `assetType` 补进包内
+  `info.json`；老包没有 `platform` 时按 `source_url` 推断。扫描遇到「有 uid + 平台身份、但库里没有」
+  的包会先按 `asset:add` 补登记再出卡，所以整理、搬目录、换机器或重建资产库后仍是平台卡，
+  不再退化成「未登记」素材包。只查本批 uid（`WHERE uid IN …`），不整表扫记录。
+- 修：被搬走的包在下次扫描时会把记录里的失效 `filePath` / 本地缩略图修回当前路径
+  （平台外链不动），同一 uid 始终只有一张平台卡。
+
+## 3.34.2（下载默认 GLB；补齐「转换 FBX」后端）
+
+- 修：后端 `exportOptions()` 默认格式仍是 `fbx`，与 3.2.0 起文档与前端声明的「GLB（默认）」相反，
+  普通下载会多跑一遍本机 Blender 转换；「发送到 Blender」也因此先转 FBX 再导入。现在默认 `glb`，
+  `openInBlender` 强制 `folder + glb`，FBX 仅在导出设置里显式选择时才转换。
+- 修：前端「转换 FBX」按钮与 `/api/downloads/tasks/:id/convert-fbx` 路由早已存在，但
+  `DownloadManager.convertFbx()` 从未实现，点击只会 500。现已补齐：结果写到交付目录的 `fbx/`
+  子目录，`job.fbx` 记录 running/saved/failed 三段状态，原 GLB 与校验信息不动；无 Blender、
+  重复点击、转换失败分别有明确状态，服务关闭会中断进行中的转换。
+- 修：`library-view.js` 的图站卡片、画板封面与大图兜底手工拼 `/api/image?url=`，没有同源守卫，
+  本地缩略图 `/api/local/thumb` 或 `/api/personal-content/media` 地址被再包一层会被图床白名单拒掉。
+  统一走 `proxyImage()`：同源与 `data:` 直出，只有远端 URL 才进代理。
+- 自检：瀑布流守卫对齐 2026-11 的设计变更（1:1 占位保证懒加载图有高度，`load` 后内联原图比例；
+  不再主动 `decode` 绕过 lazy）。`test/library-preview-stage.test.js` 与 self-check 同步改口径。
+- 自检：Node 24 起 `node --test` 默认输出由 TAP 换成 spec，关键回归子集解析不到 `# pass/# fail`
+  而误报全部文件失败；固定 `--test-reporter=tap`。卡片样式拆分后，主题相关检查改按
+  `assembleLibraryStyles()` 的最终产物口径。
+- 修：图片包在自己的 `info.json` 里明确写了 `kind:'images'`，却被平台默认规则（Sketchfab → 模型、
+  ArtStation 无 Marmoset 标记时同理）改判成 3D 模型，图集卡片进错类型树。现在显式 `images`
+  优先于平台默认；`documents` 维持原逻辑。
+- 修：`library-progress` / `library-card-scope` / `library-remote-thumb-fallback` 三处防护同步到
+  当前实现：任务目录按落库快照计算、app.js 新依赖（`cardGroups`/`materialGroups`）补进测试上下文、
+  Windows 下临时目录清理加 `maxRetries`。
+- 改：MCP / CLI 入队下载不再要求 `authorized` 标志（客户端统一带上，服务端字段不变）；
+  `enqueue_download` 的工具 schema、CLI 帮助与 `docs/ai-bridge.md` 同步更新。
+- 修：`ai-client.mjs` 首次并发请求时机器令牌尚未读完，第二个请求直接裸发，CLI / MCP 的
+  `status`、`get_capabilities` 偶发 401「请先登录」。改为缓存读取中的 Promise，所有请求等同一份结果。
+- 验证：library-downloads / library-folder-output / library-preview-stage / library-fbx /
+  library-blender-send / library-download-card 共 56 例全过；分类与图集相关 11 个文件 88 例全过；
+  self-check（bundled Node 22 + `--skip-platforms`）由 9 FAIL 降到 0。
+
 ## 3.34.1（删除文件：删后刷新复活与假报已删除）
 
 - 修：回收站「彻底删除记录」后刷新，资产又回到库里。彻底删除走 `/api/library/assets/remove`

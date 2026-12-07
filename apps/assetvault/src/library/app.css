@@ -835,7 +835,7 @@ details[open]>.fab-cat-head>.fab-cat-caret::before{transform:rotate(45deg)}
 .xhs-move-dialog{padding:20px;width:min(440px,calc(100vw - 32px));max-height:70vh;border:1px solid var(--av-line,#33454f);border-radius:16px;background:var(--av-panel-solid,#182022);color:inherit}
 .xhs-move-dialog::backdrop{background:#0006}
 .xhs-move-dialog header{display:flex;justify-content:space-between;align-items:center;gap:12px}
-.xhs-move-dialog p{font-size:12px;line-height:1.6;color:var(--av-muted,#94a0ad)}
+.xhs-move-dialog p{font-size:12px;line-height:1.6;color:var(--muted,#94a0ad)}
 .xhs-move-dialog [data-albums]{display:flex;flex-direction:column;gap:8px;max-height:45vh;overflow:auto}
 .xhs-move-dialog [data-albums] button{text-align:left}
 .xhs-move-dialog input{width:100%;padding:9px 11px;border:1px solid var(--av-line,#33454f);border-radius:8px;background:var(--av-field,#10161f);color:inherit;margin-bottom:10px}
@@ -917,7 +917,7 @@ details[open]>.fab-cat-head>.fab-cat-caret::before{transform:rotate(45deg)}
 @keyframes xcxPulse{0%,100%{box-shadow:0 0 0 2px var(--av-panel-raised,#141c26),0 0 0 0 color-mix(in srgb,var(--accent,#c9f581) 30%,transparent)}50%{box-shadow:0 0 0 2px var(--av-panel-raised,#141c26),0 0 0 7px transparent}}
 @media(prefers-reduced-motion:reduce){.xcx-schedule.is-saving::after,.xcx-schedule.is-saving .xcx-sched-dot{animation:none}.xcx-schedule,.xcx-sched-body,.xcx-pane,.xcx-rail-mark.is-next{animation:none}.xcx-seg-thumb,.xcx-sched-track,.xcx-sched-track i,.xcx-rail-mark{transition:none}}.history-compact-row{display:flex;align-items:center;gap:12px;min-width:0;min-height:30px}
 html[data-theme=light] .xcx-clockbox input[type=time]::-webkit-calendar-picker-indicator{filter:none;opacity:.45}
-.history-compact-label{display:flex;align-items:center;gap:6px;flex-shrink:0;font-size:11px;color:var(--av-muted,#82909d)}
+.history-compact-label{display:flex;align-items:center;gap:6px;flex-shrink:0;font-size:11px;color:var(--muted,#82909d)}
 .history-compact-label i{width:13px;height:13px}
 .history-compact-items{display:flex;align-items:center;gap:7px;flex:1;min-width:0;overflow:hidden}
 .history-compact-items>button{flex:0 1 auto;padding:4px 9px;font-size:11px;white-space:nowrap;overflow:hidden}
@@ -1861,12 +1861,12 @@ html.side-collapsed #filter-drawer-trigger:hover i{transform:scale(1.08)}
 html.side-collapsed{--side-rail:54px}
 @media(max-width:780px){:root{--side-rail:54px;--drawer-w:min(240px,calc(100vw - var(--side-rail) - 12px))}}
 #sidebar #side-filters{display:none!important}
-body .search-field #filter-drawer-trigger{display:inline-flex;width:36px;height:36px;flex:0 0 36px;margin:0 6px 0 0;padding:8px;color:#9fb0c0;border-radius:8px}
-.search-field #filter-drawer-trigger[aria-expanded="true"]{background:color-mix(in srgb,var(--accent,#c9f581) 9%,transparent);color:var(--accent)}
+body .search-refinements #filter-drawer-trigger{display:inline-flex;width:36px;height:36px;flex:0 0 36px;margin:0 6px 0 0;padding:8px;color:#9fb0c0;border-radius:8px}
+.search-refinements #filter-drawer-trigger[aria-expanded="true"]{background:color-mix(in srgb,var(--accent,#c9f581) 9%,transparent);color:var(--accent)}
 /* 抽屉贴着折叠侧栏右缘展开：容器从 54px 起且 overflow:hidden，滑入动画被裁在侧栏右侧，视觉上像从侧栏背后抽出，全程不挡侧栏按键。 */
 .filter-drawer{position:fixed;inset:0 0 0 var(--side-rail);overflow:hidden;z-index:60;visibility:hidden;pointer-events:none;transition:visibility 0s linear .28s}
 .filter-drawer.open{visibility:visible;transition:visibility 0s}
-body:has(#arvimo-window-chrome) .filter-drawer{top:44px}
+html:not(.nav-top) body:has(#arvimo-window-chrome) .filter-drawer{top:44px}
 .filter-drawer-panel{position:absolute;top:0;left:0;bottom:0;width:var(--drawer-w);pointer-events:auto;background:var(--av-field,#0b1016);border-right:1px solid var(--av-line,#223042);box-shadow:2px 0 24px #00000066;transform:translateX(-100%);transition:transform var(--dur-3) cubic-bezier(.4,0,.2,1);display:flex;flex-direction:column;padding:8px 12px}
 .filter-drawer.open .filter-drawer-panel{transform:translateX(0)}
 /* 主内容让位：抽屉开着时整体右移，露出完整搜索/内容区，二者可同时操作。
@@ -2775,13 +2775,13 @@ textarea{font-size:var(--ui-body);line-height:1.6}
 #local-toolbar #sort,
 #local-toolbar #reset-local-filters{display:none!important}
 /* dock 在命令条里退掉自身边框/底色，只作图标容器 */
-#local-toolbar .fd-dock{flex:0 0 auto; flex-basis:auto!important; background:none; border:0;
+#search-refinements .fd-dock{flex:0 0 auto; flex-basis:auto!important; background:none; border:0;
   padding:0; gap:8px; margin-right:4px; min-height:40px; align-items:center}
 /* 筛选维度全收进抽屉（2026-11-12）：命令条只留一颗「筛选」键，抽屉里左边一列维度、
    右边当前维度的面板、下面是已选条件条。切换维度不再退出重进，条件也不摊在命令条上。 */
-#local-toolbar .fd-expand.is-active{color:#eef3fa}
-#local-toolbar .fd-expand.is-active i{color:var(--accent)}
-#local-toolbar .fd-expand-count{
+#search-refinements .fd-expand.is-active{color:#eef3fa}
+#search-refinements .fd-expand.is-active i{color:var(--accent)}
+#search-refinements .fd-expand-count{
   position:absolute; top:1px; right:1px; min-width:15px; height:15px; padding:0 4px;
   border-radius:8px; background:var(--accent); color:#0d141c;
   font-size:9px; font-weight:800; line-height:15px; text-align:center;
@@ -2848,7 +2848,7 @@ textarea{font-size:var(--ui-body);line-height:1.6}
 }
 #local-toolbar .fd-sep{margin:0 9px; height:24px}
 /* 没有激活筛选时，排序后面那条竖线后面什么都没有 —— 留着像半截断掉的隔断，收起来。 */
-#local-toolbar .fd-dock:not(:has(.fd-active:not([hidden]))) .fd-sort~.fd-sep{display:none}
+#search-refinements .fd-dock:not(:has(.fd-active:not([hidden]))) .fd-sort~.fd-sep{display:none}
 #local-toolbar .fd-active{
   flex:0 1 auto; flex-wrap:nowrap!important; max-width:min(38vw,460px);
   overflow-x:auto; overflow-y:hidden; scrollbar-width:none;
@@ -2865,7 +2865,7 @@ textarea{font-size:var(--ui-body);line-height:1.6}
 #local-toolbar #filter-dock{order:1; flex:0 1 auto; min-width:0}
 /* 排序常在最左：它是「怎么读这批资产」的入口，放在筛选维度之前（2026-11-12 要求）。
    原来靠 margin-left:auto 推开右簇，现在右簇的留白交给 #local-results。 */
-#local-toolbar .fd-sort{order:0; margin-left:0; margin-right:2px}
+#search-refinements .fd-sort{order:0; margin-left:0; margin-right:2px}
 #local-toolbar #local-results{order:7; margin-left:auto}
 #local-toolbar #local-file-status{order:8; margin-left:2px}
 #local-toolbar #local-translation{order:9; margin-left:10px}
@@ -2878,46 +2878,46 @@ textarea{font-size:var(--ui-body);line-height:1.6}
 #local-toolbar .display-tools{order:15; margin-left:6px}
 
 /* ---- 排序：按键 + 下拉菜单（替换原来高亮的「最近」文字） ---- */
-#local-toolbar .fd-sort{position:relative; flex:0 0 auto; display:flex; align-items:center}
+#search-refinements .fd-sort{position:relative; flex:0 0 auto; display:flex; align-items:center}
 /* 去胶囊底：默认态与左边 7 颗图标同一种「无框」语言，一行才不会被切成一截一截的。
    当前排序名仍然常显（2 字），只是不再靠一块灰底强调。 */
-#local-toolbar .fd-sort-trigger{
+#search-refinements .fd-sort-trigger{
   display:inline-flex; align-items:center; gap:5px;
   height:36px; padding:0 9px; border-radius:10px;
   border:1px solid transparent; background:transparent; color:#8493a6;
   font-size:12px; font-weight:600; cursor:pointer; white-space:nowrap;
 }
-#local-toolbar .fd-sort-trigger:hover{background:var(--av-panel-raised,#242f3c); border-color:var(--av-line,#27303d); color:#eef3fa}
-#local-toolbar .fd-sort-trigger[aria-expanded="true"]{background:var(--av-panel-raised,#242f3c); border-color:var(--av-line,#34465a); color:#eef3fa}
-#local-toolbar .fd-sort-trigger.is-active{color:#eef3fa}
-#local-toolbar .fd-sort-trigger.is-active i{color:var(--accent)}
-#local-toolbar .fd-sort-trigger i{width:16px; height:16px; flex:0 0 auto; color:#94a2b5}
-#local-toolbar .fd-sort-trigger .fd-sort-label{color:inherit; font-weight:600}
-#local-toolbar .fd-sort-menu{
+#search-refinements .fd-sort-trigger:hover{background:var(--av-panel-raised,#242f3c); border-color:var(--av-line,#27303d); color:#eef3fa}
+#search-refinements .fd-sort-trigger[aria-expanded="true"]{background:var(--av-panel-raised,#242f3c); border-color:var(--av-line,#34465a); color:#eef3fa}
+#search-refinements .fd-sort-trigger.is-active{color:#eef3fa}
+#search-refinements .fd-sort-trigger.is-active i{color:var(--accent)}
+#search-refinements .fd-sort-trigger i{width:16px; height:16px; flex:0 0 auto; color:#94a2b5}
+#search-refinements .fd-sort-trigger .fd-sort-label{color:inherit; font-weight:600}
+#search-refinements .fd-sort-menu{
   /* 排序在最左，菜单必须向右展开，否则会顶出窗口左边缘。 */
   position:absolute; top:calc(100% + 10px); left:0; right:auto; z-index:60;
   min-width:190px; padding:6px; display:flex; flex-direction:column; gap:2px;
   border:1px solid var(--av-line,#31404f); border-radius:12px; background:var(--av-panel-raised,#161e29);
   box-shadow:0 18px 50px #000a;
 }
-#local-toolbar .fd-sort-item{
+#search-refinements .fd-sort-item{
   display:flex; align-items:center; gap:8px; width:100%;
   padding:9px 10px; border:0; border-radius:8px; background:transparent;
   color:#c7d1de; font-size:12px; text-align:left; cursor:pointer; white-space:nowrap;
 }
-#local-toolbar .fd-sort-item:hover{background:var(--av-panel-raised,#222e3c); color:#fff}
-#local-toolbar .fd-sort-item[aria-selected="true"]{color:#eef3fa; background:var(--av-panel-raised,#1f2a38)}
-#local-toolbar .fd-sort-check{width:14px; height:14px; flex:0 0 auto; color:var(--accent); display:inline-flex}
-#local-toolbar .fd-sort-check:empty{visibility:hidden}
-#local-toolbar .fd-sort-check i{width:14px; height:14px}
-#local-toolbar .fd-sort-sep{height:1px; background:var(--av-panel-raised,#263341); margin:4px 6px}
-#local-toolbar .fd-sort-dir{
+#search-refinements .fd-sort-item:hover{background:var(--av-panel-raised,#222e3c); color:#fff}
+#search-refinements .fd-sort-item[aria-selected="true"]{color:#eef3fa; background:var(--av-panel-raised,#1f2a38)}
+#search-refinements .fd-sort-check{width:14px; height:14px; flex:0 0 auto; color:var(--accent); display:inline-flex}
+#search-refinements .fd-sort-check:empty{visibility:hidden}
+#search-refinements .fd-sort-check i{width:14px; height:14px}
+#search-refinements .fd-sort-sep{height:1px; background:var(--av-panel-raised,#263341); margin:4px 6px}
+#search-refinements .fd-sort-dir{
   display:flex; align-items:center; gap:8px; width:100%;
   padding:9px 10px; border:0; border-radius:8px; background:transparent;
   color:#94a2b5; font-size:12px; text-align:left; cursor:pointer;
 }
-#local-toolbar .fd-sort-dir:hover{background:var(--av-panel-raised,#222e3c); color:#c7d1de}
-#local-toolbar .fd-sort-dir i{width:15px; height:15px; flex:0 0 auto}
+#search-refinements .fd-sort-dir:hover{background:var(--av-panel-raised,#222e3c); color:#c7d1de}
+#search-refinements .fd-sort-dir i{width:15px; height:15px; flex:0 0 auto}
 
 /* 抽屉比原来的单面板多一条维度轨道，宽度放宽一点，内容区还是原来的量级。 */
 #local-toolbar .fd-pop{top:calc(100% + 12px); width:min(640px,calc(100vw - 80px))}
@@ -2965,7 +2965,7 @@ textarea{font-size:var(--ui-body);line-height:1.6}
 @media(max-width:780px){
   #local-toolbar{padding:0 0 12px; gap:6px}
   #local-toolbar .fd-icon{width:34px; height:34px; padding:7px}
-  #local-toolbar .fd-sort-trigger{height:34px; padding:0 9px}
+  #search-refinements .fd-sort-trigger{height:34px; padding:0 9px}
   #local-toolbar .tb-btn,#local-toolbar #advanced-query-button{width:34px; height:34px}
 }
 
@@ -3385,7 +3385,7 @@ html.native-drag.drag-out-active *{cursor:grabbing!important;user-select:none!im
 /* 带文字的工具栏动作键（目前是小红书的「整理分类」）：图标键只有 30 宽，
    一个用户没见过的功能塞进去就没人点，所以给它一个能读懂的字。 */
 .picture-site-bar .psb-action{display:inline-flex;align-items:center;gap:5px;height:30px;padding:0 10px;border:1px solid var(--av-line,#212c38);border-radius:6px;background:var(--av-panel-raised,#0f161e);color:#c5d0dc;font-size:12px;line-height:1;cursor:pointer}
-.picture-site-bar .psb-action:hover{border-color:var(--av-line-strong,#3a4c60);color:#f3fbe4}
+.picture-site-bar .psb-action:hover{border-color:var(--av-line-hover,#3a4c60);color:#f3fbe4}
 .picture-site-bar .psb-action i{display:inline-flex;align-items:center;justify-content:center;width:12px;height:12px;flex:0 0 12px}
 .picture-site-bar .psb-action i svg{display:block;width:12px;height:12px;stroke-width:1.8}
 .psb-account{display:inline-flex;align-items:center;gap:2px;height:30px;padding:0 12px 0 4px;border:1px solid var(--av-line,#2a3848);border-radius:999px;background:var(--av-panel-raised,#121a24);color:#c5d0dc}
@@ -3794,7 +3794,7 @@ body[data-route="canvas"]{--canvas-side-space:190px}
 html.side-collapsed body[data-route="canvas"]{--canvas-side-space:54px}
 body[data-route="canvas"] main{height:100dvh;min-height:0;overflow:hidden;margin-left:0!important;transition:margin-left var(--dur-2) ease-out}
 /* 侧栏显示时同步让出其实际宽度，iframe 内的工具栏随视口移动，不再被覆盖。 */
-html.canvas-nav-open body[data-route="canvas"] main,body[data-route="canvas"]:has(#sidebar :focus-visible) main{margin-left:var(--canvas-side-space)!important}
+html:not(.nav-top).canvas-nav-open body[data-route="canvas"] main,html:not(.nav-top) body[data-route="canvas"]:has(#sidebar :focus-visible) main{margin-left:var(--canvas-side-space)!important}
 @media(max-width:780px){body[data-route="canvas"]{--canvas-side-space:54px}}
 /* 指针靠近左缘 72px 即可展开；JS 提供进出缓冲，键盘焦点仍可直接展开。 */
 /* 高于后续折叠栏的 width 过渡优先级，确保图标模式也保留位移和淡入。 */
@@ -4552,7 +4552,16 @@ body:not([data-route="discover"]) #filters-platform-empty{display:none!important
 @media(prefers-reduced-motion:reduce){
  .local-gallery-strip.is-related-notes .local-gallery-thumb,.local-gallery-loading::before,.related-notes-status::before{animation:none}
 }
-.local-gallery-main .local-gallery-hud{opacity:.45;transition:var(--t-fade)}
+.local-gallery-main .local-gallery-hud{opacity:1;transition:var(--t-fade)}
+.local-gallery-hud>button,.local-gallery-hud>span{color:var(--text,#d1dbe5)}
+.local-gallery-hud [data-gallery-nav='-1'] svg{transform:rotate(90deg)}
+.local-gallery-hud [data-gallery-nav='1'] svg{transform:rotate(-90deg)}
+.local-gallery-hud>a:not([hidden]){display:grid;place-items:center;width:32px;height:32px;border-radius:50%;color:var(--text,#d1dbe5)}
+.local-gallery-hud>a:hover{background:var(--av-panel-raised);color:var(--accent)}
+.local-gallery-hud>a svg{width:17px;height:17px}
+#file-preview-details .gallery-related-details{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));max-height:260px;overflow:auto;padding-inline:0}
+.gallery-related-details h3,.gallery-related-details .related-notes-status{grid-column:1/-1;margin:0;font-size:var(--fs-sm,12px)}
+#file-preview-details .gallery-related-details .local-gallery-thumb{width:100%;min-width:0;height:80px}
 .local-gallery-main .local-gallery-hud:hover,.local-gallery-main .local-gallery-hud:focus-within{opacity:1}
 .local-gallery-hud .gallery-image-actions{margin:10px 0 0;gap:8px}
 .local-gallery-hud .gallery-image-actions input{font-size:12px;padding:8px}
@@ -4567,6 +4576,7 @@ body:not([data-route="discover"]) #filters-platform-empty{display:none!important
 #file-preview-dialog.is-gallery:not(.is-xhs-note)>.dialog-header .pv-head-actions{pointer-events:auto;margin-left:auto;gap:6px}
 #file-preview-stage:has(> .gallery-source-link){position:relative}
 .gallery-source-link{position:absolute;top:12px;left:12px;z-index:25;display:grid;place-items:center;width:40px;height:40px;color:#8593a0}
+.gallery-source-link[hidden]{display:none}
 .gallery-source-link i{width:20px;height:20px}
 .gallery-source-link:hover{color:#edf3f8}
 .gallery-source-link:focus-visible{outline-offset:-2px}
@@ -4648,7 +4658,7 @@ body[data-route="library"][data-library-cards="boards"]:not([data-board-open="tr
   --av-menu-sep:#2a3948;
 }
 .export-menu,.ctx-menu,.picker-menu,.history-pop,.bd-quick-menu,.cv-menu,
-#local-toolbar .fd-sort-menu{
+#search-refinements .fd-sort-menu{
   background:var(--av-menu-bg);
   border:1px solid var(--av-menu-line);
   border-radius:var(--av-menu-radius);
@@ -4659,7 +4669,7 @@ body[data-route="library"][data-library-cards="boards"]:not([data-board-open="tr
   .export-menu,.ctx-menu{background:var(--av-menu-glass);backdrop-filter:blur(12px) saturate(140%)}
 }
 .export-menu .export-item,.ctx-item,.picker-option,.bd-quick-menu button,
-.cv-menu button,#local-toolbar .fd-sort-item,#local-toolbar .fd-sort-dir{
+.cv-menu button,#search-refinements .fd-sort-item,#search-refinements .fd-sort-dir{
   color:var(--av-menu-text);
   border-radius:8px;
   text-align:left;
@@ -4667,7 +4677,7 @@ body[data-route="library"][data-library-cards="boards"]:not([data-board-open="tr
 }
 .export-menu .export-item:hover,.ctx-item:hover:not(.disabled):not(.danger),
 .bd-quick-menu button:hover,.cv-menu button:hover:not(.is-danger),
-#local-toolbar .fd-sort-item:hover,#local-toolbar .fd-sort-dir:hover{
+#search-refinements .fd-sort-item:hover,#search-refinements .fd-sort-dir:hover{
   background:var(--av-menu-hover);
   color:var(--accent);
 }
@@ -4677,10 +4687,10 @@ body[data-route="library"][data-library-cards="boards"]:not([data-board-open="tr
   border-bottom:0;margin:0;
 }
 .fd-menu-group:not(:first-child),.ctx-group:not(:first-child){margin-top:3px}
-.ctx-sep,#local-toolbar .fd-sort-sep{background:var(--av-menu-sep);margin:5px 6px}
-#local-toolbar .fd-sort-menu{min-width:196px}
-#local-toolbar .fd-sort-item,#local-toolbar .fd-sort-dir{min-height:32px;gap:9px}
-#local-toolbar .fd-sort-item[aria-selected="true"]{color:var(--accent);background:color-mix(in srgb,var(--accent,#c9f581) 6%,transparent)}
+.ctx-sep,#search-refinements .fd-sort-sep{background:var(--av-menu-sep);margin:5px 6px}
+#search-refinements .fd-sort-menu{min-width:196px}
+#search-refinements .fd-sort-item,#search-refinements .fd-sort-dir{min-height:32px;gap:9px}
+#search-refinements .fd-sort-item[aria-selected="true"]{color:var(--accent);background:color-mix(in srgb,var(--accent,#c9f581) 6%,transparent)}
 
 /* ==== 平台下拉的置顶图钉（2026-11-18）====
    只有 .picker-option.pinnable 才有图钉；按钮绝对定位在行右侧，不挤压文字布局。 */
@@ -4718,9 +4728,9 @@ body[data-route="library"][data-library-cards="boards"]:not([data-board-open="tr
 .gallery .card-media,.gallery .thumbnail,.thumb-contain .thumbnail,.ui-element-card .card-media,.card-media.is-broken::after{background:var(--av-field,#141c25)}
 .gallery .card-meta{background:linear-gradient(0deg,var(--av-caption,#070c12f0),transparent)}
 .gallery .author-dot,.card-author .author-dot{background:var(--av-panel-raised,#2b3846);border-color:var(--av-line,#34434e)}
-body .search-field #filter-drawer-trigger{background:var(--av-panel-raised,#19232f)}
-body .search-field #filter-drawer-trigger:hover,html.side-collapsed .nav:hover{background:var(--av-panel-hover,#1a2433)}
-body .search-field #filter-drawer-trigger[aria-expanded="true"]{background:color-mix(in srgb,var(--accent) 10%,var(--av-panel-solid,#131110));color:var(--accent)}
+body .search-refinements #filter-drawer-trigger{background:var(--av-panel-raised,#19232f)}
+body .search-refinements #filter-drawer-trigger:hover,html.side-collapsed .nav:hover{background:var(--av-panel-hover,#1a2433)}
+body .search-refinements #filter-drawer-trigger[aria-expanded="true"]{background:color-mix(in srgb,var(--accent) 10%,var(--av-panel-solid,#131110));color:var(--accent)}
 .lan-sharing-addresses>div,.lan-tip{background:var(--av-field,#10161f);border-color:var(--av-line,#27303d)}
 .drag-collection-card{background:var(--av-panel-solid,#171e23);border-color:var(--av-line,#8595a239)}
 .model-card:not(.selected):not(.album-folder-card),.art-card,.bd-card{border-color:var(--av-line,#27303b)}
@@ -4754,9 +4764,9 @@ body .search-field #filter-drawer-trigger[aria-expanded="true"]{background:color
  * ② 独立成行放在 logo 上方：展开靠右、折叠居中；
  * ③ 原「工作区」小标题一并删除；
  * ④ 悬停沿用全局图标键风格：无背景无边框，只亮起 + 轻微放大。 */
-#sidebar .side-top{display:flex;align-items:center;justify-content:flex-end;padding:0 2px 2px;flex:none}
+#sidebar .side-top{display:flex;align-items:center;justify-content:flex-start;padding:0 0 2px;flex:none}
 @media(min-width:781px){#sidebar{padding-top:13px}}
-html.side-collapsed #sidebar .side-top{justify-content:center;padding:0 0 2px}
+html.side-collapsed #sidebar .side-top{justify-content:flex-start;padding:0 0 2px 10px}
 #sidebar .side-toggle{
   width:32px;height:32px;padding:6px;flex:none;border-radius:8px;
   background:transparent!important;border:0!important;box-shadow:none!important;
@@ -4774,8 +4784,8 @@ html.side-collapsed #sidebar .side-toggle i{transform:scaleX(-1)}
  * ② LOGO、折叠键、导航图标各放大一档：30→34 / 32→36 / 22→24，视觉重量更均衡。 */
 @media(min-width:781px){
   #sidebar.sidebar,html.side-collapsed #sidebar.sidebar{padding-top:10px}
-  #sidebar .side-top{padding:0 2px 6px}
-  html.side-collapsed #sidebar .side-top{padding:0 0 6px}
+  #sidebar .side-top{padding:0 0 6px}
+  html.side-collapsed #sidebar .side-top{padding:0 0 6px 10px}
   #sidebar .side-toggle{width:36px;height:36px;padding:7px}
   #sidebar .side-toggle i{width:21px;height:21px}
   #sidebar .brand img,html.side-collapsed #sidebar .brand img{width:34px;height:34px;flex:0 0 34px}
@@ -4843,7 +4853,7 @@ body[data-route="discover"] #selection-bar .be-open{display:none}
 
 /* 两种固定栏共用滚动渐隐：本地标题栏本身 hidden，不会重复叠加。 */
 #library-view .library-heading::after,
-.search-sticky:has(#local-toolbar:not([hidden]))::after{
+.search-sticky:has(#result-toolbar:not([hidden]))::after{
  content:'';position:absolute;z-index:1;left:0;right:0;top:calc(100% - 4px);height:34px;
  background:linear-gradient(to bottom,
   var(--av-bg-color,#0d1117) 0%,
@@ -4894,24 +4904,24 @@ html.side-collapsed #sidebar .nav>span:not(.nav-label),
 html.side-collapsed #sidebar .nav>.small-icon{display:none!important}
 
 /* ══ 搜索栏筛选键去掉块状底色（2026-11-18 反馈）══
- * 原来 `body .search-field #filter-drawer-trigger` 给了 panel-raised 底色，hover 还换一档，
+ * 原来 `body .search-refinements #filter-drawer-trigger` 给了 panel-raised 底色，hover 还换一档，
  * 在深色搜索框里显得像颗按钮块。统一成搜索栏其它图标键的语言：无底无边框，
  * 只有颜色亮起 + 图标轻放大；面板打开时只把图标染成主题绿作为状态标识。 */
-body .search-field #filter-drawer-trigger{
+body .search-refinements #filter-drawer-trigger{
   background:transparent!important;
   box-shadow:none!important;
   border:0!important;
   color:#9fb0c0;
   transition:color .5s cubic-bezier(.2,.8,.2,1),transform .5s cubic-bezier(.2,.8,.2,1);
 }
-body .search-field #filter-drawer-trigger i{transition:color .5s cubic-bezier(.2,.8,.2,1),transform .5s cubic-bezier(.2,.8,.2,1)}
-body .search-field #filter-drawer-trigger:hover{background:transparent!important;color:#e6eef7}
-body .search-field #filter-drawer-trigger:hover i{transform:scale(1.1)}
-body .search-field #filter-drawer-trigger[aria-expanded="true"]{
+body .search-refinements #filter-drawer-trigger i{transition:color .5s cubic-bezier(.2,.8,.2,1),transform .5s cubic-bezier(.2,.8,.2,1)}
+body .search-refinements #filter-drawer-trigger:hover{background:transparent!important;color:#e6eef7}
+body .search-refinements #filter-drawer-trigger:hover i{transform:scale(1.1)}
+body .search-refinements #filter-drawer-trigger[aria-expanded="true"]{
   background:transparent!important;
   color:var(--accent,#c9f581);
 }
-body .search-field #filter-drawer-trigger[aria-expanded="true"] i{transform:scale(1.05)}
+body .search-refinements #filter-drawer-trigger[aria-expanded="true"] i{transform:scale(1.05)}
 
 /* ══ 发现页瀑布流：封面右下角的下载键（2026-11-18 反馈）══
  * 瀑布流里 `.card-bottom` 是 display:none，底栏那颗下载键跟着消失，卡片上就没入口了。
@@ -5137,8 +5147,9 @@ body[data-route=discover] #empty p{margin:0 0 16px}
 .model-grid>.discovery-error{grid-column:1/-1;min-height:260px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:32px 16px;text-align:center;color:var(--muted);font-size:14px}
 .discovery-error p{margin:0;line-height:1.7}
 /* Status prose lives in the mascot bubble; keep the direct back action available. */
-#discovery-translation,#local-translation,#scan-status>span{display:none!important}
-#scan-status:not(:has(button)){display:none!important}
+#discovery-translation,#local-translation{display:none!important}
+#scan-status>span{display:block}
+body:has(.search-sticky[data-search-layout=island] #search-panel:not([hidden]):not(:has(>#xhs-task-dock:not([hidden])))) #scan-status{display:none}
 
 /* Personal collection index: direct sync controls, auxiliary data tools in one menu. */
 .personal-sync-status{max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;opacity:.7}.personal-sync-controls{position:relative;flex-wrap:wrap}.personal-sync-controls details{position:relative}.personal-sync-controls summary{cursor:pointer;padding:7px 9px;font-size:12px;list-style:none}.personal-sync-menu{position:absolute;right:0;top:100%;min-width:140px;padding:6px;display:grid;gap:3px;background:var(--panel,#20232b);border:1px solid var(--line,#454954);border-radius:10px;box-shadow:0 8px 24px #0004;z-index:80}.personal-sync-menu button{width:100%;text-align:left}.picture-site-more:has(.personal-page-label){gap:12px}
@@ -5164,27 +5175,77 @@ body[data-loading-status][data-route=discover] #picture-site-hint.personal-refre
 
 @media(prefers-reduced-motion:reduce){:root{--dur-1:0ms;--dur-2:0ms;--dur-3:0ms;--dur-4:0ms}}
 
-/* ══ 灵动岛：类别轨并入结果标题行（2026-12-02 反馈）══
- * 岛模式下搜索栏缩成顶部胶囊，原本贴在搜索卡片上沿的类别轨与下方标题行
- * （左计数 / 右「每批条数 + 视图键」）各占一条，白白多出一行。现在把类别轨搬进
- * 标题行，排成左计数 / 中类别 / 右控件一条；搬的是原节点，不是副本。
- * 只在岛模式生效，退出时 search-island.js 把节点放回搜索卡片上方。 */
-/* 岛是相对 .search-island-slot 做 left:50% 居中的，而 slot 左右 margin 对称，
-   所以岛的中心就是整条内容区的中心。类别轨若继续当 flex 子项吃 auto margin，
-   会被左计数 / 右控件的宽度差挤偏（截图里偏左十几像素）。改为相对同一条内容区
-   绝对居中，两者共用一条中轴线；不占 flex 空间，左右簇照旧贴边。 */
-body:has(.search-sticky[data-search-layout=island]) .library-heading #content-kind-tabs{
-  position:absolute;
-  left:50%;
-  top:50%;
-  transform:translate(-50%,-50%);
-  margin:0;
-  justify-content:center;
+/* 顶栏复用侧栏节点；滚动容器从顶栏下沿开始，两个搜索模式沿用原有 sticky 偏移。 */
+html.nav-top{--side-rail:0px;--av-top-nav:52px}
+html.nav-top #app-scroll{margin-top:var(--av-top-nav);height:calc(100% - var(--av-top-nav))}
+html.nav-top body #sidebar.sidebar{
+ position:fixed;inset:0 0 auto;width:auto;height:var(--av-top-nav);padding:0 12px;
+ display:flex;flex-flow:row nowrap;align-items:center;gap:0;overflow:visible;contain:none;
+ background:var(--av-panel-solid);border:0;border-bottom:1px solid var(--av-line);box-shadow:none;
+ transform:none;opacity:1;pointer-events:auto;transition:none;z-index:700;
 }
-/* 窄屏放不下三簇：类别轨退回普通流独占第二行，计数与控件保持可点尺寸。 */
-@media(max-width:1050px){
-  body:has(.search-sticky[data-search-layout=island]) .library-heading{flex-wrap:wrap;row-gap:4px}
-  body:has(.search-sticky[data-search-layout=island]) .library-heading #content-kind-tabs{position:static;transform:none;order:3;flex-basis:100%;justify-content:flex-start;margin:0}
+html.nav-top body:has(#arvimo-window-chrome) #sidebar.sidebar{padding-inline-end:calc(var(--arvimo-window-controls-width,118px) + 12px)}
+html.nav-top #sidebar :is(.side-top,.side-spacer,.nav-indicator,#app-version,.small-icon){display:none}
+html.nav-top #sidebar .brand-row{height:auto;min-height:0;padding:0;align-items:center}
+html.nav-top #sidebar .brand{width:auto;height:40px;padding:4px;gap:8px}
+html.nav-top #sidebar nav{display:flex;align-items:center;gap:4px;margin:0 auto}
+html.nav-top #sidebar .nav{position:relative;display:flex;justify-content:center;width:auto;min-width:36px;height:36px;min-height:36px;margin:0;padding:0 8px;gap:8px;white-space:nowrap;transform:none}
+html.nav-top #sidebar .nav>i:first-child{width:18px;height:18px;flex:0 0 18px}
+html.nav-top #sidebar .nav.active::after{content:'';position:absolute;inset:auto 8px 0;height:2px;border-radius:4px;background:currentColor}
+html.nav-top #sidebar nav .nav:has(#queue-count.has-queue){padding-inline-end:28px}
+html.nav-top #sidebar nav #queue-count.has-queue{right:2px;top:2px}
+html.nav-top #sidebar .av-account{height:36px;min-height:36px;max-width:144px;margin:0;transform:none}
+html.nav-top #sidebar .av-account-main{padding:0 4px;gap:4px;min-width:30px}
+html.nav-top #sidebar .av-account-out{display:grid;margin:0}
+html.nav-top #sidebar .side-footer{height:auto;min-height:0;padding:0;gap:0}
+html.nav-top body .filter-drawer{top:var(--av-top-nav)}
+html.nav-top body main{margin-left:0;transition:none}
+html.nav-top.filter-drawer-open body main{margin-left:var(--drawer-w)!important}
+html.nav-top body[data-route=canvas] main{height:100%;margin-left:0!important}
+html.nav-top body[data-route=canvas] #canvas-view{height:100%}
+html.nav-top :is(.toast,.selection-bar){left:50%}
+html.nav-top.filter-drawer-open :is(.toast,.selection-bar){left:calc(50% + var(--drawer-w)/2)}
+@media(max-width:900px){
+ html.nav-top #sidebar :is(.brand div,.nav>.nav-label,.av-account-name){display:none}
+ html.nav-top body #sidebar.sidebar{padding-inline-start:4px}
+ html.nav-top #sidebar nav{gap:0}
+}
+@media(max-width:600px){
+ html.nav-top #sidebar nav .nav:has(#queue-count.has-queue){padding-inline-end:8px}
+ html.nav-top #sidebar nav #queue-count.has-queue{min-width:14px;height:14px;padding:0 2px}
+}
+
+/* 共用侧栏与顶栏按钮规格；保留原有位置、路由和窗口控件留白。 */
+#sidebar{--side-item:40px;--side-icon:18px;--side-inset:10px;--side-gap:10px}
+#sidebar .side-tools{display:flex;flex-direction:column;flex:none}
+#sidebar :is(.nav,.av-account){height:var(--side-item);min-height:var(--side-item);margin:2px 0}
+#sidebar :is(.nav,.av-account-main,.av-account-out){border-radius:8px;color:var(--muted);transition:var(--t-hover);transform:none}
+#sidebar :is(.nav,.av-account-main){gap:var(--side-gap);padding:0 var(--side-inset);font-size:13px;font-weight:500;text-align:start}
+#sidebar :is(.nav>i:first-child,.av-account-avatar,.av-account-out svg){width:var(--side-icon);height:var(--side-icon);flex:0 0 var(--side-icon)}
+#sidebar .nav>i{color:inherit;opacity:1;filter:none;text-shadow:none;transform:none}
+html.side-collapsed #sidebar .nav>i:first-child{width:var(--side-icon);height:var(--side-icon);transform:none}
+#sidebar .nav>.small-icon{display:none}
+#sidebar .av-account:hover{background:transparent;transform:none}
+#sidebar :is(.nav:not(.active),.av-account-main,.av-account-out):hover:not(:disabled){background:var(--av-panel-hover);color:var(--text);transform:none}
+#sidebar :is(.nav,.side-toggle,.av-account-main,.av-account-out):focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+#sidebar nav .nav.active{color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent);box-shadow:none}
+#sidebar .nav-indicator{box-shadow:none}
+#sidebar .av-account-out{width:var(--side-item);height:var(--side-item);margin:0;padding:0}
+html:not(.nav-top) #sidebar :is(nav,.side-tools,.av-account){border-block-start:1px solid var(--av-line);padding-block-start:4px}
+html:not(.nav-top) #sidebar .av-account{box-sizing:content-box}
+html:not(.nav-top) #sidebar .side-top{padding-inline:0}
+html.side-collapsed #sidebar :is(.nav,.av-account-main){justify-content:center;padding-inline:0;gap:0}
+html.side-collapsed #sidebar .av-account{height:auto;flex-direction:column}
+html.side-collapsed #sidebar :is(.av-account-main,.av-account-out){display:grid;place-items:center;flex:none;width:100%;height:var(--side-item)}
+html.nav-top #sidebar{--side-item:36px;--side-inset:6px;--side-gap:6px}
+html.nav-top #sidebar .side-tools{flex-direction:row;border-inline-start:1px solid var(--av-line);padding-inline-start:4px}
+html.nav-top #sidebar .av-account{border-inline-start:1px solid var(--av-line);padding-inline-start:4px}
+html.nav-top #sidebar :is(.nav,.av-account){margin:0}
+html.nav-top #sidebar .av-account-main{min-width:var(--side-item)}
+@media(max-width:780px){
+ html:not(.nav-top) #sidebar :is(.nav,.av-account-main){justify-content:center;padding-inline:0;gap:0}
+ html:not(.nav-top) #sidebar .av-account{height:auto;flex-direction:column}
+ html:not(.nav-top) #sidebar :is(.av-account-main,.av-account-out){display:grid;place-items:center;flex:none;width:100%;height:var(--side-item)}
 }
 
 .local-material-card{position:relative}
@@ -5192,3 +5253,47 @@ body:has(.search-sticky[data-search-layout=island]) .library-heading #content-ki
 
 .local-material-card .card-media{aspect-ratio:1}
 .local-material-card .thumbnail,.local-material-card:hover .thumbnail{object-fit:contain;transform:none}
+
+/* One toolbar follows the search island in the same sticky container. */
+#result-toolbar:not([hidden]){
+ position:relative;top:auto;display:grid;grid-template-columns:minmax(0,1fr) max-content minmax(0,1fr);
+ align-items:center;gap:4px 8px;padding:8px 0;border:0;background:none
+}
+.result-toolbar :is(.heading-left,.search-refinements,.heading-right,.result-toolbar-actions,.picture-site-bar){
+ display:flex;align-items:center;flex-wrap:wrap;gap:4px;min-width:0
+}
+.result-toolbar .heading-left{grid-area:1/1}
+.result-toolbar .heading-right{grid-area:1/3;justify-content:flex-end}
+#result-toolbar .result-toolbar-actions:not([hidden]){
+ display:flex!important;flex-wrap:wrap!important;justify-content:flex-end!important;padding:0;margin:0;gap:4px
+}
+#result-toolbar .result-toolbar-actions #local-rescan{margin-left:0}
+#result-toolbar #sort,#result-toolbar .local-facets,#result-toolbar #reset-local-filters{display:none!important}
+#result-toolbar #result-count{height:auto;min-height:32px}
+#result-toolbar #content-kind-tabs{grid-area:1/2;justify-self:center;width:auto;margin:0;justify-content:center;flex-wrap:wrap;gap:2px}
+#result-toolbar #picture-site-toolbar{height:auto;flex:0 1 auto;justify-content:flex-end}
+body .search-refinements #filter-drawer-trigger,#search-refinements .fd-dock,#search-refinements .fd-sort{margin-right:0}
+#search-refinements .fd-pop{width:min(560px,calc(100vw - var(--side-rail,54px) - 48px))}
+#search-refinements .fd-dock{max-width:100%}
+@media(max-width:1050px){
+ #result-toolbar:not([hidden]){grid-template-columns:repeat(2,minmax(0,1fr))}
+ .result-toolbar .heading-right{grid-area:1/2}
+ #result-toolbar #content-kind-tabs{grid-area:2/1/3/-1}
+}
+@media(max-width:620px){
+ #result-toolbar:not([hidden]){grid-template-columns:minmax(0,1fr)}
+ .result-toolbar .heading-right{grid-area:3/1;justify-content:flex-start}
+ #result-toolbar :is(.result-toolbar-actions:not([hidden]),#picture-site-toolbar){justify-content:flex-start!important}
+}
+.result-filter-chips{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-block:6px;min-width:0}
+.search-refinements [hidden],.search-refinements[hidden],.result-filter-chips[hidden]{display:none!important}
+.result-filter-chips .fd-active-chip{max-width:100%;white-space:normal;overflow-wrap:anywhere;color:var(--av-text,inherit);background:var(--av-panel-raised);border:1px solid var(--border);border-radius:999px;padding:4px 9px}
+
+/* Local result filters open from the right without a dimension rail. */
+#heading-right #filter-dock .fd-pop{left:auto;right:0;width:min(560px,calc(100vw - var(--side-rail,54px) - 48px))}
+#filter-dock [data-filter-section]+[data-filter-section]{margin-top:18px}
+#filter-dock .fd-pop-close,#filter-dock .fd-pop-reset{margin-left:auto}
+
+#heading-right #filter-dock{position:relative;flex:none;padding:0;border:0;background:none}
+#filter-dock .fd-expand{position:relative}
+#filter-dock .fd-expand.is-active,#local-category-trigger[aria-expanded="true"]{color:var(--accent)}

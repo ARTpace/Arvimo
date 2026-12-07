@@ -2,6 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {applyAppearance,PRESETS,readAppearance} from '../src/library/appearance.js';
 import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
+import {NAV_LAYOUT_KEY} from '../src/library/sidebar-collapse.js';
+
+test('navigation boots in top layout by default and keeps left collapse independent',()=>{
+ const boot=readFileSync(new URL('../src/library/sidebar-boot.js',import.meta.url),'utf8');
+ for(const [layout,collapsed,expected] of [[null,'1',['nav-top']],['left','1',['side-collapsed']],['left','0',[]],['invalid','1',['nav-top']]]){
+  const classes=new Set();
+  const values=new Map([[NAV_LAYOUT_KEY,layout],['av:sidebar:collapsed',collapsed]]);
+  runInNewContext(boot,{localStorage:{getItem:key=>values.get(key)},document:{documentElement:{classList:{add:value=>classes.add(value),toggle:(value,on)=>on?classes.add(value):classes.delete(value)}}}});
+  assert.deepEqual([...classes],expected);
+ }
+});
 import {assembleLibraryStyles} from '../scripts/lib/library-styles.mjs';
 
 test('final cascade keeps neutral surfaces theme-aware, including late search and preview styles',()=>{

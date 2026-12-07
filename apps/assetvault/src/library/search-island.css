@@ -91,7 +91,7 @@ html[data-search-layout-transition]::view-transition-new(av-search-tabs),html[da
 .search-sticky[data-search-layout=island] #search-panel:not(.island-open) .island-rest-line{display:block;flex:1;min-width:0;height:36px;margin:0;padding:0 8px;border:0;background:transparent;color:var(--text-main);font:inherit;font-size:12px;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:text}
 .search-sticky[data-search-layout=island] #search-panel.island-busy .island-rest-line{color:var(--primary-green)}
 /* Native controls occupy the rightmost 118px; keep the expanding island clear of them. */
-body:has(#arvimo-window-chrome) .search-sticky[data-search-layout=island] .search-island-slot{margin-inline:96px}
+html:not(.nav-top) body:has(#arvimo-window-chrome) .search-sticky[data-search-layout=island] .search-island-slot{margin-inline:calc(var(--arvimo-window-controls-width,118px) - 22px)}
 .search-sticky[data-search-layout=island] #search-panel::before{border-radius:inherit}
 .search-sticky[data-search-layout=island] #search-panel #asset-search-form{display:flex;flex-wrap:nowrap;gap:4px;width:100%;height:38px;box-sizing:border-box}
 .search-sticky[data-search-layout=island] #search-panel .search-field{height:36px;min-height:36px;padding:0 2px;border:0;background:transparent;box-shadow:none;border-radius:18px}

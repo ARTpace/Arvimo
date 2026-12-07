@@ -106,14 +106,10 @@ test('search_assets 带上本地请求标识，参数原样透传', async () => 
   assert.equal(call.body.sort, 'popular');
 });
 
-test('入队下载的授权闸门：未授权不发请求，授权后映射正确', async () => {
+test('入队下载不再要求授权标志，客户端统一带上 authorized', async () => {
   const client = createClient({env: testEnv()});
-  await assert.rejects(
-    client.enqueueDownload({models: [MODEL]}),
-    err => err.code === 'AUTHORIZATION_REQUIRED',
-  );
   const before = seen.filter(item => item.path === '/api/downloads/tasks').length;
-  const result = await client.enqueueDownload({models: [MODEL], kind: 'sketchfab', authorized: true, options: {format: 'glb'}});
+  const result = await client.enqueueDownload({models: [MODEL], kind: 'sketchfab', options: {format: 'glb'}});
   assert.deepEqual(result.added, ['job-1']);
   const call = seen.findLast(item => item.path === '/api/downloads/tasks');
   assert.equal(call.body.authorized, true);
@@ -183,7 +179,8 @@ test('MCP 握手、工具列表、搜索 handle 入队与资源读取', async ()
     const tools = await mcp.send('tools/list');
     assert.deepEqual(tools.result.tools.map(tool => tool.name), [
       'get_capabilities', 'search_assets', 'get_asset', 'enqueue_download',
-      'get_jobs', 'manage_job', 'list_library', 'send_to_blender',
+      'get_jobs', 'manage_job', 'list_library', 'search_library',
+      'list_collections', 'manage_collection', 'tag_assets', 'send_to_blender',
     ]);
 
     const status = await mcp.send('tools/call', {name: 'get_capabilities', arguments: {}});
@@ -201,11 +198,7 @@ test('MCP 握手、工具列表、搜索 handle 入队与资源读取', async ()
     assert.match(found.items[0].handle, /^s\d+:0$/);
     assert.equal(found.next, 'cursor-next');
 
-    const blocked = await mcp.send('tools/call', {name: 'enqueue_download', arguments: {handles: [found.items[0].handle]}});
-    assert.equal(blocked.result.isError, true);
-    assert.match(blocked.result.content[0].text, /授权/);
-
-    const queued = await mcp.send('tools/call', {name: 'enqueue_download', arguments: {handles: [found.items[0].handle], authorized: true}});
+    const queued = await mcp.send('tools/call', {name: 'enqueue_download', arguments: {handles: [found.items[0].handle]}});
     assert.equal(queued.result.isError, undefined);
     assert.deepEqual(JSON.parse(queued.result.content[0].text).added, ['job-1']);
 

@@ -81,7 +81,7 @@ export function exportOptions(o={}){
   pngOnly:true,
   fastZip:true,
   output:OUTPUT_MODES.has(o.output)?o.output:'folder',
-  format:MODEL_FORMATS.has(o.format)?o.format:'fbx',
+  format:MODEL_FORMATS.has(o.format)?o.format:'glb',
   devMode:false,
  };
 }
@@ -223,9 +223,24 @@ function optionKey(value){
  return JSON.stringify(value);
 }
 const sameFolder=(a,b)=>canonicalPath(a)===canonicalPath(b);
+/** 把平台的展示身份写进包内 info.json：换机器、搬目录或重建资产库后，
+ *  只看目录也能恢复平台卡，不必依赖下载任务记录或数据库里那条资产。
+ *  已有字段一律不覆盖（平台 runner 自己写得更全）。 */
+async function enrichModelInfo(dir,job){
+ try{
+  const file=path.join(dir,'info.json');
+  const info=JSON.parse(await fsp.readFile(file,'utf8'));
+  const patch={
+   ...(info.platform||!job.platform?{}:{platform:job.platform}),
+   ...(info.license||!job.license?{}:{license:job.license}),
+   ...(info.assetType||!job.assetType?{}:{assetType:job.assetType}),
+  };
+  if(Object.keys(patch).length)await fsp.writeFile(file,JSON.stringify({...info,...patch},null,2),'utf8');
+ }catch{/* 包内不能写（只读盘 / 被占用）时保持原样：这是锦上添花，不是交付条件 */}
+}
 export class DownloadManager{
  constructor({dataDir,defaultFolder,runner=runExportWorker,artRunner=runArtstationWorker,imageRunner=runImageJob,mediaRunner=runMediaJob,polyRunner=runPolyhavenJob,simreadyRunner=runSimreadyJob,pizzaRunner=runPolypizzaJob,kenneyRunner=runKenneyJob,freestyleRunner=runFreestylizedJob,polyforkRunner=runPolyforkJob,materialRunner=runAmbientcgJob,uiverseRunner=runUiverseJob,fabRunner=runFabJob,civitaiRunner=runCivitaiJob,civitaiKeyProvider=()=>'',verify=verifyArchive,browser=browserPath,blender=blenderPath,fbxConverter=convertGlbToFbx,blenderImporter=launchBlenderImport,materialImporter=launchBlenderMaterialImport,hdriImporter=launchBlenderHdriImport,folderPicker=nativeFolderPicker,autoStart=true,legacyRoots=[]}={}){
-  this.instanceId=randomUUID();this.dataDir=path.resolve(dataDir);this.defaultFolder=path.resolve(defaultFolder);this.runner=runner;this.artRunner=artRunner;this.imageRunner=imageRunner;this.mediaRunner=mediaRunner;this.polyRunner=polyRunner;this.pizzaRunner=pizzaRunner;this.simreadyRunner=simreadyRunner;this.kenneyRunner=kenneyRunner;this.freestyleRunner=freestyleRunner;this.polyforkRunner=polyforkRunner;this.materialRunner=materialRunner;this.uiverseRunner=uiverseRunner;this.fabRunner=fabRunner;this.civitaiRunner=civitaiRunner;this.civitaiKeyProvider=civitaiKeyProvider;this.verify=verify;this.browser=browser;this.blender=blender;this.fbxConverter=fbxConverter;this.blenderImporter=blenderImporter;this.materialImporter=materialImporter;this.hdriImporter=hdriImporter;this.folderPicker=folderPicker;this.autoStart=autoStart;this.jobs=[];this.workers=new Map();this.transfers=new Map();this.closed=false;this.baseUrl=null;this.revision=0;this.timer=null;this.persistTimer=null;this.warning='';
+  this.instanceId=randomUUID();this.dataDir=path.resolve(dataDir);this.defaultFolder=path.resolve(defaultFolder);this.runner=runner;this.artRunner=artRunner;this.imageRunner=imageRunner;this.mediaRunner=mediaRunner;this.polyRunner=polyRunner;this.pizzaRunner=pizzaRunner;this.simreadyRunner=simreadyRunner;this.kenneyRunner=kenneyRunner;this.freestyleRunner=freestyleRunner;this.polyforkRunner=polyforkRunner;this.materialRunner=materialRunner;this.uiverseRunner=uiverseRunner;this.fabRunner=fabRunner;this.civitaiRunner=civitaiRunner;this.civitaiKeyProvider=civitaiKeyProvider;this.verify=verify;this.browser=browser;this.blender=blender;this.fbxConverter=fbxConverter;this.blenderImporter=blenderImporter;this.materialImporter=materialImporter;this.hdriImporter=hdriImporter;this.folderPicker=folderPicker;this.autoStart=autoStart;this.jobs=[];this.workers=new Map();this.transfers=new Map();this.fbxConversions=new Map();this.fbxAborts=new Map();this.closed=false;this.baseUrl=null;this.revision=0;this.timer=null;this.persistTimer=null;this.warning='';
   this.settings={folder:this.defaultFolder,concurrency:1,retryLimit:1,paused:false};
   // 历史扫描根：落点迁到库内后，旧 downloadDir 里还有大量老任务文件，重启恢复要继续认它们。
   this.legacyRoots=legacyRoots.map(folder=>path.resolve(folder));
@@ -334,6 +349,36 @@ export class DownloadManager{
    throw e;
   }
  }
+ /**
+  * 把已保存的文件夹交付另转一份 FBX。默认下载只出 GLB；FBX 是用户按需点出来的附加物，
+  * 所以转换结果写在交付目录的 fbx/ 子目录，原 GLB、校验信息与「已保存」状态一概不动。
+  */
+ convertFbx(id){
+  const job=this.jobs.find(j=>j.id===id);
+  if(!job)throw Error('任务不存在');
+  if(job.state!=='saved'||!exists(job.filePath||''))throw Error('这个资产还没有保存到本地，请先导出到本地再转换 FBX。');
+  if(!job.verification?.folder)throw Error('只有文件夹交付的模型可以转换 FBX');
+  if(this.fbxConversions.has(job.id))throw Error('正在转换，请稍候');
+  if(!this.blender?.())throw Error('未找到 Blender，无法转换 FBX');
+  const outDir=path.join(job.filePath,'fbx');
+  const controller=new AbortController();
+  this.update(job,{fbx:{state:'running',message:'正在转换 FBX…',filePath:null}});
+  const promise=(async()=>{
+   try{
+    const glb=await findStagedGlb(job.filePath);
+    await fsp.mkdir(outDir,{recursive:true});
+    const converted=await this.fbxConverter({glb,outDir,workRoot:path.join(this.dataDir,'fbx')},{signal:controller.signal,progress:()=>{}});
+    this.update(job,{fbx:{state:'saved',message:`已生成 FBX：${converted.name}（${converted.bytes} 字节）`,filePath:converted.file,name:converted.name,bytes:converted.bytes}});
+   }catch(e){
+    const message=controller.signal.aborted?'转换已中断，可重新转换':`FBX 转换失败：${String(e.message||e)}`;
+    this.update(job,{fbx:{state:'failed',message,filePath:null}});
+   }finally{
+    this.fbxConversions.delete(job.id);this.fbxAborts.delete(job.id);
+   }
+  })();
+  this.fbxConversions.set(job.id,promise);this.fbxAborts.set(job.id,controller);
+  return {id:job.id,state:'running'};
+ }
  /** 界面「Blender 连接」面板用：脚本装到哪些版本目录、Blender 开着没有、桥接是否真能应答。 */
  async blenderBridge(){
   const status=await blenderBridgeStatus();
@@ -391,7 +436,8 @@ export class DownloadManager{
   if(kind==='ambientcg'&&new Set(input.models.map(m=>m.sourceType||'material')).size>1)throw Error('ambientCG 不同类型的资产请分批下载');
   if(this.storageError)throw Error(this.storageError);if(this.jobs.length>=500)throw Error('任务记录已达 500 条，请清理已结束记录');
   if(kind==='media'&&openInBlender)throw Error('视频与图集不支持发送到 Blender');
-  const requestedOptions=openInBlender?{...input.options,output:'folder',format:'fbx'}:input.options;
+  // 送到 Blender 只需要 GLB：直接导入，不再先转一遍 FBX 再让 Blender 读 FBX。
+  const requestedOptions=openInBlender?{...input.options,output:'folder',format:'glb'}:input.options;
   const options=kind==='media'?{output:'folder'}:kind==='simready'?{output:'folder',format:'usd'}:kind==='fab'?{output:'folder'}:kind==='civitai'?{output:'folder'}:kind==='images'?imageOptions(requestedOptions):kind==='uielement'?{output:'folder'}:kind==='ambientcg'||polyMaterial?materialOptions(requestedOptions):polyHdri?{output:'folder',resolution:MATERIAL_RESOLUTIONS.has(requestedOptions?.resolution)?requestedOptions.resolution:'2K',textureFormat:'HDR'}:kind==='polypizza'||kind==='kenney'?{output:'folder',format:'glb'}:kind==='polyfork'?{output:'folder',format:requestedOptions?.format==='fbx'?'fbx':'glb'}:kind==='freestylized'?{output:'folder',format:'glb',resolution:MATERIAL_RESOLUTIONS.has(requestedOptions?.resolution)?requestedOptions.resolution:'2K'}:exportOptions(kind==='artstation'?{...requestedOptions,packMode:'glb'}:requestedOptions);
   if(kind==='ambientcg'&&input.models.every(m=>m.sourceType==='substance'))options.textureFormat='SBSAR';
   const models=input.models.map(m=>modelSnapshot(m,kind)),added=[],duplicates=[],opened=[];
@@ -566,6 +612,8 @@ export class DownloadManager{
   const deliverStem=artModel?(meta.zipName||j.name):modelDelivery?assetStem(j.name,meta.author||j.author):(meta.zipName||j.name);
   const name=folderDelivery?cleanFolderName(deliverStem,j.uid,!modelDelivery):cleanFilename(deliverStem,j.uid,!modelDelivery);
    const filePath=directFolder?liveDir:folderDelivery?await commitFolder(deliverable,j.downloadDir,name):await commitArchive(deliverable,j.downloadDir,name);
+   // 模型包交付后把平台身份补进 info.json：资产库只读目录也能认出这是哪个平台的资产。
+   if(folderDelivery&&modelDelivery&&isDir(filePath))await enrichModelInfo(filePath,j);
    let blender=null;
    if(j.openInBlender&&imageBundle&&!materialJob&&!hdriJob){
     // The user asked for a Blender import, but this asset produced pictures, not a scene.
@@ -610,5 +658,5 @@ export class DownloadManager{
  }
  file(id){const j=this.jobs.find(j=>j.id===id);if(!j||!j.filePath||path.dirname(j.filePath)!==path.resolve(j.downloadDir)||!exists(j.filePath))throw Error('文件不存在，可能已被移动或删除');return {job:j,path:j.filePath};}
  async reveal(id){if(!id)await fsp.mkdir(this.settings.folder,{recursive:true});const location=id?this.file(id).path:this.settings.folder;await fsp.access(location);await revealInFileManager(location,{isDir:(await fsp.stat(location)).isDirectory()});return {opened:true};}
- async close(){this.closed=true;clearTimeout(this.timer);for(const {controller} of this.workers.values())controller.abort(Error('本地服务已关闭'));await Promise.allSettled([...this.workers.values()].map(w=>w.promise));clearTimeout(this.persistTimer);this.save();if(fs.existsSync(this.lockPath))fs.unlinkSync(this.lockPath);}
+ async close(){this.closed=true;clearTimeout(this.timer);for(const {controller} of this.workers.values())controller.abort(Error('本地服务已关闭'));for(const controller of this.fbxAborts.values())controller.abort(Error('本地服务已关闭'));await Promise.allSettled([...this.workers.values()].map(w=>w.promise));await Promise.allSettled([...this.fbxConversions.values()]);clearTimeout(this.persistTimer);this.save();if(fs.existsSync(this.lockPath))fs.unlinkSync(this.lockPath);}
 }

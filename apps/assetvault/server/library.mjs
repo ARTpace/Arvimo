@@ -6,6 +6,7 @@ import {auditLibrary,repairLibrary} from './library-audit.mjs';
 import {createResourceUsage} from './resource-usage.mjs';
 import {FORMATS} from '../src/library/format-registry.js';
 import {inspectAssetFormat} from './image-sniff.mjs';
+import {classifyAsset} from '../src/library/asset-classification.js';
 import {createPlatformSettings,platformForPath} from './platform-settings.mjs';
 import {createAuth} from './auth.mjs';
 import {isExportWorkerRequest} from './export-worker.mjs';
@@ -26,7 +27,7 @@ import {createCollectScheduler} from './collect-scheduler.mjs';
 import {createCollectApi} from './collect-api.mjs';
 import {createCollectSearch} from './collect-search.mjs';
 import fs from 'node:fs/promises';
-import {createReadStream,writeSync,readFileSync,openSync,appendFileSync,writeFileSync,mkdirSync,renameSync} from 'node:fs';
+import {createReadStream,writeSync,readFileSync,openSync,appendFileSync,writeFileSync,mkdirSync,renameSync,existsSync} from 'node:fs';
 import {DownloadManager} from './downloads.mjs';
 import {createExports} from './exports.mjs';
 import {browseFolders,nativeFolderPicker} from './folder-dialog.mjs';
@@ -486,7 +487,106 @@ export function createLibraryServer({scan=scanPage,search=searchPage,open=openPu
   // 缺原生依赖时存储层自动退回纯文件模式，细粒度查询仍可走内存引擎。
   // ADR-09：真实服务端启用 DB 单一写入权威（纯逻辑测试不传，保持旧双轨契约）。
   const libraryStorage=createLibraryStorage(downloads?.dataDir||resolveDataDir(root).dir,downloads,{dbImporter:libraryDbImporter,catalogSingleWriter:true});
+  // 下载入队即登记：MCP / CLI 直接提交任务，不经过前端 collectModels。旧行为只落盘不建记录，
+  // 扫描侧把包当成「未登记」素材包显示（贴图当图集拼宫格，平台卡样式全丢）。
+  // 在服务端补这一步，UI / CLI / MCP 三个入口都走同一条入库路径。
+  async function adoptDownloadedModels(models,kind){
+    if(!Array.isArray(models)||!models.length)return;
+    try{
+      const pending=new Map();
+      for(const raw of models){
+        if(!raw||typeof raw!=='object')continue;
+        const uid=String(raw.uid||'').toLowerCase();
+        if(!/^[a-f0-9]{32}$/.test(uid)||!raw.name||pending.has(uid))continue;
+        pending.set(uid,raw);
+      }
+      if(!pending.size)return;
+      // 只查这批 uid：资产库可能有几十万条记录，扫描时会反复走这里，不能整表拉一遍。
+      const known=await libraryStorage.withDb(conn=>{
+        const set=new Set();
+        const uids=[...pending.keys()];
+        for(let i=0;i<uids.length;i+=200){
+          const chunk=uids.slice(i,i+200);
+          for(const row of conn.all(`SELECT uid FROM assets WHERE uid IN (${chunk.map(()=>'?').join(',')})`,chunk))set.add(String(row.uid).toLowerCase());
+        }
+        return set;
+      })||new Set();
+      const ops=[];
+      for(const [uid,raw] of pending){
+        if(known.has(uid))continue;
+        let assetType=raw.assetType;
+        if(!assetType){try{assetType=classifyAsset(raw).kind}catch{assetType='models'}}
+        const platform=String(raw.platform||kind||'')||undefined;
+        ops.push({op:'asset:add',uid,model:{...raw,uid,platform,assetType,addedAt:Number(raw.addedAt)||Date.now()}});
+      }
+      if(!ops.length)return;
+      for(let i=0;i<ops.length;i+=200)await libraryStorage.withDbWrite(conn=>conn.applyAssetOps(ops.slice(i,i+200),{actor:'download-adopt'}));
+    }catch(error){
+      console.warn(`[AssetVault] 下载资产入库失败：${error?.message||error}`);
+    }
+  }
+  // 包内身份 → 资产记录：平台下载器会把 platform / license / thumbnail 写进 info.json，
+  // 老包则从 source_url 推断平台。所以换机器、搬目录、重建库之后，扫描仍能认回平台卡。
+  const packageThumbUrl=pkg=>{
+    if(pkg.thumb)return pkg.thumb;
+    if(!pkg.cover)return '';
+    const rel=pkg.type==='zip'?pkg.rel:[pkg.rel,pkg.cover].filter(Boolean).join('/');
+    return `/api/local/thumb?w=512&root=${encodeURIComponent(pkg.root)}&rel=${encodeURIComponent(rel)}&v=${Number(pkg.mtime)||0}`;
+  };
+  const packageAsModel=pkg=>({
+    uid:pkg.uid,
+    name:pkg.title,
+    author:pkg.author,
+    platform:pkg.platform,
+    license:pkg.license,
+    assetType:pkg.classification?.kind,
+    url:pkg.sourceUrl,
+    thumbnail:packageThumbUrl(pkg),
+    addedAt:pkg.addedAt,
+    // 包内主文件能定位到就带上：平台卡的「打开文件夹 / 发送到 Blender」都靠它。
+    ...(pkg.type==='folder'&&pkg.entry?{filePath:path.join(pkg.root,pkg.rel,pkg.entry),filename:path.basename(pkg.entry)}:{}),
+  });
+  async function adoptScannedPackages(packages){
+    const adoptable=(packages||[]).filter(pkg=>pkg?.hasMeta&&pkg.uid&&pkg.platform&&pkg.status!=='remote'&&pkg.category!=='images'&&/^[a-f0-9]{32}$/i.test(String(pkg.uid)));
+    if(!adoptable.length)return;
+    try{
+      const chosen=new Map();
+      for(const pkg of adoptable){const uid=String(pkg.uid).toLowerCase();if(!chosen.has(uid))chosen.set(uid,pkg);}
+      // 一次只查这批 uid：整理/搬目录后要顺手把记录里的旧路径修回当前包位置。
+      const records=await libraryStorage.withDb(conn=>{
+        const map=new Map();
+        const uids=[...chosen.keys()];
+        for(let i=0;i<uids.length;i+=200){
+          const chunk=uids.slice(i,i+200);
+          for(const row of conn.all(`SELECT uid,payload FROM assets WHERE uid IN (${chunk.map(()=>'?').join(',')})`,chunk))map.set(String(row.uid).toLowerCase(),row.payload);
+        }
+        return map;
+      })||new Map();
+      const ops=[];
+      for(const [uid,pkg] of chosen){
+        const model=packageAsModel(pkg);
+        if(!records.has(uid)){
+          ops.push({op:'asset:add',uid,model:{...model,assetType:model.assetType||'models'}});
+          continue;
+        }
+        let record={};
+        try{record=JSON.parse(records.get(uid)||'{}')||{}}catch{record={}}
+        const patch={};
+        // 主文件已经不在原处（典型：包被搬到了别的目录）→ 用当前扫描到的位置修回记录。
+        if(model.filePath&&(!record.filePath||!existsSync(String(record.filePath)))){patch.filePath=model.filePath;patch.filename=model.filename;}
+        // 本地缩略图是按旧路径算出来的，路径一变就失效；平台外链不动。
+        if(model.thumbnail&&model.thumbnail!==record.thumbnail&&(!record.thumbnail||String(record.thumbnail).startsWith('/api/local/thumb')))patch.thumbnail=model.thumbnail;
+        if(Object.keys(patch).length)ops.push({op:'asset:patch',uid,patch});
+      }
+      for(let i=0;i<ops.length;i+=200)await libraryStorage.withDbWrite(conn=>conn.applyAssetOps(ops.slice(i,i+200),{actor:'download-adopt'}));
+    }catch(error){
+      console.warn(`[AssetVault] 下载资产入库失败：${error?.message||error}`);
+    }
+  }
   const fileOrganizePreflight=createFileOrganizePreflight({storage:libraryStorage,importRoots});
+  // 旧版本只落盘不登记：把已经保存到本机的下载任务补进资产库，历史「未登记」卡片下次启动自愈。
+  const savedDownloads=(downloads?.jobs||[]).filter(job=>job?.state==='saved'&&job.uid&&job.name);
+  if(savedDownloads.length)void adoptDownloadedModels(savedDownloads,'sketchfab');
   // S3-d：自动备份。定时器不拖住进程退出，失败只告警 —— 备份挂了不影响主流程。
   const libraryBackups=createBackupService({storage:libraryStorage,onWarn:message=>console.warn(`[AssetVault] ${message}`)});
   if(backup!==false)libraryBackups.start();
@@ -1500,6 +1600,9 @@ fetch('/api/threejs/demo-shot?case=${safeCase}')
         // 两套数据源各出一张，就是「一张有正确缩略图、另一张是图集样式」的重复卡
         // （2026-11-16 反馈）。目录本身不删，资产卡点开照样能看包内文件。
         // 判据集中在 server/asset-claim.mjs，巡检脚本用同一份，避免两边规则漂移。
+        // 磁盘优先：包内 info.json 自带 uid + 平台身份，就先补登记，再按已登记过滤；
+        // 否则「整理/搬动目录后认不出平台卡」还会复现。
+        await adoptScannedPackages(scanned.packages);
         let index=null;
         try{
           const rows=await libraryStorage.withDb(conn=>conn.all("SELECT uid, payload FROM assets WHERE state IN ('active','trashed')"));
@@ -2063,7 +2166,10 @@ fetch('/api/threejs/demo-shot?case=${safeCase}')
             const ids=['images','media'].includes(input.kind)?(input.models||[]).map(m=>m.platform||'sketchfab'):[input.kind||'sketchfab'];
             // 图站与 3D 平台共用一份开关：关掉图站卡片后解析和整站下载都会被拒。
             if(ids.some(id=>!platforms.enabled(id)))return json(res,403,{error:'下载来源平台已关闭，请在设置中开启'});
-            return json(res,200,await downloads.enqueueWithFolder(input));
+            const queued=await downloads.enqueueWithFolder(input);
+            // 访客的下载请求不进主机资产库，只有主机自己的任务需要补登记。
+            if(!req.lanVisitor&&queued&&!queued.error)await adoptDownloadedModels(input.models,input.kind);
+            return json(res,200,queued);
           }
           if(u.pathname==='/api/downloads/pick-folder')return json(res,200,await downloads.pickFolder(input));
           if(u.pathname==='/api/downloads/browse-folders')return json(res,200,await browseFolders(input));

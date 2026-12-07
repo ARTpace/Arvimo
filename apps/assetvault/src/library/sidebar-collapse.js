@@ -4,6 +4,19 @@
 // 这样「折叠态」和「≤780px 窄屏态」是两套独立规则，互不覆盖；窄屏本来就是图标态，按钮直接隐藏。
 // class 挂在 <html> 上是为了能在 <head> 的内联脚本里先设一次，避免刷新时「先展开再收起」闪一下。
 const KEY = 'av:sidebar:collapsed';
+export const NAV_LAYOUT_KEY = 'av:navigation-layout'; // 与同步首帧脚本共用。
+let collapsed = false;
+
+export function applyNavigationLayout(layout) {
+  const root = document.documentElement;
+  if (!root.classList.toggle('nav-top', layout !== 'left')) {
+    root.classList.toggle('side-collapsed', collapsed);
+  } else {
+    root.classList.remove('side-collapsed', 'canvas-nav-open');
+  }
+  window.dispatchEvent(new Event('assetvault:navigation-layout'));
+  window.dispatchEvent(new Event('resize'));
+}
 // 与 app.css 的 --side-anim 一致。动画期间挂 side-animating：main 宽度逐帧变化会让
 // masonry 对每张卡片 getBoundingClientRect()（强制同步布局）、sticky RO 逐帧读 offsetHeight，
 // 这是折叠卡顿的主因。冻结这些重排，动画结束后统一补一次。
@@ -19,7 +32,6 @@ export function setupSidebarCollapse() {
   });
   const button = document.getElementById('sidebar-toggle');
   const root = document.documentElement;
-  let collapsed = root.classList.contains('side-collapsed');
   try { collapsed = localStorage.getItem(KEY) === '1'; } catch { /* 隐私模式读不到就按展开算 */ }
   let settleTimer = 0;
   let contentAnimation;
@@ -39,7 +51,7 @@ export function setupSidebarCollapse() {
     collapsed = next;
     clearTimeout(settleTimer);
     root.classList.toggle('side-animating', moving);
-    root.classList.toggle('side-collapsed', next);
+    root.classList.toggle('side-collapsed', next && !root.classList.contains('nav-top'));
     if (moving && main?.animate) {
       const offset = previousLeft - main.getBoundingClientRect().left;
       contentAnimation = main.animate([
@@ -60,6 +72,7 @@ export function setupSidebarCollapse() {
 
   apply(collapsed);
   if (!button) return;
+  window.addEventListener('assetvault:navigation-layout', () => apply(collapsed));
   setupCanvasSidebarReveal(root);
   button.addEventListener('click', () => {
     apply(!collapsed, true);
@@ -73,7 +86,7 @@ export function setupCanvasSidebarReveal(root=document.documentElement) {
   if(!sidebar)return;
   let openTimer=0,closeTimer=0;
   const move=(x,target,buttons=0)=>{
-    if(document.body.dataset.route!=='canvas')return;
+    if(root.classList.contains('nav-top')||document.body.dataset.route!=='canvas')return;
     // HUD 位于画布左缘时不能被导航抢走指针；任何拖动期间也不能改变 iframe 的视口位置。
     if(buttons||target?.closest?.('[data-perf-hud]')){
       clearTimeout(openTimer);openTimer=0;
@@ -86,7 +99,7 @@ export function setupCanvasSidebarReveal(root=document.documentElement) {
       clearTimeout(closeTimer);closeTimer=0;
       if(!open&&!openTimer)openTimer=setTimeout(()=>{
         openTimer=0;
-        if(document.body.dataset.route==='canvas')root.classList.add('canvas-nav-open');
+        if(!root.classList.contains('nav-top')&&document.body.dataset.route==='canvas')root.classList.add('canvas-nav-open');
       },80);
     }else{
       clearTimeout(openTimer);openTimer=0;

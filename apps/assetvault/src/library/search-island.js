@@ -133,7 +133,7 @@ export function initSearchIsland(panel,{storage}={}){
   if(!springX)springX=springTarget;
   if(!springFrame){springLast=0;springFrame=doc.defaultView.requestAnimationFrame(springTick);}
  }
- new MutationObserver(()=>syncIslandWidth(false)).observe(panel,{attributes:true,attributeFilter:['class']});
+ new doc.defaultView.MutationObserver(()=>syncIslandWidth(false)).observe(panel,{attributes:true,attributeFilter:['class']});
  // 预览借用 / 还回同一个岛时父容器会变，类名不一定变，这里给个明确的重新定宽入口。
  panel.addEventListener('search-island-relayout',()=>syncIslandWidth(true));
  doc.defaultView?.addEventListener?.('resize',()=>syncIslandWidth(true));
@@ -193,22 +193,8 @@ export function initSearchIsland(panel,{storage}={}){
   if(modeAnimations.size)sticky.dataset.layoutMotion='true';
   else sticky.classList.remove('search-layout-morphing');
  }
- // 灵动岛下把模式轨并进结果标题行：左计数 / 中类别 / 右「每批条数 + 视图键」。
- // 搬的是原节点，不是副本 —— content-kind-tabs 的渲染器与事件都还挂在同一个 host 上；
- // 退出岛模式再放回搜索卡片上方，普通布局一个字节都不变。
- const tabs=doc.getElementById('content-kind-tabs');
- const heading=doc.querySelector('#library-view .library-heading');
- const headingRight=heading?.querySelector('.heading-right');
- const stickySlot=sticky.querySelector('.search-island-slot');
- const tabsHome=tabs&&heading&&headingRight&&stickySlot?{parent:sticky,next:stickySlot}:null;
- function placeTabs(inIsland){
-  if(!tabsHome)return;
-  if(inIsland){if(tabs.parentElement!==headingRight)headingRight.before(tabs);}
-  else if(tabs.parentElement!==sticky)tabsHome.parent.insertBefore(tabs,tabsHome.next);
- }
  function setMode(value){
   island=value==='island';sticky.dataset.searchLayout=island?'island':'normal';
-  placeTabs(island);
   toggle.title=island?'恢复完整搜索':'切换为灵动岛模式';
   toggle.setAttribute('aria-label',toggle.title);toggle.setAttribute('aria-pressed',String(island));
   syncIslandWidth(true);
@@ -342,7 +328,7 @@ export function initSearchIsland(panel,{storage}={}){
    }
    shown=now;
   };
-  new MutationObserver(reveal).observe(breakdown,{attributes:true,attributeFilter:['hidden'],childList:true});
+  new doc.defaultView.MutationObserver(reveal).observe(breakdown,{attributes:true,attributeFilter:['hidden'],childList:true});
  }
  // Esc：直接收起再失焦，不用等 120ms 的离开延迟；岛被预览借用时让给弹窗自己处理。
  doc.addEventListener('keydown',event=>{

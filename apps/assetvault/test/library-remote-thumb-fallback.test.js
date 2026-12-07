@@ -47,7 +47,7 @@ test('保存远程卡时后台预热封面与每张图的缩略图', async () =>
     const warmed=await waitFor(()=>asked.some(u=>u.includes('cover_fw658'))&&asked.some(u=>u.includes('thumb_fw480'))&&asked.some(u=>u.includes('p2.jpg')));
     assert.equal(warmed,true,`预热应请求封面与两张图，实际请求：${JSON.stringify(asked)}`);
   }finally{
-    await close(server);await mgr.close();await fs.rm(dir,{recursive:true,force:true});
+    await close(server);await mgr.close();await fs.rm(dir,{recursive:true,force:true,maxRetries:10,retryDelay:50});
   }
 });
 

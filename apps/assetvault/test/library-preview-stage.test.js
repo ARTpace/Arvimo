@@ -48,9 +48,9 @@ test('瀑布流比例纠正链不能被缩略图尺寸覆盖', () => {
   assert.match(lv, /const itemRatio=aspectRatioStyle\(node\.dataset\.w,node\.dataset\.h\);/);
   assert.match(lv, /if\(itemRatio\)return;/, '条目自带原图宽高时，不许用 thumb 的自然尺寸覆盖');
   assert.match(lv, /node\.videoWidth/, 'video 走 loadedmetadata');
-  assert.match(lv, /node\.decode\?\.\(\)/, 'lazy 图用 decode 兜底');
+  assert.match(lv, /node\.addEventListener\('load',apply,\{once:true\}\)/, 'lazy 图靠 load 事件纠正比例');
   assert.match(lv, /placeholder\.style\.aspectRatio=ratio/, '裂图占位继承条目比例');
-  assert.match(css, /\.gallery \.thumbnail\{[^}]*aspect-ratio:auto/, '瀑布流不能锁成 1:1');
+  assert.match(css, /\.gallery \.thumbnail\{[^}]*aspect-ratio:1/, '1:1 占位给懒加载图高度，载入后内联比例覆盖');
 });
 
 test('self-check 默认检测完自动修复，且白名单不越界', () => {

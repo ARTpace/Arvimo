@@ -59,6 +59,36 @@ export function subtitleText({source,platform,feeds,count,pages,request,categori
  return `已加载 ${count} 个${platform==='artstation'?' Marmoset 作品':'公开模型'} · 第 ${pages} 页${category} · 未自动入库`;
 }
 
+export function discoveryFeedback({picture:ps, sources=[], feeds={}, starting=false}){
+ const classify=(text, fallback)=>/429|限流|频繁|too many requests/i.test(text)?'平台限流':/401|未登录|请先登录|需要登录|登录已失效|扫码登录|login required/i.test(text)?'需要登录':fallback;
+ const issue=(text,label='加载失败')=>`${classify(text,label)}：${text}`;
+ if(ps){
+  const rows=(ps.mode==='boards'?ps.boards:ps.items)?.length||0;
+  const error=ps.localError||ps.syncError||ps.lastError||((ps.error||ps.updateError)&&ps.status);
+  const job=ps.sync?.job;
+  if(error)return [issue(error,ps.lastError?'加载更多失败':ps.updateError?'更新失败':'加载失败')];
+  if(job?.status==='failed')return [issue(job.reason||'收藏未能更新','更新失败')];
+  if(ps.controller||ps.busy)return [rows?'正在后台更新…':ps.status||'正在加载…'];
+  if(ps.loadingMore)return [rows?'正在加载更多…':'正在读取首屏…'];
+  if(ps.syncStarting||['running','pausing'].includes(job?.status))return ['正在后台更新收藏…'];
+  if(ps.warning)return [ps.warning];
+  if(job?.backgroundWaiting)return ['稍后后台校对'];
+  if(job?.status==='paused')return ['收藏更新已暂停'];
+  return !rows&&ps.url?['没有找到内容']:[];
+ }
+ const active=sources.flatMap(mode=>{
+  const f=feeds[mode], label=sources.length>1?`${feedLabel(mode)}：`:'';
+  if(f.busy)return [label+(f.loadingMore?'正在加载更多…':f.rows.length?'正在后台更新…':f.status||'正在检索…')];
+  if(f.error)return [label+issue(f.status||'请求失败',f.loadingMore?'加载更多失败':'检索失败')];
+  if(f.aborted)return [label+f.status];
+  return (f.warnings||[]).filter(text=>!/本轮跳过|没有对应分类|没有匹配/.test(text)).map(text=>label+text);
+ });
+ if(active.length)return active;
+ if(starting)return ['正在准备检索…'];
+ if(sources.length&&sources.every(mode=>!feeds[mode].rows.length)&&sources.some(mode=>feeds[mode].request))return ['没有找到匹配的资产'];
+ return [];
+}
+
 export const pageInfoNote=({source,platform})=>source==='link'?'链接解析结果':platform==='artstation'?'ArtStation 公开接口结果':platform==='all'?'两个平台合计，不是任一平台的总数':'数量不是平台总数';
 export const loadMoreLabel=({source,platform})=>source==='link'?'解析下一页':platform==='artstation'?'加载更多 Marmoset 作品':platform==='all'?'加载更多（两个平台）':'加载更多资产';
 
@@ -70,6 +100,8 @@ export const loadMoreLabel=({source,platform})=>source==='link'?'解析下一页
  * 内部实现，又没给出路：用户不知道这句话意味着该去做什么。所以这里保证每一句都能照做。
  */
 export function feedErrorMessage({mode,status,error}){
+ if(status===429)return error?`HTTP 429：${error}`:'HTTP 429';
+ if(status===401)return error?`HTTP 401：${error}`:'HTTP 401';
  if(status===404)return `后台服务还是旧版本，没有「${feedLabel(mode)}」的检索接口；重新打开 Arvimo · 艺团 更新后台服务后即可使用。`;
  return error||`检索失败 HTTP ${status}`;
 }

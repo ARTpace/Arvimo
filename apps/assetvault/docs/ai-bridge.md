@@ -57,7 +57,7 @@ MCP server 启动时读它，并用 `/api/health` 确认对面确实是 AssetVau
 | `get_capabilities` | 服务是否就绪、版本、缺失能力位、导出目标 | 只回摘要，不回 45 个能力位原始字段 |
 | `search_assets` | 八个平台统一在线搜索 | 返回紧凑条目 + `handle`，`next` 作为翻页 `cursor` |
 | `get_asset` | 按 UID / URL 取详情 | 也支持 `ids` 批量 |
-| `enqueue_download` | 加入后台下载队列 | **立即返回任务 ID**，必须 `authorized: true` |
+| `enqueue_download` | 加入后台下载队列 | **立即返回任务 ID**；不再要求调用方传授权标志 |
 | `get_jobs` | 队列摘要；传 `jobId` 得完整详情 | 含状态分布、路径、SHA-256、最近日志 |
 | `manage_job` | cancel / retry / hold / resume / remove | `remove` 只删记录，不删磁盘文件 |
 | `list_library` | 模型库 / 收藏 / 导出设置 | `scan: true` 同时索引磁盘素材包 |
@@ -65,8 +65,8 @@ MCP server 启动时读它，并用 `/api/health` 确认对面确实是 AssetVau
 
 三个必须遵守的约束：
 
-1. **授权闸门。** `enqueue_download` 不带 `authorized: true` 会被客户端本地拦下（服务端还会二次校验）。
-   调用前必须由用户确认拥有该模型的下载与使用授权。**可下载不等于可以商用**，许可证随结果返回。
+1. **下载不限授权标志。** `enqueue_download` 不再要求 `authorized: true`，统一由客户端带上；服务端
+   字段保留不变。下载与使用责任由使用者承担，许可证随结果返回。
 2. **长任务不阻塞。** 下载可能跑 30 分钟，工具只返回任务 ID，进度靠 `get_jobs` 轮询。任何工具都不
    同步等待任务完成——客户端工具调用会超时。
 3. **handle 只在本次会话有效。** `search_assets` 的原始结果缓存在 MCP 进程里，`handle`（如 `s3:0`）
@@ -109,7 +109,7 @@ npm run av -- enqueue --models '[{"uid":"...","name":"...","license":"CC0"}]' --
 npm run test:ai
 ```
 
-`test/ai-bridge.test.js` 用本地 mock 服务覆盖端口发现、本地请求标识、授权闸门、语义方法映射，
+`test/ai-bridge.test.js` 用本地 mock 服务覆盖端口发现、本地请求标识、入队映射，
 并真实拉起 MCP 子进程验证 stdio 握手、工具列表、handle 入队与资源读取。不联网、不碰用户数据。
 
 > 注意：测试会显式把客户端锁定到 mock 地址。用户本机可能真的开着 AssetVault，不锁死的话断言失败

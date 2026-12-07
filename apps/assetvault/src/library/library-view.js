@@ -1,4 +1,5 @@
 import {rememberPictureSnapshot,invalidateXhsCollectionSnapshots,invalidateXhsAlbumSnapshots} from './discovery-feed.js';
+import {isSameOriginImage} from './image-src.js';
 import {readPersonalPage,mountPersonalControls} from './personal-content.js';
 import {createContextMenu} from './card-context-menu.js';
 import {mountClassifyStatus} from './xhs-classify-status.js';
@@ -15,7 +16,7 @@ import {createLibraryGridCache} from './library-grid-cache.js';
 import {orderedCategories} from './category-order.js';
 import {syncLocalFilterMarkup,toggleLocalFilterBranch} from './local-filter-dom.js';
 import {customCategoryFacets,isCustomCategory} from './custom-categories.js';
-import {previewHeader,compactPreview} from './preview-sidebar.js';
+import {previewHeader,compactPreview,discoveryPreviewReturn} from './preview-sidebar.js';
 import {tagPanel} from './asset-tags.js';
 // 收藏「整理」：按主题归入收藏分类的预览弹层（服务端算方案，这里只摆出来给人确认）。
 import {openXhsClassifyDialog} from './xhs-classify-ui.js';
@@ -26,12 +27,11 @@ import {ORGANIZE_TITLE, collectionNoun} from './organize-copy.js';
 // that another module owns. Splitting them out keeps app.js responsible for *deciding* what is true
 // (which feed answered, what is selected, what is queued) and this file for *drawing* it.
 // Collaborators that only exist once the app has finished wiring itself arrive as getters.
-import {statusText,subtitleText,pageInfoNote,describeRequest,SOURCE_LABELS} from './discovery-view.js';
+import {discoveryFeedback,subtitleText,pageInfoNote} from './discovery-view.js';
 import {aspectRatioStyle,displayGridClass,galleryAvailable} from './gallery-view.js';
 import {platformById,isPictureSite,pictureSiteLoginable,pictureSiteSearchable,platformLabel,THREEJS_CATEGORIES,THREEJS_GAME_CATEGORIES} from './platforms.js';
 import {bindSiteLogin} from './site-login.js';
 import {askText} from './ask-dialog.js';
-import {modePresetById} from './mode-presets.js';
 import {kindById} from './content-kind-tabs.js';
 import {TYPE_GROUPS,activeLocalTypeId,localTypeFacets} from './local-type-tree.js';
 import {filterTagEntries,tagHitLabel} from './tag-search.js';
@@ -40,7 +40,6 @@ import {loadingHtml} from './loading-indicator.js';
 import {withRemovalMotion} from './removal-motion.js';
 import {mutateAlbumImmediately} from './album-mutation.js';
 /** 展示区标题带上当前模式，让人一眼看出这一屏是哪一类资源（模式是显式主状态）。 */
-const modeTitlePrefix=state=>{const preset=modePresetById(state.mode);return preset?`${preset.label} · `:'';};
 import {findLocalJob} from './blender-send.js';
 import {openExternal} from './open-url.js';
 import {linkifyDescription} from './description-links.js';
@@ -57,6 +56,10 @@ import {favoriteUid,registerFavoriteTarget,favoriteButtonHtml} from './favorite-
 import {previewDocumentFor,observeUiPreviews,fetchUiCode,uiSourceText} from './ui-element-preview.js';
 import {localAssetCategories} from './local-filters.js';
 
+/** 同源地址（/api/local/thumb、/api/personal-content/media…）与内联图直出；
+ *  只有远端 URL 才交给 /api/image 代理——再包一层会把本地缩略图打进图床白名单，卡片变裂图。 */
+const proxyImage=(raw,extra='')=>isSameOriginImage(raw)||/^data:/i.test(String(raw||''))?raw:`/api/image?url=${encodeURIComponent(raw)}${extra}`;
+
 /**
  * 筛选始终留在侧栏容器；窄屏通过分类抽屉访问，不占用搜索卡片。
  *
@@ -69,7 +72,7 @@ import {localAssetCategories} from './local-filters.js';
 export const FILTER_ROWS=['filters-sketchfab','filters-artstation','filters-polyhaven','filters-ambientcg','filters-polypizza','filters-kenney','filters-freestylized','filters-polyfork','filters-uiverse','filters-fab','filters-merged','filters-all','filters-platform-empty'];
 
 export function createLibraryView(ctx){
- const {$,icon,esc,fmt,state,queuePulse,cardView,composite,filtered,activeModes,galleryActive,categories,describeArt,artstationUI,downloadsUI,filterTreesUI,mergedFiltersUI,findModel,sendControl,isVisitor=false,imageDownload,gltfPreview,extraCards=()=>[],openPictureBoard,openPictureAuthor,backToPictureBoards,toast,openImageGallery,refreshAssets=()=>{},pageRows=rows=>rows,reloadPictureSite=()=>{},openPictureUrl=()=>{},onFabSeller=null}=ctx;
+ const {$,icon,esc,fmt,state,queuePulse,cardView,composite,filtered,activeModes,galleryActive,categories,artstationUI,downloadsUI,filterTreesUI,mergedFiltersUI,findModel,sendControl,isVisitor=false,imageDownload,gltfPreview,extraCards=()=>[],openPictureBoard,openPictureAuthor,backToPictureBoards,toast,openImageGallery,refreshAssets=()=>{},pageRows=rows=>rows,reloadPictureSite=()=>{},openPictureUrl=()=>{},onFabSeller=null}=ctx;
  const masonry=observeMasonry($('#grid'));
  const libraryGridCache=createLibraryGridCache($('#grid'));
  const collectionMenu=createContextMenu({icon,notify:toast,targetOf:()=>null,buildItems:()=>{
@@ -103,17 +106,14 @@ function counts(){
  $('#selected-count').textContent=state.selected.size;$('#selection-bar').hidden=!state.selected.size||state.route==='downloads';
 }
 function renderStatus(){
- const f=composite(),el=$('#scan-status');el.hidden=state.route!=='discover';
- // 各站「已加载 / 本轮跳过 / 没有匹配」已经能从结果本身看出来，不再铺在搜索框下面。
- // 检索中的进度由顶部小猫播报，取消键搬进结果头部的 .picture-site-bar；
- // 这一行现在只剩失败与中止，正常搜索时整条不占位（「返回搜索结果」入口已按 2026-11-19 反馈去掉）。
- const warnings=(f.warnings||[]).filter(text=>!/本轮跳过|没有对应分类|没有匹配/.test(text));
- const showFailure=(f.error||f.aborted)&&!f.rows.length;
- el.classList.toggle('idle',!showFailure);el.classList.toggle('error',f.error);
- el.replaceChildren();
- if(!showFailure)return;
- {const span=document.createElement('span');span.textContent=statusText({sources:f.sources,feeds:state.feeds,platform:state.platform});el.append(span);
- if(warnings.length){const warning=document.createElement('span');warning.className='warning';warning.textContent=warnings.slice(0,2).join('；');el.append(warning);}}
+ const el=$("#scan-status");
+ const online=state.route==="discover",f=composite();
+ const lines=online?discoveryFeedback({picture:state.pictureSite,sources:f.sources,feeds:state.feeds,starting:state.discoveryStarting&&f.sources.length}):[];
+ el.hidden=!lines.length;
+ el.classList.toggle("idle",!lines.length);
+ if(JSON.stringify(lines)===(el.dataset.lines||""))return;
+ el.dataset.lines=JSON.stringify(lines);
+ el.replaceChildren(...lines.map(text=>{const span=document.createElement("span");span.textContent=text;return span;}));
 }
 /** 网格绘制。数据集签名 = uid 序列 + 视图标志（瀑布流/紧凑）：签名不变说明这一轮只是
  *  状态变化（收藏、勾选、下载态、精度选择），逐卡比对 HTML 字符串，只替换有变化的卡片，
@@ -208,7 +208,7 @@ function paintGrid(models,gallery,online,busy){
  // 它会把上一个动效节点当成「没有 key 的旧节点」删掉，两次 busy 之后屏幕上就什么都不剩。
  // gridMode 清空是为了强制下一帧整块重建：瀑布流的卡片是绝对定位的，动效块不是，
  // 两种布局不能共用同一份 DOM（否则有数据后卡片会全部叠在原点）。
- if(!items.length&&busy){gridMode='';gridSignature='';grid.classList.remove('gallery');grid.style.removeProperty('--masonry-height');grid.innerHTML=loadingHtml('正在加载…');return visible;}
+ if(!items.length&&busy){if(online&&gridMode==='loading')return visible;gridMode=online?'loading':'';gridSignature='';grid.classList.remove('gallery');grid.style.removeProperty('--masonry-height');grid.innerHTML=loadingHtml('正在加载…');return visible;}
  if(mode!==gridMode||!grid.firstElementChild){
   grid.innerHTML=items.map(cardMarkup).join('')||(busy?loadingHtml('正在加载…'):'');
   gridMode=mode;gridSignature=signature;cardHtml=htmlOf;
@@ -301,30 +301,6 @@ function mountUiPreviews(rows){
  if(!list.length)return;
  observeUiPreviews($('#grid'),new Map(list.map(m=>[m.uid,m])));
 }
-/**
- * 标题行的状态胶囊：把原来单占一行的说明压成一段关键词，整句留在 title 里。
- *
- * 为什么全平台都收进这一枚胶囊：模型平台过去是「标题 / 说明」两行，图站是「标题 / 作者 / 工具条」三行，
- * 用户 2026-11-09 反馈「还是有两行、不同平台样式能不能统一点」。现在两边都是
- * 「标题 + 数量徽标 + 胶囊 … 动作 + 视图键」一条线，位置、外观、字号全部一致。
- */
-function setHeaderNote(label,title){
- const el=$('#library-subtitle');
- if(!el)return;
- el.hidden=!label;
- el.textContent=label||'';
- el.title=title||label||'';
-}
-/** 胶囊里显示的关键词：能一眼看明白「加载到哪了」，细节（未自动入库 / 不会发在线搜索…）在 title。 */
-function headerNoteLabel(state,{source,platform,feeds,count,pages,localCount}){
- if(state.route!=='discover')return '';
- if(source==='link')return `${count} 个 · 链接解析`;
- if(platform==='all'){
-  const parts=Object.keys(feeds||{}).filter(mode=>feeds[mode].request||feeds[mode].rows.length).map(mode=>`${SOURCE_LABELS[mode]||mode} ${feeds[mode].rows.length}`);
-  return parts.length?`${parts.join(' / ')}${pages>1?` · 第 ${pages} 页`:''}`:`${count||localCount||0} 个`;
- }
- return `${count} 个${pages>1?` · 第 ${pages} 页`:''}`;
-}
 function modelThumbTarget(raw){
  try{
   const u=new URL(String(raw||''),'http://127.0.0.1');
@@ -401,27 +377,12 @@ function renderGrid(){
  const albumNav=document.getElementById('album-folder-nav');if(albumNav)albumNav.hidden=true;
  renderLocalFilters();
  // 外壳（命令条 / 标题行 / 视图键）的归属先定，再走下面任何分支。
- // 命令条 #local-toolbar 只服务本地资产（类型 / 文件状态 / 颜色 / 标签 / 评分 / 收藏 / 格式 / 扫描），
- // 对发现页的平台检索完全无效 —— 所以发现页一律收起，本地库才亮。
- // 必须先于图站早退：图站视图也走本函数的前置 return，晚一步它就会带着上一屏的可见状态留在发现页。
  const online=state.route==='discover';
- const heading=document.querySelector('.library-heading');
- const displayTools=document.querySelector('.display-tools');
- const batchControl=$('#page-size')?.closest('.dc-size');
- if(displayTools&&batchControl){batchControl.hidden=!online;displayTools.insertBefore(batchControl,$('#display-size'));}
- // 发现页的右簇统一挂在 #heading-right：状态胶囊、分页参数、视图键是一条功能栏，
- // 本地库那几屏仍把视图键搬回 #local-toolbar（那边是本地资产的命令条）。
- const headingRight=document.getElementById('heading-right');
- if(heading&&displayTools){
-  const host=online?(headingRight||heading):$('#local-toolbar');
-  // ponytail: 复用同一批控件，ID / 事件 / 视图状态都不搬，只换挂载点。
-  if(host&&displayTools.parentElement!==host)host.append(displayTools);
-  heading.hidden=!online;
- }
- // 顶部功能栏里的分页 / 入库控件只服务发现页的模型结果；图站与本地库各有自己的一套。
- const discoveryControls=$('#discovery-controls');
- if(discoveryControls)discoveryControls.hidden=!online||!!state.pictureSite;
+ $('#result-toolbar').hidden=!['discover','library','favorites'].includes(state.route);
  $('#local-toolbar').hidden=online;
+ const batch=$('#page-size').closest('.dc-size');
+ batch.hidden=!online;
+ $('#unified-kind-wrap').hidden=!online||!!state.pictureSite||state.platform!=='all';
  $('#clear-library').hidden=online;
  // 图站（素材下载器整合）：粘贴图站链接进入此模式，画廊渲染整站图片而非 3D 模型卡片，
  // 复用搜索框与图片下载管线。普通模型网格逻辑一律跳过，避免两套卡片混进同一张网格。
@@ -429,62 +390,40 @@ function renderGrid(){
  if(state.pictureSite&&state.route==='discover'){$('#result-actions').hidden=true;const paging=$('#library-paging');if(paging)paging.hidden=true;document.body.dataset.route=state.route;renderPictureSite();boardDeckHook?.render?.();return;}
  const gridClass=displayGridClass(state);
  if($('#grid').className!==gridClass)$('#grid').className=gridClass;
- $('#model-count').hidden=false;
- const libraryTitle=$('#library-title');
- if(libraryTitle){libraryTitle.hidden=false;if(libraryTitle.parentElement)libraryTitle.parentElement.hidden=false;}
  // 两个平台的卡片共用同一张模型网格（卡片按 platform 走各自的下载通道）。
  // 网格内容由 composite() 决定：搜索时是当前平台各流交错的结果，链接解析时是解析结果。
  const f=composite(),models=filtered(),gallery=galleryActive(state);
  const translation=$('#discovery-translation');
  translation.textContent=online&&state.source!=='link'?[...new Set(f.sources.map(mode=>state.feeds[mode].translation).filter(Boolean))].join(' · '):'';
  translation.hidden=!translation.textContent;
- $('#model-count').textContent=models.length;$('#library-title').firstChild.textContent=modeTitlePrefix(state)+(online?describeRequest({source:state.source,platform:state.platform,feeds:state.feeds,categories:categories,describeArt:request=>describeArt(request)}):state.route==='favorites'?'我的收藏':'我的模型库')+' ';
-  const subtitle=online?subtitleText({source:state.source,platform:state.platform,feeds:state.feeds,count:f.rows.length,pages:f.pages,request:f.request,categories:categories}):state.search?`在本地库中匹配 “${state.search}” · 不会发起在线搜索`:`本地已保留 ${state.models.length} 个模型 · 在线结果与本地库独立`;
-  // 只留关键词在标题行里，整句进 title —— 与图站的数量胶囊同一个位置、同一套外观。
-  setHeaderNote(headerNoteLabel(state,{source:state.source,platform:state.platform,feeds:state.feeds,count:f.rows.length,pages:f.pages,localCount:models.length}),subtitle);
-  // 左侧平台名旁边已有「N 个」，标题旁那枚数字徽标就重复了 —— 发现页撤掉它，
-  // 本地库那几屏仍保留（那里徽标是「匹配数 / 总数」，胶囊只写状态）。
-  $('#model-count').hidden=online;
-  $('#library-author').hidden=true;
-  if(online)renderModelHead({f,subtitle});else clearPictureHead();
- // 批量入库入口按 2026-11-12 反馈从顶部功能栏撤下：节点 / ID / onclick 都留着
- //（卡片级入库、契约测试与将来恢复入口都用同一条链路），只是不再点亮。
- const actions=$('#result-actions');
- if(actions)actions.hidden=true;
- // 空结果时顶部只留平台 / 数量胶囊，别摆一排点不动的分页键。
- if(discoveryControls)discoveryControls.hidden=discoveryControls.hidden||!models.length;
+ const count=$('#result-count');
+ clearPictureHead();
+ batch.hidden=!online||!models.length;
+ if(online){
+  count.textContent=`${models.length} 个`;
+  count.title=[subtitleText({source:state.source,platform:state.platform,feeds:state.feeds,count:f.rows.length,pages:f.pages,request:f.request,categories}),pageInfoNote({source:state.source,platform:state.platform})].filter(Boolean).join(' · ');
+ }
  $('#local-facets').hidden=online;
  if(!online){
   const total=state.filter==='trash'?(state.trashed||[]).length:state.route==='favorites'?state.models.filter(model=>state.favorites.has(model.uid)).length:state.models.length;
-  $('#local-results').textContent=models.length===total?`${total} 项`:`${models.length}/${total}`;
-  $('#local-results').title=downloadsUI()?.connected?'当前匹配数量 / 资产总数':'下载服务未连接，文件状态暂不可用';
+  count.textContent=models.length===total?`${total} 项`:`${models.length}/${total}`;
+  count.title=downloadsUI()?.connected?'当前匹配数量 / 资产总数':'下载服务未连接，文件状态暂不可用';
   $('#local-status').disabled=!downloadsUI()?.connected;
   $('#reset-local-filters').hidden=!(state.localCategory||state.search.trim()||state.filter!=='all'||$('#local-kind').value||state.contentKind||(state.route==='library'&&state.mode)||$('#local-status').value||state.queryUids);
  }
  document.body.dataset.route=state.route;
- // ponytail: reuse the existing online selectors; local sorting stays in its own toolbar.
- $('#unified-kind-wrap').hidden=!online||state.platform!=='all';
- $('#unified-sort-wrap').hidden=!online||state.platform!=='all';
- if(!online){
-  $('#library-title').firstChild.textContent=modeTitlePrefix(state)+(state.filter==='trash'?'回收站 ':state.route==='favorites'?'我的收藏 ':'我的资产库 ');
-  // 本地库这几屏：徽标已经是「匹配 / 总数」，胶囊只写状态词。
-  setHeaderNote(state.filter==='trash'?'回收站':state.route==='favorites'?'我的收藏':state.search?`匹配 “${state.search}”`:'本地库',
-   state.filter==='trash'?'移除的资产先在这里暂存，可恢复或彻底删除':'入库保存资源记录，下载后可使用本地文件');
- }
- // 网格 / 瀑布流互斥，按钮状态只由这里的状态推导，不在点击处理里各写一遍。
- // 首次加载（还没有旧卡片）交给居中的加载动效表达，别把动效本身也调成 55% 透明度；
- // 只有「重新搜索、旧结果还在」时才需要整体压暗提示正在换数据。
  $('#grid').classList.toggle('gallery',gallery);$('#grid').classList.toggle('loading',online&&f.busy&&models.length>0);$('#grid').setAttribute('aria-busy',online&&f.busy?'true':'false');
  renderDisplayButtons();
  // 只在绘制层分页：models 仍是筛选后的完整集合，计数 / 空状态 / 全选都按全量算。
- const visible=paintGrid(models,gallery,online,f.busy);
+ const waiting=online&&(f.busy||(state.discoveryStarting&&activeModes().length>0));
+ const visible=paintGrid(models,gallery,online,false);
  // UI 元素卡片挂动效预览：网格画完再挂，滚进视口才去取代码。
  mountUiPreviews(visible.models);
- $('#empty').hidden=visible.count>0||(online&&f.busy);
- const searched=state.source==='link'?!!state.feeds.web.request:activeModes().every(mode=>!!state.feeds[mode].request);
+ $('#empty').hidden=visible.count>0||waiting;
+ const searched=state.source==='link'?!!state.feeds.web.request:activeModes().some(mode=>!!state.feeds[mode].request||!!state.feeds[mode].warnings.length);
  $('#empty h3').textContent=online?(f.error?'暂时无法获取资产':searched?'没有找到匹配的资产':'从一个关键词开始'):state.route==='favorites'?'还没有匹配的收藏':'模型库，留给真正想用的资产';
  $('#empty p').textContent=online?(f.error?'检查网络后重新搜索。旧结果不会被失败请求覆盖。':searched?`试试更短的关键词、英文关键词，或减少筛选条件。${state.platform==='artstation'?'ArtStation 上的 Marmoset Viewer 作品只占搜索结果的一部分。':''}`:'直接输入关键词，或选择上方的推荐词。'):state.search||state.filter!=='all'?'尝试清除本地搜索与筛选条件。':'去“发现资产”搜索，点击加入模型库或爱心收藏，即可在这里保留。';
- $('#empty-explore').hidden=online&&f.busy;
+ $('#empty-explore').hidden=waiting||(online&&f.error);
  $('#empty-explore').innerHTML=`浏览热门资产 ${icon('arrow-right')}`;
  // 登录键默认收起：只有「图站空状态且这个站有登录入口」那一支才点亮它，
  // 否则从图站切回 3D 平台时会留下一颗指向别的站的登录键。
@@ -618,7 +557,7 @@ function renderLocalFilters(){
  const host=$('#filter-rows');
  let panel=$('#library-filters');
  if(!panel){panel=document.createElement('div');panel.id='library-filters';host.append(panel);}
- panel.hidden=state.route!=='library';
+ panel.hidden=!['library','favorites'].includes(state.route);
  if(panel.hidden)return;
  const tab=panel.dataset.tab==='tags'?'tags':'types';
  // 词表是分组与归一的唯一依据。晚到也没关系：先出平铺，到了原地重画成分组。
@@ -775,7 +714,7 @@ function notePreview(text){
  const state=document.getElementById('state');
  if(state){state.textContent=text||'';state.className='';}
 }
-function preview(uid){
+function preview(uid,returnToList){
  const m=findModel(uid);if(!m)return;
  picturePreviewToken++;
  // 上一个预览弹窗还没关就又点了一个（极端连点 / 上一次 close 事件还没排到），
@@ -787,10 +726,10 @@ function preview(uid){
  // UI 元素（Uiverse）：不是 3D，也不是图片，是一段会动的代码。
  // 预览用 iframe + srcdoc 放一份独立文档（样式一点都漏不到主界面来），
  // sandbox 不给 allow-scripts —— 社区代码不该有执行权，但 CSS 动画不需要脚本，照跑不误。
- if(m.assetType==='uielement'||m.platform==='uiverse')return previewUiElement(m);
+ if(m.assetType==='uielement'||m.platform==='uiverse')return previewUiElement(m,returnToList);
  // ArtStation：有 Marmoset 场景的作品开交互式 3D 查看器（0.1.15 一度改成图片画廊，导致 3D 预览消失）；
  // 纯图片作品才用站内图片画廊（比旧版直接跳官网更好）。
- if(artstationUI().isArt(m))return artstationUI().has3dScene(m)?artstationUI().openPreview(m):openArtworkPictures(m);
+ if(artstationUI().isArt(m))return artstationUI().has3dScene(m)?artstationUI().openPreview(m):openArtworkPictures(m,returnToList);
  // ambientCG 材质没有 3D 模型可转，但有官方的 PBR 材质查看器（releases.pbr.one，官网自己也在
  // 内嵌它）：iframe 直接给材质上色、调法线和粗糙度。没有预览地址的旧卡片退回官方页面。
  if(m.platform==='ambientcg')return previewMaterial(m);
@@ -844,7 +783,7 @@ function preview(uid){
   if(!cover&&!m.assetId)return openExternal(m.url);
   const token=picturePreviewToken;
   const single={...m,title:m.name,url:cover||m.url,thumb:cover,pageUrl:m.url,type:'image',platform:'fab',author:m.author,tags:m.tags};
-  const openWith=items=>openPicturePreview(items[0],{platform:'fab',source:m.url,items,model:m});
+  const openWith=items=>openPicturePreview(items[0],{platform:'fab',source:m.url,items,model:m,returnToList});
   if(!m.assetId)return openWith([single]);
   (async()=>{
    let payload=null;
@@ -884,7 +823,7 @@ function preview(uid){
   if(src){
    const item={...m,title:m.name||m.title,url:src,thumb:m.thumbnail||src,pageUrl:m.pageUrl||m.url,
     type:m.assetType==='video'?'video':'image',platform:m.platform};
-   return openPicturePreview(item,{platform:m.platform,source:m.pageUrl||m.url,items:[item],model:m});
+   return openPicturePreview(item,{platform:m.platform,source:m.pageUrl||m.url,items:[item],model:m,returnToList});
   }
  }
  showFrameStage();
@@ -1006,7 +945,7 @@ function preview(uid){
  *
  * 右侧信息栏给的是「这个元素是什么、来自谁、怎么拿走」：
  * 元数据 + 完整代码（全部 / HTML / CSS 三个页签）+ 复制与下载两个动作。 */
- async function previewUiElement(model){
+ async function previewUiElement(model,returnToList){
   const dlg=$('#file-preview-dialog'),stage=$('#file-preview-stage'),aside=$('#file-preview-details');
   if(!dlg||!stage||!aside)return;
   stage.innerHTML='';
@@ -1078,7 +1017,7 @@ function preview(uid){
     if(copyBtn)copyBtn.dataset.copyMode=mode;
    }));
   }
-  if(!dlg.open)dlg.showModal();
+  if(!dlg.open){dlg.showModal();if(returnToList)dlg.addEventListener("close",returnToList,{once:true});}
   // 弹窗中央的提示条会正好压在组件上（它是一层绝对定位的文字），交互预览里不写它 ——
   // 「怎么操作」交给右侧那行说明，画面留干净。
   $('#file-preview-hint').textContent='';
@@ -1086,7 +1025,7 @@ function preview(uid){
  /** 图站抓取结果的画廊渲染（素材下载器整合）。复用 .model-grid.gallery 的瀑布流样式，
   *  把整站图片铺进网格，顶部一条「下载整站到图片库」按钮走既有的 images 任务管线（本地图片库）。 */
  let picturePreviewToken=0;
- async function openArtworkPictures(model){
+ async function openArtworkPictures(model,returnToList){
   const metadata={platform:'artstation',title:model.name,author:model.author,authorUrl:model.username?`https://www.artstation.com/${encodeURIComponent(model.username)}`:'',pageUrl:model.artworkUrl||model.url};
   const token=++picturePreviewToken;
   toast?.('正在读取作品预览…');
@@ -1099,10 +1038,10 @@ function preview(uid){
    const description=new DOMParser().parseFromString(data.description||'','text/html').body.textContent||'';
    const details={...metadata,title:data.title||model.name,author:data.author||model.author,authorUrl:data.authorUrl||metadata.authorUrl,description,tags:data.tags||[]};
    const items=[...(data.scenes||[]),...(data.items||[])].map(item=>({...details,...item,title:item.title||details.title,platform:'artstation',thumb:item.thumb||item.url||model.thumbnail}));
-   openPicturePreview(items[0],{platform:'artstation',source:metadata.pageUrl,items,project:true,model});
+   openPicturePreview(items[0],{platform:'artstation',source:metadata.pageUrl,items,project:true,model,returnToList});
   }catch(error){if(token===picturePreviewToken)toast?.(`作品预览读取失败：${error.message}`);}
  }
- async function openPicturePreview(it,ps){
+ async function openPicturePreview(it,ps,returnToList=ps?.returnToList,cardResults=false){
   const token=++picturePreviewToken;
   if(it.type==='video'&&!it.url&&!ps?.noteLoading&&isSocialMediaSite(ps?.platform)){
    try{
@@ -1111,7 +1050,7 @@ function preview(uid){
     const data=await response.json();if(!response.ok)throw Error(data.error||'视频解析失败');
     if(token!==picturePreviewToken)return;
     const first=data.items?.find(item=>item.url);if(!first)throw Error('未取得可预览媒体');
-    return openPicturePreview(first,{...ps,...data});
+    return openPicturePreview(first,{...ps,...data},returnToList);
    }catch(error){if(token===picturePreviewToken)toast?.(error.message);return;}
   }
   const dlg=$('#file-preview-dialog'),stage=$('#file-preview-stage'),aside=$('#file-preview-details');
@@ -1133,16 +1072,18 @@ function preview(uid){
    },
    open:note=>openPicturePreview(note,{platform:'pinterest',source:note.pageUrl,title:note.title}),
   }:ps?.relatedNotes;
-  const images=isPinterest?[it]:ps?.items?.length?ps.items:[it];
+  const rows=ps?.items?.length?ps.items:[it];
+  const images=isPinterest?[it]:cardResults?rows.filter(row=>(it.url&&row.url===it.url)||
+   (it.pageUrl&&row.pageUrl===it.pageUrl)):rows;
+  if(!images.length)images.push(it);
   // 卡片点击传进来的是一份「从 data-* 还原」的新对象，和 ps.items 里的不是同一个引用，
   // 直接 indexOf 永远得 -1 → 夹到 0，于是点哪张都放大第一张。按原图地址回查真实条目。
-  const found=ps?.items?.length?images.findIndex(item=>item===it||(!!it.url&&item.url===it.url)):-1;
+  const found=images.findIndex(item=>item===it||(!!it.url&&item.url===it.url));
   const index=found>=0?found:0;
   // 命中真实条目就用它：缩略图、标签、作者这些字段比 data-* 还原出来的全。
   if(found>=0)it=images[found];
-  const pageUrl=it.pageUrl||ps?.source||'';
-  const sourcePageUrl=(it.platform||ps?.platform)==='xiaohongshu'&&/^https?:\/\//i.test(pageUrl)?pageUrl:'';
-  openImageGallery({title:(isPinterest?it.title:ps?.title||it.title)||'图片预览',images,index,note:false,noteLoading:!!ps?.noteLoading,relatedNotes,sourcePageUrl,onChange:(current,currentIndex,count)=>{
+  const sourcePageUrl=ps?.project||ps?.model?ps.source:ps?.sourcePageUrl;
+  openImageGallery({title:(isPinterest?it.title:ps?.title||it.title)||'图片预览',images,index,note:false,noteLoading:!!ps?.noteLoading,relatedNotes,sourcePageUrl,returnToList,onChange:(current,currentIndex,count,nonImage)=>{
   it=current;
   aside.dataset.tagUid=ps?.model?.uid||'';
   // 来源平台给中文名（huaban → 花瓣 Huaban）：这里以前直接吐 platform id，
@@ -1188,9 +1129,9 @@ function preview(uid){
   const publishedDate=publishedAt&&Number.isFinite(publishedAt.getTime())
    ?publishedAt.toLocaleDateString('zh-CN',{timeZone:'Asia/Shanghai',year:'numeric',month:'long',day:'numeric'}) : '';
   aside.innerHTML=`${previewHeader(infoModel,{width:it.width,height:it.height,index:currentIndex,count})}
-   ${model?tagPanel(state,model,esc):tagLine}
+   ${model?tagPanel(state,model,esc):isXhs&&tagLine?`<section aria-label="话题">${tagLine}</section>`:tagLine}
    ${it.description?`<section class="pv-description"${rawLabel==='xiaohongshu'?' aria-label="内容"':''}>${rawLabel==='xiaohongshu'?'':'<span class="pv-desc-label">内容</span>'}<div class="picture-description">${description}</div></section>`:''}
-   ${model?artworkActions(model):rawLabel==='xiaohongshu'?'':`<div class="preview-actions">${caseLinks}<a class="primary" title="打开原图" aria-label="打开原图" href="${esc(it.embedUrl||it.url)}" target="_blank" rel="noopener noreferrer">${icon('image')}</a>${it.pageUrl?`<a title="查看原网页" aria-label="查看原网页" href="${esc(it.pageUrl)}" target="_blank" rel="noopener noreferrer">${icon('external')}</a>`:''}${it.pid?`<button title="找相似" aria-label="找相似" data-pin-similar="${esc(it.pid)}">${icon('search')}</button>`:''}</div>`}`;
+   ${model?artworkActions(model):rawLabel==='xiaohongshu'?'':`<div class="preview-actions">${caseLinks}${nonImage?`<a class="primary" title="打开原图" aria-label="打开原图" href="${esc(it.embedUrl||it.url)}" target="_blank" rel="noopener noreferrer">${icon('image')}</a>`:''}${it.pid?`<button title="找相似" aria-label="找相似" data-pin-similar="${esc(it.pid)}">${icon('search')}</button>`:''}</div>`}`;
   // 来源行本来就印着「Fab · 作者名」，卖家可点时就地把名字换成按钮，免得同一个名字出现两次。
   if(fabSeller){
    const origin=aside.querySelector('.pv-origin');
@@ -1272,7 +1213,7 @@ function preview(uid){
  }
 
  function artworkActions(model){
-  return previewActions({model,favorite:state.favorites.has(model.uid),icon,exportControl:sendControl({job:findLocalJob(downloadsUI()?.jobs||[],model.uid),className:'secondary preview-blender',isVisitor:ctx.isVisitor})});
+  return previewActions({model,showSource:false,favorite:state.favorites.has(model.uid),icon,exportControl:sendControl({job:findLocalJob(downloadsUI()?.jobs||[],model.uid),className:'secondary preview-blender',isVisitor:ctx.isVisitor})});
  }
  function refreshArtworkActions(uid){
   const aside=$('#file-preview-details'),model=findModel(uid);
@@ -1306,7 +1247,7 @@ function pictureCardHtml(it,ps,gallery,isPin,eager=false){
  const isVideo=it.type==='video'||it.mediaType==='video'||it.noteType==='video'||/\.(mp4|webm|mov)(\?|$)/i.test(it.url||'');
  const isLazyVideo=isVideo&&(!it.url||(ps.platform==='xiaohongshu'&&it.noteType==='video'&&!it.play));
  const audioCover=it.thumb||ps.cover||'';
- const remoteSrc=isAudio?(audioCover?`/api/image?url=${encodeURIComponent(audioCover)}&card=1&v=2`:'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22320%22 height=%22320%22%3E%3Crect width=%22320%22 height=%22320%22 fill=%22%23252c3a%22/%3E%3Ctext x=%22160%22 y=%22195%22 text-anchor=%22middle%22 fill=%22%23b9c6dd%22 font-size=%22100%22%3E%E2%99%AB%3C/text%3E%3C/svg%3E'):isLazyVideo?`/api/image?url=${encodeURIComponent(it.thumb||ps.cover||'')}&card=1&v=2`:isVideo?`/api/video?url=${encodeURIComponent(it.play||it.url)}`:`/api/image?url=${encodeURIComponent(it.thumb||it.url)}&card=1&v=2`;
+ const remoteSrc=isAudio?(audioCover?proxyImage(audioCover,'&card=1&v=2'):'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22320%22 height=%22320%22%3E%3Crect width=%22320%22 height=%22320%22 fill=%22%23252c3a%22/%3E%3Ctext x=%22160%22 y=%22195%22 text-anchor=%22middle%22 fill=%22%23b9c6dd%22 font-size=%22100%22%3E%E2%99%AB%3C/text%3E%3C/svg%3E'):isLazyVideo?proxyImage(it.thumb||ps.cover||'','&card=1&v=2'):isVideo?`/api/video?url=${encodeURIComponent(it.play||it.url)}`:proxyImage(it.thumb||it.url,'&card=1&v=2');
  const src=ps.localIndex&&(!isVideo||isLazyVideo)&&String(it.localThumb||'').startsWith('/api/personal-content/media?')?it.localThumb:remoteSrc;
  const tags=(it.tags||[]).filter(Boolean);
  const ratio=gallery?aspectRatioStyle(it.width,it.height):'';
@@ -1330,7 +1271,7 @@ function pictureCardHtml(it,ps,gallery,isPin,eager=false){
  // 中间热区沿用 ArtStation 图片卡的同一个 .preview-hit，hover 才浮出来；视频再给一个常驻播放角标。
  const albumName=ps.platform==='xiaohongshu'?(it.albumName||(ps.boardId?(ps.albums||[]).find(album=>album.id===ps.boardId)?.title:'')||''):'';
  const albumBadge=albumName?`<span class="xhs-album-badge" title="${esc(albumName)}" aria-label="所属专辑：${esc(albumName)}">${esc(albumName)}</span>`:'';
- const overlay=`${isVideo?`<span class="video-badge" aria-hidden="true">${icon('play')}</span>`:''}${heart}${albumBadge}<button class="preview-hit" data-pic-preview aria-label="查看作品图片 ${esc(it.title||'')}"></button>${typeBadge}`;
+ const overlay=`${isVideo?`<span class="video-badge" aria-hidden="true">${icon('play')}</span>`:''}${heart}${albumBadge}<button type="button" class="preview-hit" data-pic-preview aria-label="${isAudio?'试听 / 暂停':'查看大图'} ${esc(it.title||'')}"></button>${typeBadge}`;
  const byline=it.author?`<button type="button" class="card-byline pic-author" data-card-author="${esc(it.authorUrl||'')}" title="${it.authorUrl?'查看该作者的作品 / 画板':'该作者没有可解析的主页'}">${esc(it.author)}</button>`:'';
  // 音频卡片补一个时长角标：搜索结果接口本来就带 duration，之前一直没显示。
  const audioTime=isAudio&&Number(it.duration)>0?`<span class="card-source" title="时长">${Math.floor(Number(it.duration)/60)}:${String(Math.round(Number(it.duration))%60).padStart(2,'0')}</span>`:'';
@@ -1340,27 +1281,24 @@ function pictureCardHtml(it,ps,gallery,isPin,eager=false){
  const sourceBadge=platformName?`<span class="card-source" title="来源平台：${esc(platformName)}">${esc(platformName)}</span>`:'';
  // 底部动作行：与模型卡同一排圆形图标键（.card-bottom 会跟着 hover 淡入）。
  // 文字收进 <span> 由 CSS 隐藏，DOM 里留着给无障碍与测试读。
- const tagTip=tags.length?tags.join(' · '):'这张图没有平台标签';
  const openTarget=it.pageUrl||it.url;
  const openLabel=it.pageUrl?'打开原页面':'打开原图';
  const actions=[
   (isSocialMediaSite(ps.platform)||isMusicSite(ps.platform))?`<button class="card-action-pic" data-pic-download="${esc(it.pageUrl||ps.source||ps.url)}" title="${isAudio?'下载音频':'下载作品全部媒体'}" aria-label="${isAudio?'下载音频':'下载作品全部媒体'}">${icon('download')}<span>下载作品</span></button>`:'',
-  `<button class="card-action-pic" data-pic-preview title="${isAudio?'试听 / 暂停':'查看大图'}" aria-label="${isAudio?'试听 / 暂停':'查看大图'} ${esc(it.title||'')}">${icon('eye')}<span>查看大图</span></button>`,
-  `<button class="card-action-pic" data-pic-tags="${esc(tags.join(' '))}" title="${esc(tagTip)}" aria-label="标签${tags.length?` ${tags.length}`:''}">${icon('tag')}<span>标签${tags.length?` ${tags.length}`:''}</span></button>`,
   openTarget?`<a class="card-action-pic" href="${esc(openTarget)}" target="_blank" rel="noopener noreferrer" title="${openLabel}" aria-label="${openLabel}">${icon('external')}<span>${openLabel}</span></a>`:'',
   isPin&&it.pid?`<button class="card-action-pic" data-pin-similar data-pid="${esc(it.pid)}" title="用这张图找相似" aria-label="用这张图找相似">${icon('search')}<span>找相似</span></button>`:'',
   (ps.platform!=='xiaohongshu'&&ps.collectionPlatform&&collectionState.platform===ps.collectionPlatform&&collectionState.ops.includes('removeItem')&&it.pid)?`<button class="card-action-pic" data-collection-remove-item data-pid="${esc(it.pid)}" title="从当前收藏夹移出" aria-label="从收藏夹移出">${icon('close')||'✕'}<span>移出收藏</span></button>`:'',
  ].join('');
- return assetCard({keyName:'pid',keyValue:esc(it.pid||''),media,overlay,title:esc(it.title||''),titleAttrs:`data-pic-preview title="${esc(it.title||'')}"`,byline:byline+sourceBadge+audioTime,actions});
+ return assetCard({keyName:'pid',keyValue:esc(it.pid||''),media,overlay,title:esc(it.title||''),titleAttrs:`title="${esc(it.title||'')}"`,byline:byline+sourceBadge+audioTime,actions});
 }
 
 /** 给一批图站卡片绑事件：作者跳转、标题/标签打开预览、封面点击、瀑布流比例纠正。
  *  追加新卡片时会再调用一次，靠 dataset.picBound 跳过已经绑过的节点，不会重复监听。 */
 /** 搜索列表只有封面。点开小红书卡片时用笔记链接再解析一次，预览里才有正文和全部图片。 */
-async function openXhsNote(it,ps){
+async function openXhsNote(it,ps,returnToList){
  const pageUrl=it.pageUrl||'';
  if(ps?.platform!=='xiaohongshu'||!/\/explore\/[A-Za-z0-9]{16,}/.test(pageUrl)||pageUrl===ps?.source){
-  openPicturePreview(it,ps);
+  openPicturePreview(it,ps,returnToList,true);
   return;
  }
  const video=it.type==='video'||it.mediaType==='video'||it.noteType==='video';
@@ -1368,7 +1306,7 @@ async function openXhsNote(it,ps){
  const cover=video
   ?{...it,type:'video',mediaType:'video',thumb:it.thumb||(/\.(?:mp4|webm|mov)(?:[?#]|$)/i.test(it.url||'')?'':it.url),url:play,play,videoPending:!play,collected:xhsCollected(it,ps)}
   :{...it,type:'image',mediaType:'image',collected:xhsCollected(it,ps)};
- openPicturePreview(cover,{...ps,items:[cover],title:it.title,source:pageUrl,noteLoading:true});
+ openPicturePreview(cover,{...ps,items:[cover],title:it.title,source:pageUrl,sourcePageUrl:pageUrl,noteLoading:true},returnToList);
  const token=picturePreviewToken;
  try{
   const previews=openXhsNote.previews||(openXhsNote.previews=new Map());
@@ -1413,7 +1351,7 @@ async function openXhsNote(it,ps){
    },
    open:note=>openXhsNote(note,{platform:'xiaohongshu',accountId:ps.accountId}),
   };
-  openPicturePreview(first,{platform:'xiaohongshu',source:pageUrl,title:data.title||it.title,author:data.author||it.author,items,relatedNotes});
+  openPicturePreview(first,{platform:'xiaohongshu',source:pageUrl,sourcePageUrl:pageUrl,title:data.title||it.title,author:data.author||it.author,items,relatedNotes});
  }catch(error){
   if(token===picturePreviewToken){
    const status=$('#file-preview-dialog .related-notes-status');
@@ -1545,10 +1483,8 @@ function bindPictureCards(root,ps,gallery=root?.classList?.contains('gallery')){
    openPictureAuthor?.(btn.dataset.cardAuthor,ps.platform);
   });
  });
- // 标题、底栏的「查看大图」与「标签」都指向同一个预览：直接触发封面的 click，
- // 不为卡片再写一套预览逻辑。（封面上的 .preview-hit 只做视觉层，pointer-events:none，
- // 所以拖拽和右键仍落在封面元素上。）
- root.querySelectorAll('[data-pic-preview],[data-pic-tags]').forEach(node=>{
+ // 封面按钮保留键盘入口；指针仍落在媒体上，维持拖拽和右键。
+ root.querySelectorAll('[data-pic-preview]').forEach(node=>{
   if(node.dataset.picBound)return;
   node.dataset.picBound='1';
   node.addEventListener('click',event=>{
@@ -1592,8 +1528,9 @@ function bindPictureCards(root,ps,gallery=root?.classList?.contains('gallery')){
     author:img.dataset.author||'',authorUrl:img.dataset.authorUrl||'',pageUrl:img.dataset.pageUrl||'',
     tags:(img.dataset.tags||'').split(' ').filter(Boolean)
    };
-   if(ps?.platform==='xiaohongshu')openXhsNote(item,ps);
-   else openPicturePreview(item,ps);
+   const returnToList=discoveryPreviewReturn(img.closest('.model-card')?.querySelector('[data-pic-preview]'));
+   if(ps?.platform==='xiaohongshu')openXhsNote(item,ps,returnToList);
+   else openPicturePreview(item,ps,returnToList,true);
   });
  });
  // 没有宽高的图（站酷 / 通用抓取 / 小红书列表等）先按占位比例排，解码后把真实比例写回。
@@ -1691,6 +1628,7 @@ function pictureStatTitle(ps,n){
 function pictureMoreHost(){return $('#grid')?.querySelector('.picture-site-more');}
 /** 底部续页行与顶部状态胶囊跟着 items/truncated/total 走，追加卡片后必须重算一次。 */
 function syncPictureMore(){
+ renderStatus();
  const ps=state.pictureSite,host=pictureMoreHost(),n=(ps?.mode==='boards'?ps.boards||[]:ps?.items||[]).length;
  if(ps?.localIndex){mountPersonalControls(ps,{toolbar:$('#picture-site-toolbar'),footer:host,render:renderPictureSite,isCurrent:()=>state.pictureSite===ps&&state.route==='discover',toast});return;}
  const unit=ps?.mode==='boards'?'位关注用户':'张';
@@ -1700,9 +1638,9 @@ function syncPictureMore(){
  if(host){
   host.hidden=false;
   host.innerHTML=ps?.loadingMore
-   ?'<span class="picture-more-text" role="status"><span class="picture-loading-ring" aria-hidden="true"></span>正在加载更多…</span>'
+   ?''
    :error
-    ?`<span>${ps.lastError?'加载更多失败：':''}${esc(error)}</span><button type="button" class="secondary" id="picture-more-retry">重试</button>`
+    ?`<button type="button" class="secondary" id="picture-more-retry">重试</button>`
    :ps?.truncated
     ?`<span class="picture-more-text">${count} · 继续下滑自动加载</span><button type="button" class="secondary" id="picture-more-button">加载更多</button>`
     :`<span class="picture-more-text">已经到底了 · 共 ${n} ${unit}</span>`;
@@ -1723,8 +1661,8 @@ function syncPictureMore(){
    hint.dataset.tick=hint.dataset.tick==='a'?'b':'a';
   }
   hint.dataset.state=ps?.loadingMore?'loading':(ps?.truncated?'more':'done');
-  hint.setAttribute('aria-busy',ps?.loadingMore?'true':'false');
-  hint.querySelector('#picture-site-refresh')?.classList.toggle('personal-refresh-running',!!ps?.busy||!!ps?.loadingMore);
+  hint.removeAttribute('aria-busy');
+
   hint.title=pictureLocalSearchable(ps)?`仅搜索${pictureSearchScope(ps)}已加载内容，未加载内容不在搜索范围内`:pictureStatTitle(ps,n);
  }
 }
@@ -1798,27 +1736,8 @@ async function loadMorePicture(){
  * 跨平台看下来节奏也不一致。现在四种状态（载入中 / 解析失败 / 画板墙 / 图片）都由这里出同一套头部，
  * 换站、报错、翻页时头部结构不跳。
  */
-function pictureToolbarHost(){
- const heading=document.querySelector('.library-heading');
- if(!heading)return null;
- let bar=heading.querySelector('#picture-site-toolbar');
- if(!bar){
-  bar=document.createElement('div');
-  bar.id='picture-site-toolbar';bar.className='picture-site-bar';
-  // 图站的数量胶囊与动作键排在右簇最左，后面依次是分页参数与视图切换键；
-  // 模型平台的数量已搬到左侧平台名旁，这条工具条只在检索中承载「停止检索」。
-  // 视图键本地库那几屏会被搬到 #local-toolbar，所以按它的实际父节点插入，不写死 heading。
-  const tools=heading.querySelector('.display-tools');
-  const host=tools?.parentElement||heading;
-  const controls=host.querySelector('#discovery-controls');
-  const anchor=(controls&&controls.parentElement===host)?controls:(tools||null);
-  host.insertBefore(bar,anchor);
- }
- return bar;
-}
 function renderPictureHead(ps,{items,boards,boardMode}){
  const list=Array.isArray(items)?items:[];
- const title=$('#library-title');
  const xhs=ps.platform==='xiaohongshu';
  // 收藏夹能力位（通用契约）：有 collectionPlatform 即视为可展示收藏入口，不再写死平台名。
  const cp=ps.collectionPlatform||'';
@@ -1834,19 +1753,11 @@ function renderPictureHead(ps,{items,boards,boardMode}){
  const huabanView=huaban?((ps.url||'').match(/\/me\/(boards|following)(?:[?#/]|$)/)?.[1]||''):'';
  const caps=collectionState.platform===cp?collectionState.ops:(ps.collectionOps||[]);
  const canCreate=(xhs&&boardMode&&/\/user\/collect/.test(pageUrl))||caps.includes('create');
- title.hidden=true;
- if(title.parentElement){
-  title.parentElement.hidden=false;
-  title.parentElement.querySelectorAll('.psb-account,.model-count-inline').forEach(node=>node.remove());
-  // 加载期间保留数量，左侧显示更新动效；加载文案由灵动岛统一呈现。
-  title.parentElement.insertAdjacentHTML('afterbegin',`<span class="model-count-inline" id="picture-site-hint" role="status" title="${esc(personalView==='following'?'当前加载的关注用户，点击查看作品':pictureStatTitle(ps,list.length))}"><span class="psb-count">${esc(ps.error?'加载失败':personalView==='following'?String(boards.length):pictureStatText(list.length,Number(ps.total)||0))}</span>${ps.error?'':personalView==='following'?'<span>位关注用户</span>':'<span>张</span>'}</span>`);
- }
- const authorChip=$('#library-author');
- if(authorChip)authorChip.hidden=true;
- $('#library-subtitle').hidden=true;
-
- const bar=pictureToolbarHost();
- if(!bar)return;
+ const count=$('#result-count');
+ count.removeAttribute('title');
+ count.innerHTML=`<span id="picture-site-hint" class="model-count-inline" title="${esc(personalView==='following'?'当前加载的关注用户，点击查看作品':pictureStatTitle(ps,list.length))}"><span class="psb-count">${esc(personalView==='following'?String(boards.length):pictureStatText(list.length,Number(ps.total)||0))}</span>${personalView==='following'?'<span>位关注用户</span>':'<span>张</span>'}</span>`;
+ const bar=$('#picture-site-toolbar');
+ bar.hidden=false;
  const downloadOk=!!downloadsUI()?.enqueue;
  const busy=!!ps.busy,error=!!ps.error;
  // 关键词搜索（ps.url 是词不是网址）和粘链接是两种来源：搜索没有「整站」概念。
@@ -1879,7 +1790,7 @@ function renderPictureHead(ps,{items,boards,boardMode}){
   refreshBtn.onclick=()=>reloadPictureSite?.();
   const hint=$('#picture-site-hint');
   if(hint){hint.classList.add('personal-refresh-status');hint.prepend(refreshBtn);}
-  refreshBtn.classList.toggle('personal-refresh-running',busy||!!ps.loadingMore);
+
  }
  if(backBtn)backBtn.onclick=()=>{
   if(typeof backToPictureBoards==='function'&&backToPictureBoards())return;
@@ -2103,27 +2014,15 @@ function renderFlickrCategories(ps,host){
 }
 /** 离开图站（回模型平台 / 本地库）要把这条工具条和分类行一起摘掉，否则会跟着标题行留在那儿。 */
 function clearPictureHead(){
- document.getElementById('picture-site-toolbar')?.remove();
- document.getElementById('picture-site-categories')?.remove();
- document.getElementById('filters-picture-cats')?.remove();
- document.querySelectorAll('.psb-account,.model-count-inline').forEach(node=>node.remove());
-}
-/**
- * 所有发现平台共用左侧纯文字数量，右侧保留可用操作与显示设置。
- */
-function renderModelHead({f,subtitle}){
- const title=$('#library-title'),host=title?.parentElement;
- if(!title||!host)return;
- title.hidden=true;host.hidden=false;
- host.querySelectorAll('.psb-account,.model-count-inline').forEach(node=>node.remove());
- const note=`${f.rows.length} 个`;
- const detail=[subtitle||note,f.pending.length?`待解析 ${f.pending.length} 个链接`:'',pageInfoNote({source:state.source,platform:state.platform})].filter(Boolean).join(' · ');
- host.insertAdjacentHTML('afterbegin',`<span class="model-count-inline" role="status" title="${esc(detail)}">${esc(note)}</span>`);
- $('#library-subtitle').hidden=true;
- document.getElementById('picture-site-toolbar')?.remove();
+ const bar=$('#picture-site-toolbar');
+ bar.hidden=true;
+ if(bar.firstChild)bar.replaceChildren();
+ $('#picture-site-categories')?.remove();
+ $('#filters-picture-cats')?.remove();
 }
 
 function renderPictureSite(){
+ renderStatus();
  gridSignature='';gridMode='';cardHtml.clear();
  const ps=state.pictureSite||{};
  const grid=$('#grid');
@@ -2157,7 +2056,6 @@ function renderPictureSite(){
  const boardMode=ps.mode==='boards';
  // 收藏视图（resolver 带 collectionPlatform）才探测写能力，避免普通搜索/首页为探测开浏览器。
  if(ps.collectionPlatform)ensureCollectionCaps(ps);
- $('#model-count').hidden=true;
  renderPictureHead(ps,{items,boards,boardMode});
  if(ps.localIndex)mountPersonalControls(ps,{toolbar:$('#picture-site-toolbar'),render:renderPictureSite,isCurrent:()=>state.pictureSite===ps&&state.route==='discover',toast});
  if(albumSearch&&!ps.localIndex){
@@ -2170,12 +2068,11 @@ function renderPictureSite(){
  renderDisplayButtons({boards:boardMode});
  // 三种「无图可看」的状态一律用普通网格：gallery 是多列瀑布流，会把单个提示块切成多栏错位。
  if(ps.localIndex&&ps.loadingMore&&!(boardMode?boards.length:items.length)){grid.className='model-grid';grid.replaceChildren();return;}
- if(ps.localIndex&&ps.localError&&!(boardMode?boards.length:items.length)){grid.className='model-grid';grid.innerHTML=`<div class="discovery-error" role="status"><p>${esc(ps.localError)}</p><button class="secondary" id="personal-page-retry">重新读取</button></div>`;$('#personal-page-retry').onclick=()=>readPersonalPage(ps,{render:renderPictureSite,isCurrent:()=>state.pictureSite===ps&&state.route==='discover'});return;}
- if(ps.busy){grid.className='model-grid';grid.innerHTML=loadingHtml(ps.status||'正在加载图片…');return;}
+ if(ps.localIndex&&ps.localError&&!(boardMode?boards.length:items.length)){grid.className='model-grid';grid.innerHTML=`<div class="discovery-error" role="status"><button class="secondary" id="personal-page-retry">重新读取</button></div>`;$('#personal-page-retry').onclick=()=>readPersonalPage(ps,{render:renderPictureSite,isCurrent:()=>state.pictureSite===ps&&state.route==='discover'});return;}
+ if(ps.busy&&!(boardMode?boards.length:items.length)){grid.className='model-grid';grid.replaceChildren();return;}
  if(ps.error){const askLogin=pictureSiteLoginable(ps.platform)&&(ps.platform==='xiaohongshu'?/登录已失效|请先登录|需要登录|扫码登录|验证码/:/登录|扫码|验证/).test(ps.status||'');
-  const message=askLogin?'请登录后重试。':/platform|url|参数/i.test(ps.status||'')?'请粘贴有效链接后重试。':'请检查链接或网络后重试。';
-  const personalError=ps.platform==='xiaohongshu';
-  grid.className='model-grid';grid.innerHTML=`<div class="discovery-error" role="status"><p>${personalError?esc(ps.status||message):`解析失败，${message}`}</p>${askLogin?'<button class="secondary" id="picture-site-error-login">登录后重试</button>':''}</div>`;
+  grid.className='model-grid';grid.innerHTML=`<div class="discovery-error" role="status">${askLogin?'<button class="secondary" id="picture-site-error-login">登录后重试</button>':'<button class="secondary" id="picture-site-retry">重试</button>'}</div>`;
+  const retry=$('#picture-site-retry');if(retry)retry.onclick=()=>reloadPictureSite?.();
   // 失败卡上也要有登录入口：'需要先登录' 这种原因，用户看得到却无处可点是最糟的。
   bindSiteLogin($('#picture-site-error-login'),ps.platform,{toast,onClosed:()=>reloadPictureSite?.()});
   return;}
@@ -2195,7 +2092,7 @@ function renderPictureSite(){
    const manage=!board.pending&&!board.unresolved&&board.id&&board.id!=='all'&&(canRename||canRemove)
     ?`<span class="board-manage">${canRename?`<button type="button" class="board-mgmt" data-board-rename="${esc(board.id)}" data-title="${esc(board.title||'')}" title="重命名" aria-label="重命名画板">✎</button>`:''}${canRemove?`<button type="button" class="board-mgmt" data-board-remove="${esc(board.id)}" data-title="${esc(board.title||'')}" title="删除" aria-label="删除画板">✕</button>`:''}</span>`:'';
    return {key:String(board.id||board.url),html:`<figure class="board-card" data-board-id="${esc(board.id)}" data-board-url="${esc(board.url||'')}" data-board-title="${esc(board.title||'')}" role="button" tabindex="0" aria-label="${ps.platform==='xiaohongshu'&&/\/user\/following/.test(ps.url||'')?'查看关注用户':'打开画板'} ${esc(board.title||'')}">
-    ${board.thumb||board.cover?`<img class="board-cover" loading="lazy" src="/api/image?url=${encodeURIComponent(board.thumb||board.cover)}&card=1" alt="">`:'<div class="board-cover board-cover-empty" aria-hidden="true"></div>'}
+    ${board.thumb||board.cover?`<img class="board-cover" loading="lazy" src="${proxyImage(board.thumb||board.cover,'&card=1')}" alt="">`:'<div class="board-cover board-cover-empty" aria-hidden="true"></div>'}
     ${manage}
     <figcaption><strong>${esc(board.title||'未命名画板')}</strong><span>${board.countLabel?esc(board.countLabel):board.count||board.id==='all'&&board.count===0?`${board.count} ${esc(board.unit||'张')}`:ps.platform==='xiaohongshu'&&/\/user\/following/.test(ps.url||'')?'查看作品':'空画板'}</span></figcaption>
    </figure>`};});
@@ -2228,7 +2125,7 @@ function renderPictureSite(){
     toast?.('已删除专辑');
    }catch(error){toast?.(error.message);btn.disabled=false;}
   };});
-  if(ps.truncated){
+  if(ps.truncated||ps.lastError||ps.warning){
    grid.insertAdjacentHTML('beforeend','<div class="picture-site-more" style="grid-column:1/-1"></div>');
    syncPictureMore();observePictureMore();setTimeout(maybeLoadMorePicture,400);
   }
@@ -2273,7 +2170,7 @@ function renderPictureSite(){
    if(!(node instanceof HTMLImageElement)||!node.dataset.url||node.dataset.failed)return;
    if(!node.dataset.fallback){
     node.dataset.fallback='1';
-    node.src=`/api/image?url=${encodeURIComponent(node.dataset.url)}&full=1`;
+    node.src=proxyImage(node.dataset.url,'&full=1');
     return;
    }
    node.dataset.failed='1';

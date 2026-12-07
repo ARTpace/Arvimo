@@ -6,7 +6,7 @@ import {askConfirm} from './ask-dialog.js';
 const headers={'X-SFX-Local':'1','Content-Type':'application/json'};
 const pending=new WeakMap(),refreshes=new WeakMap();let poll;
 export async function readPersonalPage(ps,{render,isCurrent=()=>true,offset=ps.offset||0,query=ps.albumSearch||'',unfiled=!!ps.onlyUnfiled,quiet=false}={}){
- const token={};pending.set(ps,token);if(!quiet){ps.loadingMore=true;if(isCurrent())render?.();}
+ const token={};pending.set(ps,token);if(!quiet){ps.localError='';ps.loadingMore=true;if(isCurrent())render?.();}
  try{
   const params=new URLSearchParams({platform:'xiaohongshu',url:ps.url,offset:String(offset),pageSize:String(Number(ps.loadSize)||48),query,unfiled:unfiled?'1':'0'});
   const request=()=>fetch('/api/picture-site/resolve?'+params,{headers});let response;
@@ -33,12 +33,12 @@ export function mountPersonalControls(ps,{toolbar,footer,render,isCurrent=()=>tr
  const action=async(action,mode=ps.boardId||ps.mode==='boards'?'full':'incremental')=>{
   if(ps.syncStarting)return;
   const saved=ps.sync?.saved||0;
-  ps.syncStarting=true;render();
+  ps.syncError='';ps.syncStarting=true;render();
   try{const response=await fetch('/api/personal-content/sync',{method:'POST',headers,body:JSON.stringify({action,mode,scope:ps.boardId?'album:'+ps.boardId:ps.mode==='boards'?'albums':'collect'})});const result=await response.json();if(!response.ok)throw Error(result.error||'同步失败');if(!isCurrent())return;
    if(action!=='pause'&&result.job?.id&&!ps.boardId&&ps.mode!=='boards')refreshes.set(ps,{id:result.job.id,saved});
-   ps.sync=result;toast(action==='pause'?'当前页保存后暂停':'正在刷新收藏与专辑，读取结果会自动保存');await reload();
+   ps.sync=result;await reload();
   }
-  catch(error){toast(error.message);}
+  catch(error){if(isCurrent())ps.syncError=error.message;}
   finally{ps.syncStarting=false;if(isCurrent())render();}
  };
  const job=ps.sync?.job||{},running=['running','pausing'].includes(job.status);
@@ -47,7 +47,7 @@ export function mountPersonalControls(ps,{toolbar,footer,render,isCurrent=()=>tr
   const refresh=document.querySelector('#picture-site-refresh');
   if(refresh){
    refresh.disabled=job.status==='pausing'||!!ps.syncStarting;
-   refresh.classList.toggle('personal-refresh-running',running||!!ps.syncStarting||!!ps.loadingMore);
+   refresh.classList.toggle('personal-refresh-running',false);
    const hint=document.querySelector('#picture-site-hint');
    if(hint){hint.classList.add('personal-refresh-status');hint.prepend(refresh);}
    const refreshLatest=!ps.boardId&&ps.mode!=='boards'&&(!running||job.background);
@@ -72,16 +72,15 @@ export function mountPersonalControls(ps,{toolbar,footer,render,isCurrent=()=>tr
  if(footer&&ps.mode!=='boards'){
   footer.hidden=false;footer.replaceChildren();
   const count=document.createElement('span');count.textContent=`本地匹配 ${ps.total||0} 条 · 第 ${Math.floor((ps.offset||0)/(Number(ps.loadSize)||48))+1} 页`;footer.append(count);
+  if(ps.localError){const retry=document.createElement('button');retry.type='button';retry.textContent='重新读取';retry.onclick=reload;footer.append(retry);}
   for(const [text,offset,disabled]of [['上一页',Math.max(0,(ps.offset||0)-(Number(ps.loadSize)||48)),!ps.offset],['下一页',(ps.offset||0)+(Number(ps.loadSize)||48),!ps.truncated]]){const b=document.createElement('button');b.type='button';b.textContent=text;b.disabled=disabled;b.onclick=()=>readPersonalPage(ps,{render,isCurrent,offset});footer.append(b);}
  }
  const hint=document.querySelector('#picture-site-hint');if(hint){
   const count=hint.querySelector('.psb-count');if(count)count.textContent=String(ps.total||0);
-  const busy=running||!!ps.loadingMore||!!ps.syncStarting;hint.setAttribute('aria-busy',String(busy));
+  hint.removeAttribute('aria-busy');
   // aria-busy already draws the shared indicator; do not add a second ring.
   hint.querySelectorAll('.picture-loading-ring').forEach(node=>node.remove());
   const collection=ps.sync?.scopes?.find(s=>s.scope==='collect');hint.title=`本地已保存 ${ps.sync?.saved||0} 条；平台总数 ${collection?.platformTotal??'未知'}；收藏搜索覆盖本地数据库。${ps.localError||job.reason||ps.warning||''}${collection?.lastSuccessAt?'；上次更新 '+new Date(collection.lastSuccessAt).toLocaleString():''}`;
-  let status=hint.querySelector('.personal-sync-status');if(!status){status=document.createElement('span');status.className='personal-sync-status';hint.append(status);}
-  status.textContent=ps.localError?'读取失败':job.status==='pausing'?'正在暂停':running&&job.phase==='reconciling'?'后台校对':running||ps.syncStarting?'更新中':ps.loadingMore?'加载中':job.backgroundWaiting?'稍后校对':job.status==='paused'?'已暂停':ps.warning?'尚未读完':job.status==='completed'?'已更新':'本地收藏';
  }
  clearTimeout(poll);if(running||job.backgroundWaiting||ps.sync?.settings?.reconcileAfter)poll=setTimeout(async()=>{if(isCurrent()&&!document.hidden)await readPersonalPage(ps,{render,isCurrent,quiet:true});},running?3000:15000);
 }

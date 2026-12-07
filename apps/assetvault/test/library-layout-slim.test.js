@@ -82,7 +82,7 @@ test('本地命令条只在资产库出现，发现页（含图站视图）一�
  const head=view.slice(view.indexOf('function renderGrid(){'),view.indexOf('if(state.pictureSite'));
  assert.ok(head.includes("$('#local-toolbar').hidden=online"),
   '命令条的可见性必须在图站早退分支之前就定下来');
- assert.ok(head.includes("heading.hidden=!online"),
+ assert.ok(head.includes("$('#result-toolbar').hidden="),
   '标题行（含视图切换键）同样先定归属，图站视图不该继承资产库的隐藏状态');
  const after=view.slice(view.indexOf('if(state.pictureSite'));
  assert.equal(after.includes("$('#local-toolbar').hidden=online"),false,'旧的中段赋值要删掉，避免两处各写一遍');

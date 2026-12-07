@@ -67,20 +67,18 @@ const TOOLS = [
   },
   {
     name: 'enqueue_download',
-    description: '把资产加入后台下载队列，立即返回任务 ID，不等待下载完成。之后用 get_jobs 查进度。必须显式传入 authorized: true：调用前先向用户确认其拥有该模型的下载与使用授权；「可下载」不等于「可商用」。不同平台的资产要分批调用。',
+    description: '把资产加入后台下载队列，立即返回任务 ID，不等待下载完成。之后用 get_jobs 查进度。不同平台的资产要分批调用。',
     inputSchema: {
       type: 'object',
       properties: {
         handles: {type: 'array', items: {type: 'string'}, description: 'search_assets 返回的 handle，如 "s3:0"；同一批必须来自同一平台'},
         models: {type: 'array', items: {type: 'object'}, description: '完整的模型对象数组，用于没有 handle 的场景'},
-        authorized: {type: 'boolean', description: '必须由用户明确确认授权后才设为 true'},
         kind: {type: 'string', enum: Object.values(PLATFORM_KINDS), description: '仅当直接传 models 时需要；用 handles 时自动推断'},
         options: {type: 'object', description: '导出参数，如 {output:"zip",format:"glb",maxTextureEdge:2048}'},
         folder: {type: 'string', description: '本批次保存目录，须为本机绝对路径'},
         force: {type: 'boolean', description: '已存在成功文件时是否仍然再下一份'},
         openInBlender: {type: 'boolean', description: '下载完成后自动发送到 Blender'},
       },
-      required: ['authorized'],
     },
     annotations: {readOnlyHint: false, destructiveHint: false, openWorldHint: true},
   },
@@ -262,9 +260,6 @@ async function toolSearch(args) {
 }
 
 async function toolEnqueue(args) {
-  if (args.authorized !== true) {
-    throw new Error('下载前必须由用户确认拥有该模型的下载与使用授权，然后把 authorized 设为 true。可下载不等于可商用。');
-  }
   const groups = new Map();
   if (Array.isArray(args.handles) && args.handles.length) {
     for (const handle of args.handles) {
@@ -292,7 +287,6 @@ async function toolEnqueue(args) {
   const result = await client.enqueueDownload({
     models: group.models,
     kind,
-    authorized: true,
     options: args.options,
     folder: args.folder,
     force: args.force,
@@ -564,7 +558,7 @@ async function handle(message) {
           protocolVersion,
           capabilities: {tools: {listChanged: false}, resources: {listChanged: false}, logging: {}},
           serverInfo: SERVER_INFO,
-          instructions: 'AssetVault 本地 3D 资产工作台。先调用 get_capabilities 确认服务已启动（其中 storage.engine 说明资产库内核是否在跑）；search_assets 找在线资产、handle 交给 enqueue_download、get_jobs 查进度；search_library 检索本地资产库，list_collections / manage_collection 管理合集，tag_assets 批量打标评分。下载与所有写操作都必须先让用户确认（authorized / confirm: true）。',
+          instructions: 'AssetVault 本地 3D 资产工作台。先调用 get_capabilities 确认服务已启动（其中 storage.engine 说明资产库内核是否在跑）；search_assets 找在线资产、handle 交给 enqueue_download、get_jobs 查进度；search_library 检索本地资产库，list_collections / manage_collection 管理合集，tag_assets 批量打标评分。下载不需要额外授权标志；写操作（合集、打标等）仍需传 confirm: true。',
         });
       }
       case 'ping':

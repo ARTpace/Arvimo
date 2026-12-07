@@ -11,7 +11,7 @@ function syncFeatureSelect(doc,value){
 }
 export function createLibraryVisibility({doc=document,state,activeBoard=()=>false,onChange=()=>{},onTrash=()=>{}}){
  let host,trashBtn;
- const modes=[['all','全部','grid'],['boards','仅画板','layers'],['assets','仅资产','image']];
+ const modes=[['all','全部内容','shapes'],['boards','仅画板','layers'],['assets','仅资产','image']];
  const mode=()=>modes.some(([key])=>key===state.options.libraryCards)?state.options.libraryCards:'all';
  const inTrash=()=>state.filter==='trash';
  function apply(){

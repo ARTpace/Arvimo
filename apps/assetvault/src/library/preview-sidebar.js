@@ -104,6 +104,29 @@ export function compactPreview(root,model){
  panel.classList.toggle('pv-info-tags-only',panel.children.length>0&&[...panel.children].every(el=>el.matches('.asset-tags,.picture-tags')));
 }
 
+/** Capture the discovery list before a preview (which may open asynchronously). */
+export function discoveryPreviewReturn(trigger){
+ const grid=trigger?.closest('#grid');
+ if(!grid)return;
+ const doc=grid.ownerDocument;
+ const scroller=doc.getElementById('app-scroll')||doc.scrollingElement;
+ const top=scroller?.scrollTop,left=scroller?.scrollLeft;
+ return ()=>{
+  if(doc.body.dataset.route!=='discover'||doc.querySelector('dialog[open]'))return;
+  if(trigger.isConnected&&!trigger.closest('[hidden],[inert]')&&trigger.getClientRects().length){
+   trigger.focus({preventScroll:true});
+  }else{
+   const search=doc.getElementById('asset-query');
+   if(search?.getClientRects().length)search.focus({preventScroll:true});
+   else{
+    grid.tabIndex=-1;
+    grid.focus({preventScroll:true});
+   }
+  }
+  scroller?.scrollTo({top,left,behavior:'instant'});
+ };
+}
+
 /** Only an outside press followed by an outside release dismisses the preview. */
 export function setupPreviewDismiss(dialog){
  if(!dialog||dialog.dataset.dismissReady)return;

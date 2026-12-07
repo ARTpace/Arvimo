@@ -12,7 +12,7 @@ import {setupCategoryOrder} from './category-order.js';
 import {withRemovalMotion} from './removal-motion.js';
 import {removeCustomCategory,customCategories,addCustomCategory,assignCustomCategory,categoriesForAsset,categoryParentLabel,isCustomCategory,matchesCustomCategory,customCategoryValue,customCategoryOf} from './custom-categories.js';
 import {createResourceUsagePanel} from './resource-usage.js';
-import {compactPreview,setupPreviewSidebarToggle} from './preview-sidebar.js';
+import {compactPreview,setupPreviewSidebarToggle,discoveryPreviewReturn} from './preview-sidebar.js';
 import {bindPreviewCopyMenu} from './preview-copy-menu.js';
 import {createPlatformSettingsCard} from './platform-settings.js';
 import {askText,askConfirm,askNotice,askChoice} from './ask-dialog.js';
@@ -189,7 +189,7 @@ function rememberDisplay(view){
 storage?.setCatalogPageHandler?.(items=>{
  const known=new Set(state.models.map(m=>m?.uid));let added=0;
  for(const item of items){if(!item||!item.uid||known.has(item.uid))continue;known.add(item.uid);state.models.push(item);added++;}
- if(added&&state.route==='library')try{renderGrid();}catch{}
+ if(added&&state.route==='library')try{renderGrid(true);}catch{}
 });
 if(state.mode){const preset=modePresetById(state.mode);state.contentKind=preset?.groupId||preset?.localKind||'';}
 // 画板中枢在底部装配；右键菜单是运行时才触发的，这里先占位避免 TDZ。
@@ -532,7 +532,8 @@ const {counts,renderStatus,renderGrid:drawGrid,placeFilters,preview:previewAsset
 // 不会重写 DOM，选中态就只能靠这一次就地同步兜住（否则取消选择后绿框会留在卡上）。
 let syncSelectionUI=()=>{};
 let libraryVisibility;
-const renderGrid=()=>{libraryVisibility?.apply();drawGrid();contentModes?.render();syncSelectionUI();cardGroups?.refresh();};
+let selectAllRequest=0;
+const renderGrid=(catalogPage=false)=>{if(catalogPage!==true)selectAllRequest++;libraryVisibility?.apply();drawGrid();refreshSearchRefinements();filterDock?.refresh();contentModes?.render();syncSelectionUI();cardGroups?.refresh();};
 let toolCheckPanel=null;
 if(!visitor){
  const resourceEntry=document.createElement('button');resourceEntry.type='button';resourceEntry.className='nav settings-nav';resourceEntry.title='工具检测：运行占用 + 资产一致性检查';resourceEntry.setAttribute('aria-label','工具检测');resourceEntry.innerHTML=icon('scan')+'工具检测';
@@ -567,10 +568,10 @@ function refreshPreviewTags(uid){
  const source=details.querySelector('.source-link');if(source)details.append(source);
  compactPreview(details,model);
 }
-function preview(uid){
+function preview(uid,trigger){
  const model=findModel(uid);
  if(model?.albumPackage){const pkg=localFiles.packages().find(p=>p.root===model.albumRoot&&p.rel===model.albumRel)||model.albumPackage;return localFiles.openPackage(pkg);}
- const previewTask=previewAsset(uid);
+ const previewTask=previewAsset(uid,state.route==='discover'?discoveryPreviewReturn(trigger):undefined);
  if(previewTask?.then)previewTask.then(()=>{if($('#model-details').dataset.tagUid===uid)refreshPreviewTags(uid);}).catch(error=>toast(error.message));
  // Fab 的预览在 view.preview 里已走图片画廊（多图 + 描述 + 下载），这里不再往 3D 详情面板补内容。
  if(model?.platform==='fab')return;
@@ -579,11 +580,18 @@ function preview(uid){
  similarAssets.show(findModel(uid));
 }
 // 发起检索也有自己的模块（discovery-feed.js）：翻页、关键词、粘贴链接三条入口共用同一段取流逻辑。
-const feed=createDiscoveryFeed({$,toast,state,persist,renderGrid,refreshPictureStatus:()=>view.syncPictureMore(),mergeModels,describeArt:request=>artstation.describe(request),activeModes,showsFeed,feedEnabled,adoptPlatform,searchHistoryUI:()=>searchHistory,resolveArtworkLink:url=>resolveArtworkLink(url),routeTo:route,readRequest:mode=>readRequest(mode),clearSearchTimer:()=>clearTimeout(searchTimer),feedError:feedErrorMessage,markQueryActive:()=>{hadQuery=true;}});
+let discoveryIdentityRequest;
+function discoveryIdentity(){
+ if(visitor)return null;
+ return discoveryIdentityRequest??=fetch('/api/auth/me',{cache:'no-store',signal:AbortSignal.timeout(3000)}).then(async r=>{
+  const user=r.ok?(await r.json()).user:null;return user?.name&&user.createdAt?[user.name,user.createdAt]:null;
+ }).finally(()=>{discoveryIdentityRequest=null;});
+}
+const feed=createDiscoveryFeed({refreshStatus:()=>renderStatus(),resultStorage:storage,resultScope:()=>[state.platform,state.mode,state.modelOnly,$("#asset-query").value.trim(),$("#online-sort").value,$("#unified-category").value,$("#online-category-group").value,mergedFilters?.kinds?.(),state.pageSize],resultIdentity:discoveryIdentity,$,toast,state,persist,renderGrid,refreshPictureStatus:()=>view.syncPictureMore(),mergeModels,describeArt:request=>artstation.describe(request),activeModes,showsFeed,feedEnabled,adoptPlatform,searchHistoryUI:()=>searchHistory,resolveArtworkLink:url=>resolveArtworkLink(url),routeTo:route,readRequest:mode=>readRequest(mode),clearSearchTimer:()=>clearTimeout(searchTimer),feedError:feedErrorMessage,markQueryActive:()=>{hadQuery=true;}});
 const {requestFeed,startSearch:runSearch,submitLink}=feed;
 let searchMotionToken=0;
 let localSearch,imageSearch,semanticSearch;
-let expandSearchQuery=async()=>{};
+let expandSearchQuery=async searchToken=>{};
 const failedIslandDownloads=new Set();
 const assistantDownloads=createAssistantDownloads((event,failedIds=[])=>{
  if(event.phase==='started')showIslandProgress({id:'download',name:'AssetVault',label:`下载中 · ${event.count||''} 项`,value:'rolling'});
@@ -608,18 +616,16 @@ async function startSearch(options){
  if(state.route==='library'){localSearch?.search();return;}
  if(pictureLocalSearchable(state.pictureSite)&&!/^https?:\/\//i.test($('#asset-query').value.trim())){
   clearTimeout(searchTimer);searchHistory?.close();state.pictureSite.albumSearch=$('#asset-query').value;
-  if(state.pictureSite.localIndex){const ps=state.pictureSite;await readPersonalPage(ps,{offset:0,render:renderGrid,isCurrent:()=>state.pictureSite===ps});return;}
+  if(state.pictureSite.localIndex){const ps=state.pictureSite;await readPersonalPage(ps,{offset:0,render:renderGrid,isCurrent:()=>state.pictureSite===ps&&state.route==='discover'});return;}
   renderGrid();return;
  }
- const token=++searchMotionToken,panel=$('#search-panel');
+ state.discoveryStarting=false;
+ const token=++searchMotionToken;
  updateRelatedTopics($('#asset-query').value.trim());
- panel?.dispatchEvent(new CustomEvent('search-motion-state',{detail:{busy:true}}));
- showIslandProgress({id:'search',name:'AssetVault',label:'正在检索',value:'rolling'});
- try{if(options?.record)await expandSearchQuery();const result=await runSearch(options);if(token===searchMotionToken&&state.route==='discover'){
-  const ok=!activeModes().some(mode=>state.feeds[mode]?.error)&&!state.pictureSite?.error;
-  panel?.dispatchEvent(new CustomEvent('search-motion-state',{detail:{busy:false,ok}}));
-  if(ok&&$('#asset-query').value.trim()){
-   const count=state.pictureSite?.total??state.pictureSite?.items?.length??composite().rows.length;
+ try{if(options?.record)await expandSearchQuery(token);if(token!==searchMotionToken)return;const result=await runSearch(options);if(token===searchMotionToken&&state.route==='discover'){
+  const ok=state.pictureSite?![state.pictureSite.error,state.pictureSite.updateError,state.pictureSite.warning].some(Boolean):!composite().sources.some(mode=>state.feeds[mode]?.error||state.feeds[mode]?.aborted);
+  const count=state.pictureSite?.total||state.pictureSite?.items?.length||state.pictureSite?.boards?.length||composite().rows.length;
+  if(ok&&count&&$('#asset-query').value.trim()){
    showIslandProgress({id:'search',state:'done',label:`找到 ${count} 项`,doneLabel:'搜索完成',action:{label:'导出',onClick:()=>{
     const rows=state.pictureSite?.items||composite().rows||[];
     try{
@@ -630,14 +636,12 @@ async function startSearch(options){
      toast(`已导出 ${rows.length} 项`);
     }catch(e){toast(`导出失败：${e.message}`);}
    }}});
-   showIslandNotice(count?`找到 ${count} 项`:'没有找到匹配项');
   }
-  if(ok&&$('#asset-query').value.trim()&&!state.pictureSite&&!composite().rows.length)assistant?.notify({type:'empty'});
   // 没出结果、条件不成立时也必须收掉胶囊，否则会一直挂在 90% 下不来
   if(!ok||!$('#asset-query').value.trim())hideIslandProgress('search');
  }else if(token===searchMotionToken)hideIslandProgress('search');  // 换了路由也要收，不然胶囊跟着走丢
  return result;}
- catch(error){if(token===searchMotionToken)hideIslandProgress('search');if(token===searchMotionToken&&state.route==='discover'){panel?.dispatchEvent(new CustomEvent('search-motion-state',{detail:{busy:false,ok:false}}));}throw error;}
+ catch(error){if(token===searchMotionToken)hideIslandProgress('search');throw error;}
 }
 function fillIcons(){document.querySelectorAll('[data-icon]').forEach(el=>{el.innerHTML=icon(el.dataset.icon).replace(/^<i>|<\/i>$/g,'');});}
 
@@ -1149,6 +1153,55 @@ function renderPlatformOptions(){
  select.innerHTML=ordered.map(item=>`<option value="${item.id}"${item.hint?` data-hint="${esc(item.hint)}"`:''}${platformPins.includes(item.id)?' data-pinned="true"':''}${platformLoginSites.has(item.id)?` data-login="${platformLogins[item.id]||'none'}"`:''}>${esc(item.label)}</option>`).join('');
  select.value=pool.some(item=>item.id===current.id)?current.id:(pool[0]?.id||'');
 }
+function refreshSearchRefinements(){
+ const discover=state.route==='discover';
+ const local=['library','favorites'].includes(state.route);
+ const host=$('#search-refinements'), trigger=$('#filter-drawer-trigger');
+ host.hidden=!discover&&!local;
+ trigger.hidden=!discover;
+ $('#local-category-trigger').hidden=!local;
+ for(const id of ['online-sort','art-sort','fab-sort']){
+  const row=$('#'+id)?.closest('.side-field');
+  if(row)row.hidden=discover;
+ }
+ const sort=$('#discovery-sort');
+ const source=discover&&!state.pictureSite?$('#'+({[ALL]:'unified-sort',sketchfab:'online-sort',artstation:'art-sort',fab:'fab-sort',freestylized:'online-sort'}[state.platform]||'no-sort')):null;
+ sort.hidden=!source;
+ if(source){
+  if(sort.dataset.source!==source.id){sort.replaceChildren(...[...source.options].map(option=>option.cloneNode(true)));sort.dataset.source=source.id;}
+  sort.value=source.value;
+  sort.onchange=()=>{source.value=sort.value;source.dispatchEvent(new Event('change',{bubbles:true}));};
+ }
+ const result=$('#discovery-active-filters');
+ const groups=discover?[...document.querySelectorAll('.online-filters:not([hidden])')]:[];
+ const fields=groups.flatMap(group=>[...group.querySelectorAll('select[id],input[type="checkbox"][id]')]);
+ if(discover&&state.platform===ALL)fields.push($('#unified-kind'),$('#unified-category'),$('#online-category-group'));
+ if(discover&&state.platform==='fab')fields.push($('#fab-cat-tree').dataset.slug?$('#fab-cat-value'):null,$('#fab-seller-value'));
+ const chips=fields.filter(Boolean).flatMap(field=>{
+  if(field.id.includes('sort')||field.id==='polyfork-class')return [];
+  const check=field.type==='checkbox';
+  const baseline=field.options?[...field.options].find(option=>option.defaultSelected)?.value??field.options[0]?.value??'':'';
+  if(check?field.checked===field.defaultChecked:field.value===baseline)return [];
+  const label=field.labels?.[0]?.textContent.trim()||field.getAttribute('aria-label')||'分类';
+  const text=check?(field.checked?label:'不限价格'):(field.selectedOptions?.[0]?.textContent||field.value);
+  return [{id:field.id,text,clear:()=>{
+   if(field.id==='fab-seller-value')return clearFabSeller();
+   if(field.id==='fab-cat-value')return fabCategoryTree.clearCategory();
+   if(field.id==='fab-type')return fabCategoryTree.reset();
+   if(check)field.checked=field.defaultChecked;else field.value=baseline;
+   field.dispatchEvent(new Event('change',{bubbles:true}));
+  }}];
+ });
+ result.hidden=!chips.length;
+ const html=chips.map(({id,text})=>`<button type="button" class="fd-active-chip" data-filter="${esc(id)}" aria-label="移除筛选：${esc(text)}">${esc(text)} ×</button>`).join('');
+ if(result.innerHTML!==html)result.innerHTML=html;
+ result.onclick=event=>{
+  const button=event.target.closest('[data-filter]');if(!button)return;
+  const index=chips.findIndex(chip=>chip.id===button.dataset.filter);if(index<0)return;
+  chips[index].clear();refreshSearchRefinements();
+  (result.children[index]||result.lastElementChild||trigger).focus();
+ };
+}
 function renderPlatform(){
  const platform=platformById(state.platform);
  renderPlatformOptions();
@@ -1157,7 +1210,8 @@ function renderPlatform(){
  renderFilters(platform);
  const all=state.platform===ALL;
  $('#unified-kind-wrap').hidden=!all;
- $('#unified-sort-wrap').hidden=!all;
+ $('#unified-sort-wrap').hidden=true;
+ refreshSearchRefinements();
  contentModes?.render();                              // 平台变了，两个模式按键的高亮跟着走
 }
 /** 只把「当前平台」拨到某站并重绘平台区：不取消在跑的检索、不跳页、不自动发请求。
@@ -1258,10 +1312,11 @@ function setPlatform(id,{autostart=true}={}){
  if(id!==ALL&&!platformEnabled(id)){toast('该平台已关闭，请在设置 → 平台模块中开启');return;}
  const next=platformById(id).id;
  if(next===state.platform)return;
+ searchMotionToken++;state.discoveryStarting=false;
  // 取消是异步的：busy 要等那次请求的 finally 才回落，而下面「哪个源还没有结果」的判断
  // 就在同一个 tick 里跑。不在这里立刻清掉 busy，刚被取消的源会被当成还在跑，于是这次切换
  // 一个检索都不发，界面停在「已停止检索」加一张空网格。
- activeModes().forEach(mode=>{const f=state.feeds[mode];if(f.controller){f.controller.abort();f.busy=false;}});
+ Object.values(state.feeds).forEach(f=>{if(f.controller){f.controller.abort();f.token++;f.controller=null;f.busy=false;}});
  state.platform=next;state.source='search';state.selected.clear();cancelPictureRequests(state);state.pictureSite=null;
  rememberPlatform(next);
  // modelOnly 由当前模式决定：手动在下拉里换站只是模式内的子选择，不该把模式冲掉。
@@ -1273,7 +1328,7 @@ function setPlatform(id,{autostart=true}={}){
  // 图站没有关键词检索流：切过去先拉一屏首页推荐，结果区直接有图可看，
  // 而不是一块「请把链接粘到上方搜索框」的说明书（用户 2026-11-03 反馈）。
  if(autostart&&isPictureSite(next))return feed.openPictureHome?.(next);
- if(autostart)return Promise.all(activeModes().map(mode=>requestFeed(mode,readRequest(mode),{reuse:true})));
+ if(autostart)return Promise.all(activeModes().map(mode=>requestFeed(mode,readRequest(mode))));
 }
 /** A 站的「类型」随模式走：模型模式锁 Marmoset（可转 3D），图片模式放开全部作品图。
  *  退出模式时还原进入前的选择，别把用户自己调的筛选吃掉。 */
@@ -1311,11 +1366,11 @@ function applyModeTab(entry){
  // 切换要有回执：侧边栏筛选会弹小猫气泡，这排图标以前静默切换，同一动作两种待遇（2026-11-14 用户反馈）。
  assistant.notify({type:'mode',label:preset.label,route:state.route});
  state.selected.clear();
- if(state.route==='library'){
+ if(['library','favorites'].includes(state.route)){
   // 分类图标只决定「看哪一类资产」，不该连带改卡片的展示方式：网格 / 瀑布流由用户自己选、
   // 记在 displayFor('library') 里。以前这里把 gallery 清成 false，点一下分类瀑布流就被打回网格（2026-11-14 用户反馈）。
   state.modelOnly=false;cancelPictureRequests(state);state.pictureSite=null;
-  state.gallery=galleryAvailable(state)&&displayFor('library')==='gallery';
+  state.gallery=galleryAvailable(state)&&displayFor(state.route)==='gallery';
   applyLocalKind(preset);                             // 类型落到 #local-kind（或 state.contentKind）
   renderGrid();persist();
   return;
@@ -1367,7 +1422,7 @@ function exitContentMode(){
  state.modelOnly=false;state.libraryMode='';state.contentKind='';
  const kind=$('#local-kind');if(kind)kind.value='';
  if(artTypeBeforeModel){const node=$('#art-type');if(node)node.value=artTypeBeforeModel;artTypeBeforeModel='';}
- if(state.route==='library'){renderGrid();persist();return;}
+ if(['library','favorites'].includes(state.route)){renderGrid();persist();return;}
  cancelPictureRequests(state);state.pictureSite=null;state.gallery=displayFor('discover')==='gallery';
  // 「链接解析」不是真平台、视频站也不在全量池里：退出模式要回到全量平台，
  // 否则下拉停在「只有视频模式才有意义」的站上，而它 feeds 为空，关键词检索连一路流都发不出去。
@@ -1419,7 +1474,7 @@ function applyLocalType(typeId){
  if(select){const has=[...select.options].some(option=>option.value===id);select.value=has?id:'';}
  assistant.notify({type:'mode',label:kindById(id)?.label||'',route:state.route});
  state.selected.clear();
- if(state.route==='library'){renderGrid();persist();return;}
+ if(['library','favorites'].includes(state.route)){renderGrid();persist();return;}
  renderPlatform();renderGrid();persist();
 }
 /** R1：统一树的组头一键筛选把整组的 slug 串写进隐藏容器（多值），它非空时优先于单值叶子。 */
@@ -1656,6 +1711,26 @@ async function enqueueImmediate(picked,{force=false}={}){
   const message=result.added.length?`已加入 ${result.added.length} 个${noun}${result.duplicates.length?`，跳过 ${result.duplicates.length} 个重复任务`:''}`:result.duplicates.length?'这些任务已在队列或已完成。':'没有任务加入';
   toast(libraryResult.refused?message+'；模型库已满，部分下载模型未自动入库':message);
  }catch(e){for(const model of picked)queuePulse.delete(model.uid);toast(e.message);renderGrid();counts();}
+}
+const discoveryDownloadsPending=new Set();
+async function runDiscoveryDownload(button){
+ const {uid,discoveryDownload:platform,action,id}=button.dataset;
+ if(state.route!=='discover'||visitor||button.disabled)return;
+ const matches=m=>m?.uid===uid&&(m.platform||'sketchfab')===platform;
+ const model=state.feeds[platform]?.rows.find(matches)||findModel(uid);
+ if(!matches(model))return;
+ const key=JSON.stringify([platform,uid]);
+ if(discoveryDownloadsPending.has(key))return;
+ discoveryDownloadsPending.add(key);
+ button.disabled=true;
+ try{
+  const current=cardView.discoveryDownloadState(downloads.jobs,model);
+  if(current?.action!== (action==='download'?undefined:action)||current?.job.id!==(id||undefined)||current&&!current.action){renderGrid();return;}
+  if(action==='retry-discovery-download')await downloads.retry(id);
+  else if(action==='reveal-download')await downloads.reveal(id);
+  else await enqueueImmediate([{...model}]);
+ }catch(error){toast(error.message);}
+ finally{discoveryDownloadsPending.delete(key);button.disabled=false;}
 }
 async function requestDownload(ids){
  try{
@@ -1926,6 +2001,7 @@ async function setup(){
   if(requested){const u=new URL(location.href);u.searchParams.delete('platform');history.replaceState(null,'',u.pathname+u.search+u.hash);}
  }catch{}
  if(isPictureSite(state.platform)){const snapshot=restorePictureSnapshot(state.platform);if(snapshot)state.pictureSite=snapshot;}
+ state.discoveryStarting=activeModes().length>0;
  setupSidebarCollapse();
  setupFilterDrawer();
  setupDialogBackdropDismiss();
@@ -1965,10 +2041,25 @@ const toggleTrash=()=>{
 };
  libraryVisibility=createLibraryVisibility({state,activeBoard:()=>!!boardHub?.store.activeId,onChange:mode=>{if(mode!=='assets'&&boardHub?.store.activeId)boardHub.openAll();persistNow();renderGrid();},onTrash:toggleTrash});libraryVisibility.setup();
 // 导入文件夹：加/删根目录后强制重扫一次，让新目录里的资产包立刻出现在网格里。
-createLocalImport({$,esc,toast,visitor,onChanged:()=>scanLibraryFiles(true),onOrganized:async result=>{
+const localImport=createLocalImport({$,esc,toast,visitor,onChanged:()=>scanLibraryFiles(true),onOrganized:async result=>{
  applyLocalFileMoves(state.models,result);applyLocalFileMoves(state.trashed,result);storage.applyFileMoves?.(result);
  renderGrid();await scanLibraryFiles(true);
-}}).setup();
+}});
+localImport.setup();
+const moveSelectionButton=document.createElement('button');
+moveSelectionButton.type='button';moveSelectionButton.className='text-button';moveSelectionButton.textContent='移动磁盘文件';moveSelectionButton.hidden=true;
+$('#delete-selected').before(moveSelectionButton);
+moveSelectionButton.onclick=async()=>{
+ if(visitor||state.route!=='library'||state.filter==='trash'||boardHub?.store.activeId||!state.selected.size)return;
+ const visible=new Map(filtered().filter(model=>state.selected.has(model.uid)).map(model=>[model.uid,model]));
+ const models=[...state.selected].map(uid=>visible.get(uid));
+ const root=models[0]?.localRoot;
+ if(!root||models.some(model=>!model?.localRel||model.localRoot!==root||model.albumPackage)){
+  toast('请只选择当前筛选结果中、同一素材根目录下已入库的本地文件');return;
+ }
+ const request=selectAllRequest;
+ try{await localImport.moveSelected(root,[...new Set(models.map(model=>model.localRel))],initial=>downloads.pickFolder(initial),()=>request===selectAllRequest);}catch(error){toast(error.message);}
+};
 // 备份与迁移：设置里那块卡片（备份列表 / 导出整库 / 导入快照）。
 backupPanel=createBackupPanel({$,esc,toast,isVisitor:visitor});
 backupPanel.setup();
@@ -1976,7 +2067,7 @@ backupPanel.setup();
 storePanel=createStorePanel({esc,toast,isVisitor:visitor,pickFolder:initial=>downloads.pickFolder(initial)});
 storePanel.setup();
  // 网格框选 / Shift 连选：只加高亮 class，pointerup 才提交 state.selected，拖动中不重绘卡片。
- const rangeSelect=createRangeSelect({grid:$('#grid'),state,renderGrid,onSelectionChange:()=>syncSelectionUI(),onPreview:previewResourceCard,keyboardManaged:true});
+ const rangeSelect=createRangeSelect({grid:$('#grid'),state,renderGrid,onSelectionChange:()=>{selectAllRequest++;syncSelectionUI();},onPreview:previewResourceCard,keyboardManaged:true});
 rangeSelect.setup();
  $('#grid').addEventListener('click',event=>{
   const button=event.target.closest('[data-group-preview]');
@@ -2001,6 +2092,7 @@ syncSelectionUI=()=>{
   button.hidden=!visible;
   if(label&&visible)button.textContent=`${label} (${count})`;
  };
+ moveSelectionButton.hidden=visitor||!local||trash||!state.selected.size||!!boardHub?.store.activeId;
  show('#delete-selected',count>0&&!trash,'移入回收站');
  show('#restore-selected',count>0&&trash,'恢复到资产库');
  show('#purge-selected',count>0&&trash,'彻底删除记录');
@@ -2051,7 +2143,7 @@ syncSelectionUI=()=>{
   }});
  fabCategoryTree.render();
  if(categoryGroup&&!categoryGroup.isConnected)$('#filters-sketchfab').append(categoryGroup);
- enhanceSelects('#search-panel select:not(.ftree-native), #filter-rows select:not(.ftree-native), #discovery-controls select:not(.ftree-native)');   // 原生下拉的系统弹出层改不了样式，这里统一换成自绘的；顶部功能栏的「每批条数」也在范围内，否则深色界面里会弹出浅色系统菜单；树里的控件另有显示层，跳过
+ enhanceSelects('#search-panel select:not(.ftree-native), #filter-rows select:not(.ftree-native), #page-size');   // 原生下拉的系统弹出层改不了样式，这里统一换成自绘的；顶部功能栏的「每批条数」也在范围内，否则深色界面里会弹出浅色系统菜单；树里的控件另有显示层，跳过
  // 地球图标和平台下拉合成一枚按键：图标挪进 trigger，点图标也能开菜单，hover 整块一起亮。
  (()=>{const trigger=document.getElementById('search-platform-trigger'),globe=document.querySelector('#search-panel .platform-select i[data-icon="globe"]');if(trigger&&globe)trigger.prepend(globe);})();
  // 其余还没升级的（设置 / AI 接入 / 团队 / 依赖准备等弹窗，以及运行时新插入的表单）
@@ -2137,7 +2229,9 @@ syncSelectionUI=()=>{
   if(previewCard&&!e.target.closest('button,a,input,select,textarea,label,[role="button"],.card-facts,.ui-element-card,.av-media')){
    previewResourceCard(previewCard);return;
   }
-  const action=e.target.closest('[data-action]');if(action){const {uid}=action.dataset;switch(action.dataset.action){case 'preview':preview(uid);break;case 'preview-folder':{const m=findModel(uid);if(m)revealPreviewFolder(m);break;}case 'download':requestDownload([uid]);break;case 'download-images':imageDownload.requestImages([uid]);break;case 'export-toggle':toggleExportMenu(action);break;case 'export-pick':pickExportTarget(action,action.dataset.target,action.dataset.id);break;case 'export-go':{const target=action.dataset.target,id=action.dataset.id;if(target)sendToTarget(target,id);break;}case 'favorite':toggleFavorite(uid);break;case 'ai-tags':aiTagThis(uid);break;case 'collect':collect([uid]);break;case 'reveal-download':downloads?.reveal(action.dataset.id).catch(e=>toast(e.message));break;case 'remove':removeAssetCard([uid]).catch(error=>toast(error.message));break;case 'restore':restoreAssetCards([uid]);break;case 'purge':purgeAssetCards([uid]).catch(error=>toast(error.message));break;case 'add-user-tag':addUserTagFromDialog(uid);break;case 'copy-ui-code':copyUiCode(uid,action.dataset.copyMode||'all');break;}}
+  const discoveryDownload=e.target.closest('#grid [data-discovery-download]');
+  if(discoveryDownload){void runDiscoveryDownload(discoveryDownload);return;}
+  const action=e.target.closest('[data-action]');if(action){const {uid}=action.dataset;switch(action.dataset.action){case 'preview':preview(uid,action);break;case 'preview-folder':{const m=findModel(uid);if(m)revealPreviewFolder(m);break;}case 'download':requestDownload([uid]);break;case 'download-images':imageDownload.requestImages([uid]);break;case 'export-toggle':toggleExportMenu(action);break;case 'export-pick':pickExportTarget(action,action.dataset.target,action.dataset.id);break;case 'export-go':{const target=action.dataset.target,id=action.dataset.id;if(target)sendToTarget(target,id);break;}case 'favorite':toggleFavorite(uid);break;case 'ai-tags':aiTagThis(uid);break;case 'collect':collect([uid]);break;case 'reveal-download':downloads?.reveal(action.dataset.id).catch(e=>toast(e.message));break;case 'remove':removeAssetCard([uid]).catch(error=>toast(error.message));break;case 'restore':restoreAssetCards([uid]);break;case 'purge':purgeAssetCards([uid]).catch(error=>toast(error.message));break;case 'add-user-tag':addUserTagFromDialog(uid);break;case 'copy-ui-code':copyUiCode(uid,action.dataset.copyMode||'all');break;}}
   // 评分与「我的标签」× 删除：都长在标签面板里，先于 data-tag 搜索拦截，不然点星会顺带发起检索。
   const rate=e.target.closest('[data-rate]');if(rate){setUserMeta(state,rate.dataset.uid,{rating:Number(rate.dataset.rate)});persist();renderTagDialog(rate.dataset.uid);renderGrid();patchMetaFor(rate.dataset.uid);return;}
   const rmTag=e.target.closest('[data-remove-tag]');if(rmTag){const box=rmTag.closest('[data-asset-tags]'),model=box?.dataset.assetTags?findModel(box.dataset.assetTags):null;if(model){removeUserTag(state,model,rmTag.dataset.removeTag);persist();renderTagDialog(model.uid);renderGrid();}return;}
@@ -2249,7 +2343,7 @@ syncSelectionUI=()=>{
   if(!breakdownOn)state.expandedQuery='';
   paintBreakdown();
  };
- expandSearchQuery=async()=>{
+ expandSearchQuery=async searchToken=>{
   state.expandedQuery='';
   if(!breakdownOn||state.route!=='discover')return;
   const raw=themeInput.value.trim();
@@ -2259,7 +2353,7 @@ syncSelectionUI=()=>{
   const data=await brainstorm(raw);
   breakdownButton.classList.remove('is-busy');
   paintBreakdown();
-  if(token!==themeToken||!data.brainstormed)return;
+  if(token!==themeToken||searchToken!==searchMotionToken||themeInput.value.trim()!==raw||!data.brainstormed)return;
   const extra=[...new Set(data.terms.filter(t=>typeof t==='string').map(t=>t.trim()).filter(Boolean))].filter(t=>t.toLowerCase()!==raw.toLowerCase());
   const terms=[raw,...extra].slice(0,8);
   if(terms.length<2)return;
@@ -2616,20 +2710,23 @@ $('#load-more').onclick=()=>more({more:true});$('#load-all').onclick=()=>more({m
  // ADR-09：按页启动后浏览器可能只持有一部分目录，先等补齐，再向服务端要全量 uid
  // 集合与本地筛选结果求交 —— 大库下 uid 只有 32 字节，比 model payload 轻两个数量级。
  $('#select-all').onclick=async()=>{
+  const request=++selectAllRequest;
   if(state.route==='discover'||state.filter==='trash'){
    for(const model of filtered())if(model.uid)state.selected.add(model.uid);
    syncSelectionUI();return;
   }
   try{await storage?.catalogReady;}catch{}
+  if(request!==selectAllRequest)return;
   const visible=new Set(filtered().map(m=>m.uid));let serverUids=null;
   try{
    const r=await fetch('/api/library/catalog/uids',{headers:{'X-SFX-Local':'1'}});
    if(r.ok){const data=await r.json();if(Array.isArray(data.uids))serverUids=data.uids;}
   }catch{}
+  if(request!==selectAllRequest)return;
   (serverUids?serverUids.filter(uid=>visible.has(uid)):[...visible]).forEach(uid=>state.selected.add(uid));
   syncSelectionUI();
  };
- $('#deselect').onclick=()=>{state.selected.clear();rangeSelect.exitSelectionMode();syncSelectionUI();};
+ $('#deselect').onclick=()=>{selectAllRequest++;state.selected.clear();rangeSelect.exitSelectionMode();syncSelectionUI();};
  const handleSelectionAction=action=>()=>Promise.resolve(action([...state.selected])).catch(error=>toast(error.message));
  $('#delete-selected')?.addEventListener('click',handleSelectionAction(removeAssetCard));
  $('#restore-selected')?.addEventListener('click',handleSelectionAction(restoreAssetCards));
@@ -2789,6 +2886,7 @@ settingsPanel=createSettingsPanel({$,libraryShortcuts:{getBindings:()=>state.opt
  window.dispatchEvent(new Event('assetvault:ui-ready'));
  fetch('/api/health').then(r=>{if(!r.ok)throw Error();return r.json();}).then(async()=>{
   await Promise.allSettled([waitForInitialCategories(),artFilters]);
+  state.discoveryStarting=false;
   if(!activeModes().length){
    // 图站没有检索流：刷新页面后仍停在这个平台时，也先铺一屏首页推荐，
    // 否则恢复出来的是一大片空白（用户 2026-11-03 反馈「选了平台却只有说明文字」）。
@@ -2796,9 +2894,9 @@ settingsPanel=createSettingsPanel({$,libraryShortcuts:{getBindings:()=>state.opt
    else if(state.route==='discover')$('#asset-query').placeholder='所有平台已关闭，可在设置 → 平台模块中开启';
    return;
   }
-  try{const warm=activeModes().some(mode=>state.feeds[mode].rows.length);if(!warm&&activeModes().every(mode=>!state.feeds[mode].request&&!state.feeds[mode].busy&&!state.feeds[mode].rows.length)&&state.route==='discover'&&!$('#asset-query').value.trim())startSearch();}
-  catch(error){const feed=state.feeds[activeModes()[0]||'search'];feed.status=`初始化搜索失败：${error.message}`;feed.error=true;renderStatus();toast(feed.status);}
- },()=>{state.feeds[activeModes()[0]||'search'].status='本地服务未连接，请重新启动 Arvimo · 艺团。';state.feeds[activeModes()[0]||'search'].error=true;renderStatus();toast('本地服务未连接：卡片动作都依赖本地服务');});
+  try{if(activeModes().every(mode=>!state.feeds[mode].request&&!state.feeds[mode].busy&&!state.feeds[mode].rows.length)&&state.route==='discover'&&!$('#asset-query').value.trim())await startSearch();else if(state.route==='discover')renderGrid();}
+  catch(error){const feed=state.feeds[activeModes()[0]||'search'];feed.status=`初始化搜索失败：${error.message}`;feed.error=true;renderGrid();}
+ },()=>{state.discoveryStarting=false;state.feeds[activeModes()[0]||'search'].status='本地服务未连接，请重新启动 Arvimo · 艺团。';state.feeds[activeModes()[0]||'search'].error=true;renderGrid();});
 }
 
 setup().catch(error=>{

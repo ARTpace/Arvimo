@@ -31,3 +31,19 @@ test('status messages rotate every two seconds, deduplicate, and stop when clear
  rotation.update([]);assert.equal(cleared,1);assert.equal(callback,null);
  rotation.dispose();
 });
+
+test('关注页失败优先于遗留加载标记，图区分后台更新和空结果',async()=>{
+
+ const {discoveryFeedback}=await import('../src/library/discovery-view.js');
+
+ const picture={url:'https://www.xiaohongshu.com/user/following',mode:'boards',boards:[],loadingMore:true};
+
+ assert.deepEqual(discoveryFeedback({picture}),['正在读取首屏…']);
+
+ assert.deepEqual(discoveryFeedback({picture:{...picture,error:true,status:'HTTP 429'}}),['平台限流：HTTP 429']);
+
+ assert.deepEqual(discoveryFeedback({picture:{...picture,boards:[{}],controller:{}}}),['正在后台更新…']);
+
+ assert.deepEqual(discoveryFeedback({picture:{...picture,loadingMore:false}}),['没有找到内容']);
+
+});

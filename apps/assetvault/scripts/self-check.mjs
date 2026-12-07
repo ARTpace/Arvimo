@@ -29,6 +29,7 @@ import {G, artifactIssues, checkServerExtras, checkRuntime, checkRegression,
   checkStorageIntegrity, checkCredentials, checkDownloadsDeep, checkPreviewMatrix,
   checkLinkRouting} from './self-check-extra.mjs';
 import {checkFrontendArtifacts, checkLanSharing, checkInteractionGuards} from './self-check-frontend.mjs';
+import {assembleLibraryStyles} from './lib/library-styles.mjs';
 import {SERVER_VERSION} from '../server/capabilities.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -299,17 +300,19 @@ const SAMPLE_URLS = {
 async function checkDisplay(base) {
   group(G.display);
   const gv = fileInfo('src/library/gallery-view.js').text();
-  const css = fileInfo('src/library/app.css').text();
+  // 卡片样式已拆到 cards/*.css，构建时拼装；检查按最终产物口径。
+  let css = fileInfo('src/library/app.css').text();
+  try { css = assembleLibraryStyles(); } catch {}
   const lv = fileInfo('src/library/library-view.js').text();
   const cv = fileInfo('src/library/card-view.js').text();
   report(gv.includes('galleryAvailable') && gv.includes('displayGridClass') ? 'OK' : 'FAIL',
     '切换判据', gv.includes('galleryAvailable') ? '按钮显隐与视图生效共用 galleryActive' : 'gallery-view.js 缺判据');
-  report(/\.gallery \.thumbnail\{[^}]*aspect-ratio:auto/.test(css) ? 'OK' : 'FAIL',
-    '瀑布流 CSS', /\.gallery \.thumbnail\{[^}]*aspect-ratio:auto/.test(css) ? '已解除 1:1 锁定' : '缩略图仍被锁成 1:1');
-  const fix = lv.includes('node.decode?.()') && lv.includes('node.videoWidth')
+  report(/\.gallery \.thumbnail\{[^}]*aspect-ratio:1/.test(css) ? 'OK' : 'FAIL',
+    '瀑布流 CSS', /\.gallery \.thumbnail\{[^}]*aspect-ratio:1/.test(css) ? '1:1 占位保证懒加载有高度，载入后按原图比例纠正' : '缩略图缺 1:1 占位，懒加载图可能量不到高度');
+  const fix = lv.includes("addEventListener('load',apply") && lv.includes('node.videoWidth')
     && lv.includes('placeholder.style.aspectRatio') && lv.includes('itemRatio');
   report(fix ? 'OK' : 'FAIL', '比例纠正链',
-    fix ? '原图比例优先 / img decode 兜底 / video loadedmetadata / 裂图占位保留比例'
+    fix ? '原图比例优先 / img load 兜底 / video loadedmetadata / 裂图占位保留比例'
       : '缺少「原图比例不被缩略图覆盖」或 lazy / video / 裂图的兜底');
   report(cv.includes('coverRendition') ? 'OK' : 'WARN', 'A 站等比封面',
     cv.includes('coverRendition') ? '画廊请求 small 等比档' : '未请求等比档，A 站封面是 square 裁切');

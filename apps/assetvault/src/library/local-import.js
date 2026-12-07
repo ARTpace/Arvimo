@@ -326,5 +326,5 @@ export function createLocalImport({$, esc, toast, visitor, onChanged, onOrganize
     });
   }
 
-  return {setup, refresh};
+  return {setup, refresh, moveSelected:organizer.moveSelected};
 }

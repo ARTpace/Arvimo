@@ -34,8 +34,8 @@ test('folder output saves a directory instead of a ZIP',async()=>{
   assert.equal((await fs.stat(job.filePath)).isDirectory(),true);
   assert.equal(job.filename.endsWith('.zip'),false);
   assert.equal(job.verification.folder,true);
-  assert.equal(job.verification.entries,4);
-  assert.deepEqual((await fs.readdir(job.filePath)).sort(),['info.json','model.fbx','model.glb','textures']);
+  assert.equal(job.verification.entries,3);
+  assert.deepEqual((await fs.readdir(job.filePath)).sort(),['info.json','model.glb','textures']);
   assert.equal(m.snapshot().jobs[0].fileExists,true);
   assert.equal(m.file(job.id).path,job.filePath);
  }finally{await m?.close();await fs.rm(d,{recursive:true,force:true});}
@@ -133,7 +133,7 @@ test('export options default to the lean scope and keep explicit choices',()=>{
  assert.equal(exportOptions().packMode,'model');
  assert.equal(exportOptions().maxTextureEdge,0);
  assert.equal(exportOptions().output,'folder');
- assert.equal(exportOptions().format,'fbx');
+ assert.equal(exportOptions().format,'glb');
  assert.equal(exportOptions({downloadTextures:false,pngOnly:false,fastZip:false}).downloadTextures,true);
  assert.equal(exportOptions({packMode:'full'}).packMode,'full');
  assert.equal(exportOptions({packMode:'glb'}).packMode,'glb');
@@ -141,7 +141,7 @@ test('export options default to the lean scope and keep explicit choices',()=>{
  assert.equal(exportOptions({output:'folder',format:'fbx'}).output,'folder');
  // Unknown values fall back instead of reaching the converter.
  assert.equal(exportOptions({output:'tar',format:'obj'}).output,'folder');
- assert.equal(exportOptions({format:'obj'}).format,'fbx');
+ assert.equal(exportOptions({format:'obj'}).format,'glb');
  assert.equal(exportOptions({maxTextureEdge:999}).maxTextureEdge,0);
  assert.equal(exportOptions({packMode:'everything'}).packMode,'model');
 });

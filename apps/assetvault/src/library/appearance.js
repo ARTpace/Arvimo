@@ -4,6 +4,8 @@
 //
 // 存 localStorage 而不是跟资产库数据一起同步：外观属于「这台机器这块屏」，同一份库在
 // 台式机（大屏壁纸）和笔记本（纯色）上应该能不一样，也不该为一个背景图去改动库的 blob。
+import { applyNavigationLayout, NAV_LAYOUT_KEY } from './sidebar-collapse.js';
+
 const KEY = 'av-appearance-v1';
 
 /** 预设底色：都是能保证正文对比度的深色，不提供白色（深色组件在浅底上会糊成一片）。 */
@@ -120,6 +122,7 @@ export function createAppearanceCard({ toast = () => {}, storage = globalThis.lo
   card.innerHTML = `
     <div class="settings-section-title"><span>外观</span></div>
     <div class="appearance-theme" role="group" aria-label="界面主题"><button type="button" data-appearance-mode="dark">☾ 深色</button><button type="button" data-appearance-mode="light">☀ 浅色</button></div>
+    <div class="appearance-theme" role="group" aria-label="导航布局"><button type="button" data-nav-layout="left">左侧栏</button><button type="button" data-nav-layout="top">顶部横条</button></div>
     <div class="appearance-row" data-appearance-presets></div>
     <div class="appearance-row">
       <label class="field appearance-color"><span>自定义底色</span><input type="color" data-appearance-color aria-label="自定义背景底色"></label>
@@ -165,6 +168,8 @@ export function createAppearanceCard({ toast = () => {}, storage = globalThis.lo
   }
 
   function paint() {
+    const layout = document.documentElement.classList.contains('nav-top') ? 'top' : 'left';
+    for (const button of card.querySelectorAll('[data-nav-layout]')) button.setAttribute('aria-pressed', String(button.dataset.navLayout === layout));
     for(const button of card.querySelectorAll('[data-appearance-mode]'))button.setAttribute('aria-pressed',String(button.dataset.appearanceMode===view.mode));
     colorInput.value = view.color;
     alphaInput.value = String(Math.round(view.alpha * 100));
@@ -178,6 +183,15 @@ export function createAppearanceCard({ toast = () => {}, storage = globalThis.lo
     const mode=event.target.closest('[data-appearance-mode]')?.dataset.appearanceMode;
     if(!mode||mode===view.mode)return;
     save({mode,color:mode==='light'?'#f3f5f7':'#0d1117'});
+  });
+  function setLayout(layout) {
+    applyNavigationLayout(layout);
+    paint();
+    try { storage?.setItem(NAV_LAYOUT_KEY, layout); } catch {}
+  }
+  card.querySelector('[aria-label="导航布局"]').addEventListener('click', event => {
+    const layout = event.target.closest('[data-nav-layout]')?.dataset.navLayout;
+    if (layout) setLayout(layout);
   });
   presetBox.addEventListener('click', event => {
     const button = event.target.closest('.appearance-swatch');
@@ -200,6 +214,7 @@ export function createAppearanceCard({ toast = () => {}, storage = globalThis.lo
   card.querySelector('[data-appearance-clear-image]').addEventListener('click', () => save({ image: null }));
   card.querySelector('[data-appearance-reset]').addEventListener('click', () => {
     view = { ...DEFAULT_APPEARANCE };
+    setLayout('top');
     applyAppearance(view);
     paint();
     try { storage?.removeItem(KEY); } catch {}

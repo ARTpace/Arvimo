@@ -199,7 +199,8 @@ export function checkRegression(ctx) {
   for (const file of REGRESSION_FILES) {
     let out = '';
     for (let attempt = 0; attempt < 2; attempt++) {
-      const r = spawnSync(process.execPath, ['--test', file],
+      // 固定 TAP 输出：Node 22 默认就是 TAP，24 起默认换成 spec，解析不到 # pass/# fail。
+      const r = spawnSync(process.execPath, ['--test', '--test-reporter=tap', file],
         {cwd: root, encoding: 'utf8', timeout: 90_000});
       out = `${r.stdout || ''}${r.stderr || ''}`;
       const p = Number(out.match(/^# pass (\d+)/m)?.[1] || 0);

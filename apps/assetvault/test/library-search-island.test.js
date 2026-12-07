@@ -1,10 +1,39 @@
+import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {parseHTML as parse} from 'linkedom';
+import {setupFilterDrawer} from '../src/library/filter-drawer.js';
 import {initSearchIsland} from '../src/library/search-island.js';
 
+test('the shared result toolbar reserves symmetric side tracks and give the type rail its own row on narrow windows',()=>{
+ const css=readFileSync(new URL('../src/library/app.css',import.meta.url),'utf8');
+ assert.match(css,/#result-toolbar:not\(\[hidden\]\)\{[^}]*grid-template-columns:minmax\(0,1fr\) max-content minmax\(0,1fr\)/);
+ assert.match(css,/#result-toolbar #content-kind-tabs\{[^}]*justify-self:center/);
+ assert.match(css,/@media\(max-width:1050px\)\{[^@]*#content-kind-tabs\{grid-area:2\/1\/3\/-1\}/);
+});
+
+test('production markup mounts all result modes in the same sticky toolbar',()=>{
+ const {document}=parse(readFileSync(new URL('../src/library/index.html',import.meta.url),'utf8'));
+ const toolbar=document.querySelector('.search-sticky #result-toolbar');
+ assert.equal(document.querySelectorAll('.library-heading').length,1);
+ assert.deepEqual([...toolbar.children].map(node=>node.id||node.className),['heading-left','content-kind-tabs','heading-right']);
+ assert.equal(toolbar.querySelector('.heading-left > #search-refinements ~ #result-count').id,'result-count');
+ for(const id of ['local-toolbar','picture-site-toolbar','page-size','display-mode']){
+  assert.equal(document.querySelectorAll(`#${id}`).length,1);
+  assert.equal(document.getElementById(id).closest('#heading-right').parentElement,toolbar);
+ }
+});
+
 function parseHTML(html){
- return parse(html.replace('<form id="asset-search-form">','<span id="search-mascot-bubble"></span><form id="asset-search-form">').replace('<button id="search-button"','<button type="button" id="filter-drawer-trigger">分类</button><button type="button" id="search-layout-toggle">布局</button><button id="search-button"'));
+ const parsed=parse(html.replace('<form id="asset-search-form">','<span id="search-mascot-bubble"></span><form id="asset-search-form">').replace('<button id="search-button"','<button type="button" id="search-layout-toggle">布局</button><button id="search-button"'));
+ const {window,document}=parsed;
+ window.requestAnimationFrame=()=>1;
+ window.cancelAnimationFrame=()=>{};
+ window.HTMLElement.prototype.animate=()=>({cancel(){}});
+ const source=parse(readFileSync(new URL('../src/library/index.html',import.meta.url),'utf8')).document;
+ document.querySelector('#content-kind-tabs')?.remove();
+ document.querySelector('.search-sticky')?.after(source.querySelector('.library-heading'));
+ return parsed;
 }
 
 function fixture(saved='normal'){
@@ -16,7 +45,7 @@ function fixture(saved='normal'){
 }
 
 test('switching presentations preserves the actual form, draft, filters and handlers',()=>{
- const f=fixture(),form=f.panel.querySelector('form'),sort=f.document.querySelector('select');
+ const f=fixture(),form=f.panel.querySelector('form'),sort=f.panel.querySelector('select');
  f.input.value='wood';let submissions=0;
  form.addEventListener('submit',e=>{e.preventDefault();submissions++;});
  f.toggle.click();
@@ -26,7 +55,7 @@ test('switching presentations preserves the actual form, draft, filters and hand
  f.toggle.click();
  assert.equal(f.input.value,'wood');
  assert.equal(f.panel.querySelector('form'),form);
- assert.equal(f.document.querySelector('select'),sort);
+ assert.equal(f.panel.querySelector('select'),sort);
  assert.equal(sort.value,'popular');
  assert.equal(f.values.get('av-search-layout'),'normal');
  form.dispatchEvent(new f.window.Event('submit',{cancelable:true}));
@@ -37,7 +66,16 @@ test('switching presentations preserves the actual form, draft, filters and hand
 test('restores mode, keeps type buttons independent and initializes only once',()=>{
  const f=fixture('island');
  assert.equal(f.toggle.getAttribute('aria-pressed'),'true');
- assert.equal(f.document.querySelector('#content-kind-tabs').parentElement.className,'search-sticky');
+ const tabs=f.document.querySelector('#content-kind-tabs');
+ const heading=f.document.querySelector('.library-heading');
+ const filters=heading.querySelector('.heading-left #search-refinements');
+ assert.ok(filters.querySelector('#filter-drawer-trigger'));
+ assert.ok(filters.querySelector('#discovery-sort'));
+ assert.equal(tabs.parentElement,heading);
+ assert.equal(tabs.nextElementSibling.id,'heading-right');
+ f.toggle.click();
+ assert.equal(tabs.parentElement,heading);
+ assert.equal(filters.closest('.search-sticky'),null);
  initSearchIsland(f.panel);
  assert.equal(f.document.querySelectorAll('#search-layout-toggle').length,1);
 });
@@ -61,7 +99,7 @@ test('compact summary does not repeat platform and category focus leaves search 
  bubble.innerHTML='<span class="update-bubble-text">已筛选角色</span><button>清除筛选</button>';
  f.input.dispatchEvent(new f.window.Event('input'));
  assert.equal(line.textContent,'已筛选角色');
- const category=f.panel.querySelector('#filter-drawer-trigger');
+ const category=f.document.querySelector('#search-refinements #filter-drawer-trigger');
  category.dispatchEvent(new f.window.Event('focusin',{bubbles:true}));
  assert.equal(f.panel.classList.contains('island-open'),false);
  f.input.dispatchEvent(new f.window.Event('focusin',{bubbles:true}));
@@ -79,6 +117,7 @@ test('unavailable preference storage does not prevent switching',()=>{
 
 test('mode motion starts from displayed bounds, cancels previous motion and cleans up',()=>{
  const f=fixture(),animations=[];
+ for(const node of f.document.querySelectorAll("#content-kind-tabs,#library-view"))node.animate=undefined;
  const bounds=[
   {left:20,top:80,width:900,height:140},{left:250,top:0,width:440,height:48},
   {left:150,top:25,width:600,height:80},{left:20,top:80,width:900,height:140},
@@ -104,7 +143,7 @@ test('reduced motion switches immediately without starting animation',()=>{
  // MatchMedia is read at initialization, as in a browser with the OS preference enabled.
  delete f.panel.dataset.islandReady;
  const {document,window}=parseHTML('<div class="search-sticky"><section id="search-panel"><form id="asset-search-form"><input id="asset-query"><button id="search-button">搜索</button></form></section></div>');
- window.matchMedia=()=>({matches:true});
+ window.matchMedia=()=>({matches:true,addEventListener(){}});
  const panel=document.querySelector('#search-panel');let calls=0;
  panel.animate=()=>{calls++;};
  initSearchIsland(panel,{storage:{getItem:()=>null,setItem(){}}});
@@ -137,13 +176,26 @@ test('native transition captures first, commits in its update, and ignores super
  assert.equal(f.document.querySelectorAll('#asset-query').length,1);
 });
 
-test('island mode folds the mode rail into the result heading and restores it',()=>{
- const {document}=parseHTML('<html><body><div class="search-sticky"><nav id="content-kind-tabs"><button>图片</button></nav><section id="search-panel"><form id="asset-search-form"><input id="asset-query"><button id="search-button" type="submit">搜索</button></form></section></div><section id="library-view"><div class="library-heading"><h2 id="library-title">94 个</h2><div class="heading-right"><button id="display-mode">视图</button></div></div></section></body></html>');
- const values=new Map([['av-search-layout','island']]),storage={getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v)};
- initSearchIsland(document.querySelector('#search-panel'),{storage});
- const tabs=document.querySelector('#content-kind-tabs'),heading=document.querySelector('.library-heading');
- assert.equal(tabs.parentElement,heading,'island mode should co-locate the rail with the result heading');
- assert.equal(heading.querySelector('.heading-right').previousElementSibling,tabs,'the rail sits between the count and the right-side controls');
- document.querySelector('#search-layout-toggle').click();
- assert.equal(tabs.parentElement.className,'search-sticky','normal mode should restore the rail above the search panel');
+test('drawer Escape and route changes restore focus and the original filter tree', async () => {
+ const {document,window}=parse('<html><body data-route="discover"><aside id="sidebar"><nav><button data-route="library">库</button></nav><div id="side-filters"></div><div id="side-spacer"></div></aside><button id="filter-drawer-trigger">筛选</button><div id="filter-drawer"><button data-drawer-close>关闭</button><div id="filter-drawer-body"></div></div></body></html>');
+ const old={document:globalThis.document,window:globalThis.window,MutationObserver:globalThis.MutationObserver};
+ Object.assign(globalThis,{document,window,MutationObserver:window.MutationObserver});
+ window.matchMedia=()=>({matches:true,addEventListener(){}});
+ try {
+  let focused;
+  Object.defineProperty(document,'activeElement',{get:()=>focused});
+  for(const button of document.querySelectorAll('button'))button.focus=()=>{focused=button;};
+  setupFilterDrawer();
+  const trigger=document.querySelector('#filter-drawer-trigger'),tree=document.querySelector('#side-filters');
+  trigger.click();
+  assert.equal(tree.parentElement.id,'filter-drawer-body');
+  assert.equal(focused.hasAttribute('data-drawer-close'),true);
+  document.dispatchEvent(Object.assign(new window.Event('keydown'),{key:'Escape'}));
+  assert.equal(tree.parentElement.id,'sidebar');
+  assert.equal(focused,trigger);
+  trigger.click();trigger.hidden=true;document.body.dataset.route='library';
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(trigger.getAttribute('aria-expanded'),'false');
+  assert.equal(focused.dataset.route,'library');
+ } finally { delete window.matchMedia;Object.assign(globalThis,old); }
 });

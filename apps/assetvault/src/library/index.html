@@ -7,16 +7,17 @@
 <aside class="sidebar" id="sidebar">
   <div class="side-top"><button class="icon-button side-toggle" id="sidebar-toggle" type="button" title="收起侧边栏" aria-label="收起侧边栏" aria-expanded="true" aria-controls="sidebar"><i data-icon="panel-left"></i></button></div>
   <div class="brand-row"><a class="brand" href="/" aria-label="Arvimo 首页"><img src="/favicon.svg" alt=""><div>Arvimo</div></a></div>
-  <nav aria-label="主要导航"><button class="nav active" data-route="discover" aria-label="发现资产"><i data-icon="compass"></i>发现</button><button class="nav" data-route="library" aria-label="资产库"><i data-icon="library"></i>资产库<span id="nav-count">0</span></button><button class="nav" data-route="canvas" aria-label="画布"><i data-icon="layers"></i>画布</button><button class="nav" data-route="downloads" aria-label="下载管理"><i data-icon="download"></i>下载<span id="queue-count">0</span></button><span class="nav-indicator" aria-hidden="true"></span></nav>
+  <nav aria-label="主要导航"><button class="nav active" data-route="discover" title="发现资产" aria-label="发现资产"><i data-icon="compass"></i>发现</button><button class="nav" data-route="library" title="资产库" aria-label="资产库"><i data-icon="library"></i>资产库<span id="nav-count">0</span></button><button class="nav" data-route="canvas" title="画布" aria-label="画布"><i data-icon="layers"></i>画布</button><button class="nav" data-route="downloads" title="下载管理" aria-label="下载管理"><i data-icon="download"></i>下载<span id="queue-count">0</span></button><span class="nav-indicator" aria-hidden="true"></span></nav>
   <div class="side-filters" id="side-filters" hidden>
     <div class="side-label">筛选</div>
     <div class="filter-rows" id="filter-rows"></div>
   </div>
   <div class="side-spacer"></div>
-  <button class="nav settings-nav" id="ai-settings-button" title="AI 接入"><i data-icon="settings"></i>AI 接入<i class="small-icon" data-icon="arrow-right"></i></button>
-  <!-- 帮助与设置同属底部工具组：折叠后一起留在原来的底部位置，帮助紧挨设置在上方。 -->
-  <button class="nav settings-nav" id="help" type="button" title="使用说明与反馈" aria-label="使用说明与反馈"><i data-icon="help"></i>帮助</button>
-  <button class="nav settings-nav" id="settings-button" type="button" title="设置"><i data-icon="settings"></i>设置</button>
+  <div class="side-tools" role="group" aria-label="工具">
+    <button class="nav settings-nav" id="ai-settings-button" title="AI 接入" aria-label="AI 接入"><i data-icon="settings"></i>AI 接入<i class="small-icon" data-icon="arrow-right"></i></button>
+    <button class="nav settings-nav" id="help" type="button" title="使用说明与反馈" aria-label="使用说明与反馈"><i data-icon="help"></i>帮助</button>
+    <button class="nav settings-nav" id="settings-button" type="button" title="设置" aria-label="设置"><i data-icon="settings"></i>设置</button>
+  </div>
   <div class="side-footer"><span id="app-version">Arvimo</span></div>
 </aside>
 <div class="filter-drawer" id="filter-drawer" aria-hidden="true">
@@ -65,12 +66,10 @@
 <main>
   <div class="content">
     <div class="search-sticky">
-    <nav id="content-kind-tabs" class="ck-tabs" aria-label="内容模式切换" role="group"></nav>
     <section class="search-panel" id="search-panel">
         <div class="vault-bot-header"><button class="cat-peek" id="search-mascot" type="button" aria-label="搜索助手：点它打个招呼"><span class="cat-sway"><svg class="cat-svg" viewBox="0 0 132 78" fill="none" xmlns="http://www.w3.org/2000/svg"><!-- 耳朵（可独立摆动，根部藏于头穹之下） --><g class="cat-ear cat-ear-l"><path class="cat-ear-outer" d="M28 38 L35 6 Q36 2 39 5 L62 28 Z"/><path class="cat-ear-inner" d="M35 31 L38 12 L53 27 Z"/></g><g class="cat-ear cat-ear-r"><path class="cat-ear-outer" d="M104 38 L97 6 Q96 2 93 5 L70 28 Z"/><path class="cat-ear-inner" d="M97 31 L94 12 L79 27 Z"/></g><!-- 头部穹顶：底部开口无描边，与面板顶部边线无缝衔接 --><path class="cat-head" d="M10 82 L10 58 C10 40 24 26 44 22 C52 20 80 20 88 22 C108 26 122 40 122 58 L122 82"/><!-- 顶部荧光轮廊内衬 --><path class="cat-rim" d="M16 62 C16 40 32 27 66 27 C100 27 116 40 116 62"/></svg><span class="cat-eyes"><span class="eye-slot" style="left:36.5%; top:62%"><span class="bot-eye" id="mascotEyeL"></span></span><span class="eye-slot" style="left:63.5%; top:62%"><span class="bot-eye" id="mascotEyeR"></span></span></span><span class="think-dots" aria-hidden="true"><span></span><span></span><span></span></span></span></button><span class="bot-bubble" id="search-mascot-bubble" role="status"></span></div>
         <form id="asset-search-form">
           <div class="search-field">
-            <button class="icon-button search-category-trigger" id="filter-drawer-trigger" type="button" title="分类与筛选" aria-label="分类与筛选" aria-haspopup="dialog" aria-controls="filter-drawer" aria-expanded="false"><i data-icon="filter"></i></button>
             <label class="platform-select" title="选择要检索的平台"><i data-icon="globe"></i><select id="search-platform" aria-label="搜索平台"></select></label>
             <div class="global-search"><i data-icon="search"></i><input id="asset-query" type="search" maxlength="200" placeholder="搜索关键词或粘贴链接，例如 character、robot、props" aria-label="搜索资产" autocomplete="off" title="可粘贴图片或拖入缩略图搜相似"><button id="search-clear" class="search-clear" type="button" aria-label="清空搜索" hidden><i data-icon="close"></i></button><kbd>Enter ↵</kbd><button class="search-mini-bot" id="search-layout-toggle" type="button" aria-pressed="false" title="切换为灵动岛模式"><span class="vault-bot-eye"></span><span class="vault-bot-eye"></span></button><!-- AI 拆解按 2026-11-12 反馈收成一颗纯图标，放在输入框内的最右端；id / type / aria-label 不变，点击链路与动效照旧。 --><button class="ai-breakdown" id="theme-breakdown-btn" type="button" title="AI 拆解：把搜索栏里的主题拆成多个搜索词" aria-label="AI 拆解搜索主题"><span class="sparkle-icon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2.7 7.3L22 12l-7.3 2.7L12 22l-2.7-7.3L2 12l7.3-2.7z"/></svg></span></button></div>
           </div>
@@ -146,25 +145,35 @@
           <div class="theme-results" id="theme-results" hidden></div>
         </div>
 </section>
-<div id="scan-status" class="scan-status" role="status" aria-live="polite"></div>
 <div id="discovery-translation" class="translation-hint" role="status" aria-live="polite" hidden></div>
       <!-- 本地资产命令条：默认收起，只有资产库 / 收藏 / 回收站这几屏由 renderGrid 点亮。
            发现页的平台检索不用这套筛选（类型 / 文件状态 / 颜色 / 标签…都是本地库维度）。 -->
-      <div class="toolbar" id="local-toolbar" role="toolbar" aria-label="资产筛选与操作" hidden>
+      <div id="result-toolbar" class="library-heading result-toolbar" role="group" aria-label="结果工具栏" hidden>
+        <div class="heading-left">
         <div id="local-facets" class="local-facets" hidden>
           <select id="local-kind" aria-label="筛选本地资产类型" title="资产类型"><option value="">全部类型</option><option value="models">3D 模型</option><option value="textures">材质</option><option value="hdris">HDRI / 天空盒</option><option value="images">图片 / Alpha</option><option value="packs">资源包</option></select>
           <select id="local-status" aria-label="筛选本地文件状态" title="本地文件状态"><option value="">全部文件状态</option><option value="downloaded">已下载（任意规格）</option><option value="missing">文件缺失</option><option value="untracked">无保存记录</option></select>
           <select id="local-feature" aria-label="筛选资产" title="资产筛选"><option value="all">全部资产</option><option value="favorites">仅收藏</option><option value="downloadable">支持下载</option><option value="animated">含动画</option><option value="trash">回收站</option></select>
         </div>
         <select id="sort" class="vh" aria-label="资产排序" title="排序" tabindex="-1"><option value="recent">最近入库</option><option value="popular">最受欢迎</option><option value="name">名称 A–Z</option><option value="rating">我的评分</option></select>
+      <div id="search-refinements" class="search-refinements" role="group" aria-label="筛选与排序" hidden>
+  <button class="icon-button" id="filter-drawer-trigger" type="button" title="分类与筛选" aria-label="分类与筛选" aria-haspopup="dialog" aria-controls="filter-drawer" aria-expanded="false"><i data-icon="filter"></i></button>
+  <button class="icon-button" id="local-category-trigger" type="button" title="本地分类" aria-label="本地分类" aria-haspopup="dialog" aria-controls="filter-drawer" aria-expanded="false" hidden><i data-icon="folder"></i></button>
+  <select id="discovery-sort" aria-label="发现排序" hidden></select>
+</div>
+          <label class="heading-select" id="unified-kind-wrap" hidden><select id="unified-kind" aria-label="资产类型"><option value="">全部类型</option><option value="models">模型</option><option value="textures">材质</option><option value="hdris">HDRI</option><option value="packs">资源包</option></select></label>
+          <span id="result-count" class="model-count-inline" role="status"></span>
+        </div>
+        <nav id="content-kind-tabs" class="ck-tabs" aria-label="内容模式切换" role="group"></nav>
+        <div class="heading-right" id="heading-right">
+          <div id="local-toolbar" class="result-toolbar-actions" role="group" aria-label="资产操作" hidden>
         <button id="local-import" class="tb-btn" type="button" title="导入已有素材文件夹，里面的资产包会自动进库" aria-label="导入本地文件夹"><i data-icon="plus"></i><span class="tb-label">导入</span></button>
         <button id="local-rescan" class="tb-btn" type="button" title="重新扫描资产库文件夹里的素材" aria-label="扫描本地文件"><i data-icon="rotate"></i><span class="tb-label">扫描</span></button>
         <span id="local-file-status" role="status" aria-live="polite"></span>
-        <span id="local-results" class="tb-count" role="status" aria-live="polite"></span>
         <span id="local-translation" class="translation-hint" role="status" aria-live="polite" hidden></span>
         <div class="bd-quick" id="bd-quick">
           <button id="bd-quick-btn" class="tb-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="bd-quick-menu" title="画板：新建空画板，或把当前筛选存成智能画板" aria-label="画板">
-            <i data-icon="layers"></i><span class="tb-label">画板</span><b class="bd-deck-count" id="board-deck-count">0</b>
+            <i data-icon="plus"></i><span class="tb-label">画板</span><b class="bd-deck-count" id="board-deck-count">0</b>
           </button>
           <div class="bd-quick-menu" id="bd-quick-menu" role="menu" hidden>
             <button type="button" role="menuitem" id="board-deck-new" title="新建一块空画板，把卡片放进去"><i data-icon="plus"></i><span>新建画板</span></button>
@@ -175,15 +184,16 @@
         <button id="tag-all" class="tb-btn" type="button" title="用视觉 AI 为标签偏少的资产识别图片内容" aria-label="整理标签"><i data-icon="sparkle2"></i><span class="tb-label">视觉标签</span></button>
         <button id="tag-manage" class="tb-btn" type="button" title="重命名、合并或删除「我的标签」" aria-label="标签管理"><i data-icon="hash"></i><span class="tb-label">标签</span></button>
         <button id="reset-local-filters" class="text-button" type="button" hidden>清除筛选</button>
+        </div>
+          <div id="picture-site-toolbar" class="picture-site-bar" hidden></div>
+          <div id="discovery-controls" class="discovery-controls" hidden><div id="result-actions" class="result-actions" hidden><button class="dc-btn dc-collect" id="collect-visible" type="button" title="把当前筛选结果全部加入模型库 · 只保存记录，不下载文件"><i data-icon="folder"></i><span>全部入库</span><b id="result-collectible">0</b></button></div><button class="dc-btn dc-more" id="load-more" type="button" hidden>加载更多 <i data-icon="arrow-down"></i></button><button class="dc-btn dc-all" id="load-all" type="button" hidden title="继续检索至上限（按设置里的上限一次检索完）">至上限</button></div><div class="display-tools"><label class="page-size dc-size" title="每次滚动到底自动加载多少条卡片"><i data-icon="list"></i><select id="page-size" aria-label="每次加载数量"><option value="24">24 条</option><option value="48">48 条</option><option value="96">96 条</option><option value="192">192 条</option></select></label><label class="heading-select" id="unified-sort-wrap" hidden><select id="unified-sort" aria-label="排序"><option value="relevance">相关度</option><option value="newest">最新发布</option><option value="popular">最多点赞</option><option value="views">最多浏览</option><option value="name">名称</option></select></label><div class="display-size" id="display-size"><button class="icon-button active" id="display-mode" type="button" aria-label="切换网格或瀑布流" title="网格"><i data-icon="grid"></i></button><div class="size-pop"><input id="card-size" type="range" min="110" max="240" step="4" value="150" aria-label="卡片尺寸" title="卡片尺寸"></div></div></div></div>
       </div>
-
 </div>
+<div id="scan-status" class="scan-status" role="status" aria-live="polite" hidden></div>
 <div id="migration-note" class="migration-note" hidden role="status"><span></span><button id="dismiss-migration" aria-label="关闭迁移提示">×</button></div>
     <section id="library-view">
-      <!-- 顶部功能栏里保留 #result-actions / #load-more / #load-all 三个隐藏节点：卡片级入库、
-           自动续页与契约测试都还认这些 ID 和 onclick，只是按 2026-11-12 反馈不再摆出来。
-           可见控件只有「每批条数」下拉与视图键；数量显示移到左侧平台标识旁。 -->
-      <div class="library-heading"><div><h2 id="library-title">全部模型 <span id="model-count">0</span><span id="library-author" hidden></span><span id="library-subtitle">为下一次创作，准备好素材。</span></h2></div><div class="heading-right" id="heading-right"><div id="discovery-controls" class="discovery-controls" hidden><div id="result-actions" class="result-actions" hidden><button class="dc-btn dc-collect" id="collect-visible" type="button" title="把当前筛选结果全部加入模型库 · 只保存记录，不下载文件"><i data-icon="folder"></i><span>全部入库</span><b id="result-collectible">0</b></button></div><label class="page-size dc-size" title="每次滚动到底自动加载多少条卡片"><i data-icon="list"></i><select id="page-size" aria-label="每次加载数量"><option value="24">24 条</option><option value="48">48 条</option><option value="96">96 条</option><option value="192">192 条</option></select></label><button class="dc-btn dc-more" id="load-more" type="button" hidden>加载更多 <i data-icon="arrow-down"></i></button><button class="dc-btn dc-all" id="load-all" type="button" hidden title="继续检索至上限（按设置里的上限一次检索完）">至上限</button></div><div class="display-tools"><label class="heading-select" id="unified-kind-wrap" hidden><select id="unified-kind" aria-label="资产类型"><option value="">全部类型</option><option value="models">模型</option><option value="textures">材质</option><option value="hdris">HDRI</option><option value="packs">资源包</option></select></label><label class="heading-select" id="unified-sort-wrap" hidden><select id="unified-sort" aria-label="排序"><option value="relevance">相关度</option><option value="newest">最新发布</option><option value="popular">最多点赞</option><option value="views">最多浏览</option><option value="name">名称</option></select></label><div class="display-size" id="display-size"><button class="icon-button active" id="display-mode" type="button" aria-label="切换网格或瀑布流" title="网格"><i data-icon="grid"></i></button><div class="size-pop"><input id="card-size" type="range" min="110" max="240" step="4" value="150" aria-label="卡片尺寸" title="卡片尺寸"></div></div></div></div></div>
+      <div id="discovery-active-filters" class="result-filter-chips" role="group" aria-label="发现已生效筛选" hidden></div>
+      <div id="local-active-filters" class="result-filter-chips" role="group" aria-label="本地已生效筛选" hidden></div>
       <!-- 画板卡片区：画板就是资产库里的可见对象，一块画板一张卡（大封面 + 一排小图）。
            进入某块画板后这里收起，由下面的面包屑接管「返回全部资产」。 -->
       <section class="bd-deck" id="board-deck" hidden aria-label="我的画板">

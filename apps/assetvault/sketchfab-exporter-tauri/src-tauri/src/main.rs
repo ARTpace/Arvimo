@@ -420,8 +420,14 @@ fn start_backend(app: &AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn desktop_window_action(window: tauri::WebviewWindow, action: String) -> Result<(), String> {
-    if action == "drag-right" { return window_drag::start(window); }
+fn desktop_window_action(window: tauri::WebviewWindow, action: String) -> Result<Option<bool>, String> {
+    if action == "drag-right" { return window_drag::start(window).map(|()| None); }
+    if matches!(action.as_str(), "pin-state" | "toggle-pin") {
+        let pinned = window.is_always_on_top().map_err(|error| error.to_string())?;
+        if action == "pin-state" { return Ok(Some(pinned)); }
+        window.set_always_on_top(!pinned).map_err(|error| error.to_string())?;
+        return Ok(Some(!pinned));
+    }
     let result = match action.as_str() {
         "drag" => window.start_dragging(),
         "minimize" => window.minimize(),
@@ -433,7 +439,7 @@ fn desktop_window_action(window: tauri::WebviewWindow, action: String) -> Result
         "close" => window.close(),
         _ => return Err("Unknown window action".into()),
     };
-    result.map_err(|error| error.to_string())
+    result.map(|()| None).map_err(|error| error.to_string())
 }
 
 fn main() {

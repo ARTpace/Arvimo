@@ -19,7 +19,7 @@ test('空画板不追加全库磁盘卡片，查询刷新期间也保持隔离',
  assert.equal(context.extraCards().length,0);
 });
 test('图集目录不追加普通资产，进入画板后使用画板成员范围',()=>{
- const context={boardHub:{store:{activeId:''}},localFiles:{albumFolderActive:()=>true},state:{filter:'all',search:'',route:'library',options:{},queryUids:null}};
+ const context={cardGroups:null,boardHub:{store:{activeId:''}},localFiles:{albumFolderActive:()=>true},state:{filter:'all',search:'',route:'library',options:{},queryUids:null}};
  vm.createContext(context);vm.runInContext(app.slice(app.indexOf('  const restrict=rows=>{'),app.indexOf('  // 语义模式（ADR-15）'))+'\nglobalThis.restrict=restrict;',context);
  const rows=[{uid:'member'},{uid:'other'}];assert.equal(context.restrict(rows).length,0);
  context.boardHub.store.activeId='board';context.state.queryUids=new Set(['member']);
@@ -39,14 +39,14 @@ test('筛选无结果保留当前目录，不回退并泄露全库卡片',()=>{
  assert.equal(context.albumFolder,'图片/贴花');
 });
 test('目录状态不遮蔽回收站，画板范围刷新时清除目录导航',()=>{
- let cleared=0;const context={boardHub:{store:{activeId:''}},localFiles:{albumFolderActive:()=>true,resetAlbumFolder:()=>cleared++},state:{filter:'trash',search:'',route:'library',options:{},queryUids:null}};vm.createContext(context);
+ let cleared=0;const context={cardGroups:null,boardHub:{store:{activeId:''}},localFiles:{albumFolderActive:()=>true,resetAlbumFolder:()=>cleared++},state:{filter:'trash',search:'',route:'library',options:{},queryUids:null}};vm.createContext(context);
  vm.runInContext(app.slice(app.indexOf('  const restrict=rows=>{'),app.indexOf('  // 语义模式（ADR-15）'))+'\nglobalThis.restrict=restrict;',context);
  assert.equal(context.restrict([{uid:'trash'}]).length,1);
  vm.runInContext(app.slice(app.indexOf('function extraCards(){'),app.indexOf('/** 远程收藏卡上的')),context);
  context.boardHub.store.activeId='board';assert.equal(context.extraCards().length,0);assert.equal(cleared,1);
 });
 test('收藏页只显示已收藏的磁盘图集，不追加普通文件',()=>{
- const context={favoriteUid,boardHub:{store:{activeId:''}},state:{filter:'favorites',favorites:new Set([favoriteUid('package','R|a')]),models:[],folders:[],sort:'recent'},downloads:null,
+ const context={cardGroups:null,materialGroups:null,favoriteUid,boardHub:{store:{activeId:''}},state:{filter:'favorites',favorites:new Set([favoriteUid('package','R|a')]),models:[],folders:[],sort:'recent'},downloads:null,
  localFiles:{resetAlbumFolder(){},packages:()=>[{uid:'saved',root:'R',rel:'a'},{uid:'other',root:'R',rel:'b'}],matchesPackage:()=>true,searchPackageImages:()=>[],organizePackages:rows=>rows.map(pkg=>({pkg}))},
  activeLocalKind:()=>'',tagFilterActive:()=>false,formatFilter:{matcher:()=>null},modeAllowsLocalKind:()=>true};
  vm.createContext(context);vm.runInContext(app.slice(app.indexOf('function extraCards(){'),app.indexOf('/** 远程收藏卡上的')),context);

@@ -110,29 +110,29 @@ export function hasActiveFilters(data = {}, extra = {}) {
 export function activeFilterChips(snapshot = {}) {
   const state = normalizeFilterState(snapshot);
   const chips = [];
-  const add = (id, label, detail) => chips.push({id, label, detail});
-  if (String(snapshot.q || '').trim()) add('more', '检索式', String(snapshot.q).trim().slice(0, 24));
-  if (state.tags.length) add('tags', '标签', state.tags.slice(0, 3).join('、'));
-  if (state.excludeTags.length) add('tags', '排除标签', `−${state.excludeTags.slice(0, 3).join('、')}`);
-  if (state.kinds.length) add('kinds', '资产类型', state.kinds.length > 1 ? `${state.kinds.length} 类` : state.kinds[0]);
-  if (state.platforms.length) add('source', '来源', state.platforms.slice(0, 3).join('、'));
-  if (state.categories.length) add('source', '分类', state.categories.slice(0, 3).join('、'));
+  const add = (field, id, label, detail) => chips.push({field, id, label, detail});
+  if (String(snapshot.q || '').trim()) add('q', 'more', '检索式', String(snapshot.q).trim().slice(0, 24));
+  if (state.tags.length) add('tags', 'tags', '标签', state.tags.slice(0, 3).join('、'));
+  if (state.excludeTags.length) add('excludeTags', 'tags', '排除标签', `−${state.excludeTags.slice(0, 3).join('、')}`);
+  if (state.kinds.length) add('kinds', 'kinds', '资产类型', state.kinds.length > 1 ? `${state.kinds.length} 类` : state.kinds[0]);
+  if (state.platforms.length) add('platforms', 'source', '来源', state.platforms.slice(0, 3).join('、'));
+  if (state.categories.length) add('categories', 'source', '分类', state.categories.slice(0, 3).join('、'));
   // 旧工具栏三个下拉现在只是隐藏状态载体：值有内容时同样出一个 chip，点 × 一并复位。
   // 标签是跨类型维度：选了标签就不再让「类型」参与，chip 也不出现（否则看起来像点了标签顺手开了类型筛）。
-  if (snapshot.localKind && !state.tags.length && !state.excludeTags.length) add('kinds', '类型', kindLabel(snapshot.localKind));
-  if (state.ratings.length) add('rating', state.excludeRating ? '排除评分' : '评分',
+  if (snapshot.localKind && !state.tags.length && !state.excludeTags.length) add('localKind', 'kinds', '类型', kindLabel(snapshot.localKind));
+  if (state.ratings.length) add('ratings', 'rating', state.excludeRating ? '排除评分' : '评分',
     state.ratings.map(value => value ? `${value}★` : '未评分').join(' ∨ '));
-  if (state.favoriteMode !== 'any') add('favorite', '收藏', state.favoriteMode === 'yes' ? '只看收藏' : '只看未收藏');
-  if (snapshot.localScope && snapshot.localScope !== 'all') add('favorite', '范围', localScopeLabel(snapshot.localScope));
-  if (state.colors.length) add('color', state.excludeColors ? '排除颜色' : '颜色',
+  if (state.favoriteMode !== 'any') add('favoriteMode', 'favorite', '收藏', state.favoriteMode === 'yes' ? '只看收藏' : '只看未收藏');
+  if (snapshot.localScope && snapshot.localScope !== 'all') add('localScope', 'favorite', '范围', localScopeLabel(snapshot.localScope));
+  if (state.colors.length) add('colors', 'color', state.excludeColors ? '排除颜色' : '颜色',
     colorFilterSummary(state.colors, state.colorSimilarity));
-  if (state.ranges.length) add('kinds', state.excludeRanges ? '排除尺寸' : '尺寸 / 比例',
+  if (state.ranges.length) add('ranges', 'kinds', state.excludeRanges ? '排除尺寸' : '尺寸 / 比例',
     `${state.ranges.slice(0, 2).map(rangeDetail).join(' ∨ ')}${state.ranges.length > 2 ? '…' : ''}`);
-  if (Array.isArray(snapshot.formats) && snapshot.formats.length) add('format', '格式', snapshot.formats.slice(0, 3).join('、'));
-  if (state.folders.length) add('folders', '目录', state.folders.slice(0, 2).join(' / ') + (state.folders.length > 2 ? ` +${state.folders.length - 2}` : ''));
-  if (snapshot.localStatus) add('format', '文件', localStatusLabel(snapshot.localStatus));
-  if (snapshot.activeCollection) add('more', '合集', '限定在合集内');
-  if (state.sort !== 'recent') add('sort', '排序', `${sortLabel(state.sort)}${state.sortOrder === 'desc' ? ' ↓' : ''}`);
+  if (Array.isArray(snapshot.formats) && snapshot.formats.length) add('formats', 'format', '格式', snapshot.formats.slice(0, 3).join('、'));
+  if (state.folders.length) add('folders', 'folders', '目录', state.folders.slice(0, 2).join(' / ') + (state.folders.length > 2 ? ` +${state.folders.length - 2}` : ''));
+  if (snapshot.localStatus) add('localStatus', 'format', '文件', localStatusLabel(snapshot.localStatus));
+  if (snapshot.activeCollection) add('activeCollection', 'more', '合集', '限定在合集内');
+  if (state.sort !== 'recent') add('sort', 'sort', '排序', `${sortLabel(state.sort)}${state.sortOrder === 'desc' ? ' ↓' : ''}`);
   return chips;
 }
 

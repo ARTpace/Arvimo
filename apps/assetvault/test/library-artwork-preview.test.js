@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Readable} from 'node:stream';
 import {collectImageAssets} from '../server/image-sources.mjs';
-import {createLibraryView} from '../src/library/library-view.js';
 
 test('artwork preview returns ordered full images and author details',async()=>{
  const project={title:'作品',description:'<p>作者说明</p>',user:{username:'artist',full_name:'Artist Name'},tags:['environment'],assets:[
@@ -46,9 +45,10 @@ test('ArtStation discovery opens one resolved gallery with all scenes before ima
   Object.defineProperty(globalThis,name,{configurable:true,writable:true,value});
   t.after(()=>{if(original)Object.defineProperty(globalThis,name,original);else delete globalThis[name];});
  }
+ const {createLibraryView}=await import('../src/library/library-view.js');
  const model={uid:'art',platform:'artstation',name:'Artwork',artworkUrl:'https://www.artstation.com/artwork/abcd12'};
  const opened=[];
- const aside={dataset:{},innerHTML:'',querySelector:()=>null};
+ const aside=document.createElement('aside');
  const state={route:'discover',favorites:new Set()};
  const view=createLibraryView({$:selector=>selector==='#preview-dialog'?{open:false}:selector==='#file-preview-details'?aside:{addEventListener(){}},state,icon:name=>`<i>${name}</i>`,esc:value=>String(value??''),sendControl:()=>'<button data-action="export-go" data-id="saved-art">导出</button>',downloadsUI:()=>({jobs:[]}),findModel:()=>model,artstationUI:()=>({isArt:()=>true,has3dScene:()=>false}),toast:()=>{},openImageGallery:options=>opened.push(options)});
  const pending=view.preview('art');

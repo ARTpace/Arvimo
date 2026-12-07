@@ -69,7 +69,7 @@ function flushPictureCache(){
 export function rememberPictureSnapshot(ps){
  if(ps?.localIndex)return;
  if(!ps||(!(ps.items||[]).length&&!(ps.boards||[]).length))return;
- const {controller,moreController,busy,loadingMore,error,status,lastError,retryAt,...data}=ps;
+ const {controller,moreController,busy,loadingMore,error,status,lastError,retryAt,updateError,...data}=ps;
  savePictureCache(ps.platform,ps.url,{...data,...(data.boards?{boards:data.boards.filter(board=>!board.pending&&!board.unresolved)}:{}),busy:false,error:false,status:''});
 }
 
@@ -169,17 +169,54 @@ export function resetDiscoveryFeeds(state){
  state.source='search';state.selected.clear();state.pictureSite=null;
 }
 
+const RESULT_STORE='assetvault-discovery-cache-v1';
+const RESULT_MAX=16, RESULT_AGE=24*60*60*1000;
+// ponytail: only known public image CDN paths; never store signed URLs, cursors or source payloads.
+function publicCover(value){
+ try{
+  const u=new URL(value);
+  if(u.protocol==='https:'&&!u.username&&!u.password&&!u.port&&!u.search&&!u.hash&&
+   /^(?:media\.sketchfab\.com|(?:cdn|images)\.artstation\.com|cdna?\.artstation\.com|cdn\.polyhaven\.com|acg-media\.struffelproductions\.com|media\.fab\.com)$/.test(u.hostname))return u.href.slice(0,800);
+ }catch{}
+ return '';
+}
+function displayRows(rows){
+ return rows.slice(0,96).filter(m=>typeof m.uid==='string'&&/^[\w-]{1,128}$/.test(m.uid)).map(m=>{
+  const row={uid:m.uid,thumbnail:publicCover(m.thumbnail)};
+  for(const field of ['name','platform','assetType','sourceType','author','license'])if(typeof m[field]==='string')row[field]=m[field].slice(0,160);
+  for(const field of ['downloadable','animated','staffpicked'])if(typeof m[field]==='boolean')row[field]=m[field];
+  for(const field of ['faceCount','vertexCount','likeCount','viewCount','width','height'])if(Number.isFinite(m[field]))row[field]=m[field];
+  return row;
+ });
+}
+
 export function createDiscoveryFeed(ctx){
  const resultCache=new Map();
- const idleRefreshMs=10*60*1000;
- const cacheKey=(mode,request)=>JSON.stringify([mode,Object.entries(request).sort(([a],[b])=>a.localeCompare(b))]);
- function saveResult(mode,f){
-  if(!f.request||f.error||f.aborted)return;
-  const key=cacheKey(mode,f.request);
-  const {controller,busy,token,...snapshot}=f;
-  resultCache.delete(key);
-  resultCache.set(key,{snapshot:{...snapshot,visited:new Set(f.visited)},usedAt:Date.now()});
-  if(resultCache.size>32)resultCache.delete(resultCache.keys().next().value);
+ const storage=ctx.resultStorage;
+ try{
+  const text=storage?.getItem(RESULT_STORE);
+  if(text&&text.length<=1000000)for(const [key,value] of JSON.parse(text).slice(-RESULT_MAX)){
+   if(/^[a-f0-9]{64}$/.test(key)&&Date.now()-value.at<RESULT_AGE&&Array.isArray(value.rows))resultCache.set(key,{at:value.at,rows:displayRows(value.rows)});
+  }
+ }catch{}
+ async function cacheKey(mode,request){
+  if(mode==='web'||!ctx.resultIdentity||!globalThis.crypto?.subtle)return null;
+  const scope=ctx.resultScope?.();
+  try{
+   const id=await ctx.resultIdentity();if(!id)return null;
+   const value=JSON.stringify([id,scope,mode,Object.entries(request).sort(([a],[b])=>a.localeCompare(b))]);
+   return [...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value)))].map(x=>x.toString(16).padStart(2,'0')).join('');
+  }catch{return null;}
+ }
+ function saveResult(key,rows){
+  if(!key)return;
+  resultCache.delete(key);resultCache.set(key,{at:Date.now(),rows:displayRows(rows)});
+  while(resultCache.size>RESULT_MAX)resultCache.delete(resultCache.keys().next().value);
+  try{
+   let entries=[...resultCache],text=JSON.stringify(entries);
+   while(text.length>1000000){entries.shift();text=JSON.stringify(entries);}
+   storage?.setItem(RESULT_STORE,text);
+  }catch{}
  }
  const translate=createSearchTranslation();
  const {$,toast,state,persist,renderGrid,mergeModels,describeArt,activeModes,showsFeed,searchHistoryUI,resolveArtworkLink,routeTo,readRequest,clearSearchTimer,feedError,markQueryActive,adoptPlatform}=ctx;
@@ -191,24 +228,20 @@ export function createDiscoveryFeed(ctx){
  }
  /** 链接解析的记录靠 URL 复现，所以 name 只是提示，认不出名字就留空。 */
  const rememberLink=(url,name)=>remember({kind:'web',platform:'web',url,name});
-async function requestFeed(mode,request,{more=false,all=false,record=false,reuse=false}={}){
+async function requestFeed(mode,request,{more=false,all=false,record=false}={}){
   if(ctx.feedEnabled&&!ctx.feedEnabled(mode))return;
-  const f=state.feeds[mode];if(more&&(f.busy||!(f.next||f.pending.length)||f.rows.length>=1000))return;
+  const live=state.feeds[mode];let f=live;if(more&&(f.busy||!(f.next||f.pending.length)||f.rows.length>=1000))return;
   // readRequest 返回 null 表示「这一路本轮不该发检索」（选中的分类 A 站没有对应映射，见 app.js 的 R4）。
   // 原因已经由读值那边写进状态行了，这里静默收下：既不伪造一次请求，也不覆盖掉那句提示。
   if(!request)return;
-  if(reuse&&!more){
-   const cached=resultCache.get(cacheKey(mode,request));
-   if(cached&&Date.now()-cached.usedAt<idleRefreshMs){
-    f.controller?.abort();
-    Object.assign(f,cached.snapshot,{visited:new Set(cached.snapshot.visited),busy:false,controller:null,token:f.token+1});
-    cached.usedAt=Date.now();
-    if(showsFeed(mode))renderGrid();
-    return;
-   }
-  }
   const originalRequest={...request};let translatedQuery=false;
-  f.controller?.abort();const controller=new AbortController(),token=++f.token;f.controller=controller;f.busy=true;f.error=false;f.aborted=false;
+  const scope=JSON.stringify(ctx.resultScope?.());
+  const signature=JSON.stringify([scope,Object.entries(request).sort(([a],[b])=>a.localeCompare(b))]);
+  const same=mode!=='web'&&f.signature===signature&&f.pages>0;
+  f.controller?.abort();const controller=new AbortController(),token=++f.token;f.controller=controller;f.busy=true;f.error=false;f.aborted=false;f.loadingMore=more;
+  let key=null;
+  const current=()=>token===live.token;
+  const paint=()=>{if(showsFeed(mode))renderGrid();};
   if(!more)state.selected.clear();let pagesThisRun=0;const perPage=mode==='art'?48:24;
   // 「每次加载多少条」不是改平台接口的每页大小（那是各平台写死的 24/48），而是
   // 「一轮翻多少页」：拉到够 N 条就停。滚动加载与「加载更多」共用这一段，
@@ -217,12 +250,21 @@ async function requestFeed(mode,request,{more=false,all=false,record=false,reuse
   const pageLimit=all?Math.max(1,Math.floor(state.options.scanLimit/perPage)):batchPages;
  try{
   if(!more){
-   f.translation='';
+   f.status='正在检索…';f.translation='';if(!same)paint();
+   key=await cacheKey(mode,originalRequest);
+   controller.signal.throwIfAborted();if(!current())return;
+   const cached=key&&resultCache.get(key);
+   if(!f.pages&&cached&&Date.now()-cached.at<RESULT_AGE){
+    f.rows=cached.rows;f.request=originalRequest;f.pages=1;
+   }
+   paint();
+   // Refresh into a draft so failure on any page cannot replace the last successful screen.
+   f={...live,resultKey:key,signature,visited:new Set(live.visited)};
    if(splitSearchTerms(request.q).length<=1&&/\p{Script=Han}/u.test(request.q||'')){
     // 中文关键词：翻译与扩词合并成一次 AI 调用（expand:true），不再串行等两次推理。
-    f.translation='正在翻译中文关键词…';if(showsFeed(mode))renderGrid();
+    live.translation='正在翻译中文关键词…';ctx.refreshStatus?.();
     const result=await translate(request.q,{expand:true});
-    controller.signal.throwIfAborted();if(token!==f.token)return;
+    controller.signal.throwIfAborted();if(!current())return;
     f.translation=result.translated?`“${result.query}” → ${result.english}`:result.reason;
     if(result.translated){
      translatedQuery=true;
@@ -234,11 +276,11 @@ async function requestFeed(mode,request,{more=false,all=false,record=false,reuse
    }
   }
   do{
-   controller.signal.throwIfAborted();f.status=mode==='search'?`正在搜索${request.q?` “${request.q}”`: '公开资产'}…`:mode==='art'?`正在检索${describeArt(request)}…`:mode==='web'?'正在解析网页中的模型…':`正在检索${feedLabel(mode)}${request.q?` “${request.q}”`:''}…`;if(showsFeed(mode))renderGrid();
+   controller.signal.throwIfAborted();f.status=mode==='search'?`正在搜索${request.q?` “${request.q}”`: '公开资产'}…`:mode==='art'?`正在检索${describeArt(request)}…`:mode==='web'?'正在解析网页中的模型…':`正在检索${feedLabel(mode)}${request.q?` “${request.q}”`:''}…`;live.status=f.status;if(f===live)paint();else ctx.refreshStatus?.();
    const payload=more?(f.pending.length?{ids:f.pending}:{cursor:f.next}):request;
    const marker=JSON.stringify(payload);if(more&&f.visited.has(marker)){f.next=null;f.pending=[];throw Error('平台返回重复分页地址，已停止重复检索。');}
    const response=await fetchSearchPage(feedEndpoint(mode),payload,{signal:controller.signal,translate:translatedQuery?undefined:translate});
-   const data=response.data;if(!response.ok)throw Error(feedError({mode,status:response.status,error:data.error}));controller.signal.throwIfAborted();if(token!==f.token)return;
+   const data=response.data;if(!response.ok)throw Error(feedError({mode,status:response.status,error:data.error}));controller.signal.throwIfAborted();if(!current())return;
    if(!more){f.rows=[];f.pages=0;f.warnings=[];f.visited.clear();f.request={...originalRequest};if(mode==='web')state.source='link';f.origin='';}
    f.visited.add(marker);f.rows=mergeModels(f.rows,data.models).slice(0,1000);f.pages++;pagesThisRun++;f.next=data.next||null;f.pending=data.pending||[];
    f.warnings=[...new Set([...f.warnings,...(data.warnings||[])])].slice(0,24);
@@ -256,8 +298,11 @@ async function requestFeed(mode,request,{more=false,all=false,record=false,reuse
    await new Promise(r=>setTimeout(r,350));
   }while(!controller.signal.aborted);
   if(all&&pagesThisRun>=pageLimit&&(f.next||f.pending.length))f.status+=' · 已到连续检索上限，可手动继续';
- }catch(e){if(token!==f.token)return;f.error=!controller.signal.aborted;f.aborted=controller.signal.aborted;f.status=controller.signal.aborted?'已停止检索，已获取的结果保留。':`${e.message}${f.rows.length?'；上一次成功结果已保留。':''}`;}
- finally{if(token===f.token){f.busy=false;f.controller=null;saveResult(mode,f);persist();if(showsFeed(mode))renderGrid();}}
+  controller.signal.throwIfAborted();if(!current())return;
+  if(f!==live)Object.assign(live,f);
+  saveResult(key,live.rows);
+ }catch(e){if(!current())return;live.error=!controller.signal.aborted;live.aborted=controller.signal.aborted;live.status=controller.signal.aborted?'已停止检索，已获取的结果保留。':`${e.message}${live.rows.length?'；上一次成功结果已保留。':''}`;}
+ finally{if(current()){live.busy=false;live.controller=null;persist();paint();}}
 }
 /** 发起一次检索。record 只管「要不要写进最近检索」，默认 false ——
  *  分类 / 排序变更、历史回放、标签点选、页面初始化都会调这里，它们都不该往历史里塞记录。 */
@@ -266,7 +311,6 @@ function startSearch({record=false}={}){
  clearSearchTimer();
  ctx.markQueryActive();        // 记住「框里现在是有内容的」，删字时才认得出这是一次清空
  const raw=$('#asset-query').value.trim();
- resetDiscoveryFeeds(state);
  if(/^https?:\/\//i.test(routeLink(raw).url))return submitLink(raw);
  // 图站里能搜的那几家（Pinterest / 花瓣…）：非 URL 输入直接当关键词解析，不进 3D 平台检索。
  if(isPictureSite(state.platform)&&pictureSiteSearchable(state.platform)&&!/^https?:\/\//i.test(raw)){
@@ -279,6 +323,7 @@ function startSearch({record=false}={}){
   if(terms.length<=1)return showPictureSite(raw,state.platform,{refresh:true});
   return showPictureQueries(terms,state.platform);
  }
+ cancelPictureRequests(state);state.pictureSite=null;
  state.source='search';
  if(!activeModes().length){
   // 链接解析（文本 / 视频）：LINK_PLATFORM.feeds 是空的，能做的只有粘链接，不能拿「平台已关闭」糊弄。
@@ -300,7 +345,8 @@ async function showResolvedModel(url){
  const f=state.feeds.web;
  f.controller?.abort();
  const controller=new AbortController(),token=++f.token;f.controller=controller;f.busy=true;f.error=false;f.aborted=false;
- f.rows=[];f.pages=0;f.warnings=[];f.next=null;f.pending=[];f.visited.clear();
+ if(f.request?.url!==url){f.rows=[];f.pages=0;}
+ f.loadingMore=false;f.warnings=[];f.next=null;f.pending=[];f.visited.clear();
  f.request={url};state.selected.clear();
  f.status='正在解析链接中的资产…';renderGrid();
  try{
@@ -323,7 +369,8 @@ async function showCivitaiModel(url){
  const f=state.feeds.web;
  f.controller?.abort();
  const controller=new AbortController(),token=++f.token;f.controller=controller;f.busy=true;f.error=false;f.aborted=false;
- f.rows=[];f.pages=0;f.warnings=[];f.next=null;f.pending=[];f.visited.clear();
+ if(f.request?.url!==url){f.rows=[];f.pages=0;}
+ f.loadingMore=false;f.warnings=[];f.next=null;f.pending=[];f.visited.clear();
  f.request={url};state.selected.clear();
  f.status='正在解析 Civitai 模型…';renderGrid();
  try{
@@ -425,7 +472,7 @@ async function showPictureSite(raw,platform,opts={}){
   renderGrid();
  }
  const controller=new AbortController();
- state.pictureSite.controller=controller;
+ state.pictureSite.controller=controller;state.pictureSite.updateError=false;ctx.refreshPictureStatus?.();
  const personalPage=platform==='xiaohongshu'&&/\/user\/(?:likes|following|history)(?:[/?#]|$)/.test(targetUrl);
  const quickFirstPage=personalPage||platform==='xiaohongshu'&&recommendationPage(platform,targetUrl);
  const resolveLimit=quickFirstPage&&!cached?10:Math.min(6000,Math.max(Number(state.pageSize)||48,Number(cached?.data.limit)||0,cached?.data.items?.length||0,cached?.data.boards?.length||0));
@@ -450,7 +497,7 @@ async function showPictureSite(raw,platform,opts={}){
    res=await fetch(resolveUrl,resolveOpts);
   }
   const data=await res.json();
-  if(!res.ok)throw new Error(data.error||'解析失败');
+  if(!res.ok)throw new Error([401,429].includes(res.status)?`HTTP ${res.status}：${data.error||'解析失败'}`:data.error||'解析失败');
   const payload={mode:data.mode==='boards'?'boards':'images',items:data.items||[],boards:data.boards||[],threejsFilters:data.threejsFilters,albums:data.albums||[],user:data.user||null,title:data.title||'',author:data.author||'',cover:data.cover||null,truncated:!!data.truncated,total:Number(data.total)||0,warning:data.warning||'',personalPaging:data.personalPaging||0,order:data.order||'',collectionCollectDetect:data.collectionCollectDetect||'',collectionHomeUrl:data.collectionHomeUrl||'',collectionCollectUrl:data.collectionCollectUrl||'',collectionLabel:data.collectionLabel||'',boardCount:opts.boardCount??cached?.data.boardCount,limit:resolveLimit,scrollTop:cached?.data.scrollTop||0,fetchedAt:Date.now()};
   // 站方列表可能晚于写入回执更新；短期保留已确认的本地变更，避免刷新后新收藏消失。
   if(/\/(?:user\/collect|board\/)/.test(targetUrl)&&payload.mode!=='boards'&&cached?.data.localCollectionChanges){
@@ -492,7 +539,7 @@ async function showPictureSite(raw,platform,opts={}){
    cached.data.recheckAt=Date.now()+(/权限|登录|验证|频繁/.test(e.message)?300000:60000);
    state.pictureSite.recheckAt=cached.data.recheckAt;
    savePictureCache(platform,targetUrl,cached.data);
-   toast?.(`更新失败，继续显示上次结果：${e.message}`);return;
+   Object.assign(state.pictureSite,{updateError:true,status:`${e.message}；继续显示上次结果`});return;
   }
   state.pictureSite={...base,items:[],boards:[],mode:'images',title:'',author:'',cover:null,busy:false,error:true,status:e.message};
   renderGrid();
@@ -502,8 +549,9 @@ async function showPictureSite(raw,platform,opts={}){
 }
 /** 原句和拆出来的词各搜一次，结果合到同一屏。原句永远是第一项。 */
 async function showPictureQueries(terms,platform){
+ const first=showPictureSite(terms[0],platform,{refresh:true,keepQuery:true});
  const stamp=pictureToken;
- await showPictureSite(terms[0],platform,{refresh:true,keepQuery:true});
+ await first;
  if(stamp!==pictureToken||state.pictureSite?.error||state.pictureSite?.mode==='boards')return;
  const seen=new Set((state.pictureSite.items||[]).map(item=>item.url||item.id||item.src));
  for(const term of terms.slice(1)){
@@ -511,14 +559,16 @@ async function showPictureQueries(terms,platform){
   try{
    const res=await fetch(`/api/picture-site/resolve?platform=${encodeURIComponent(platform)}&limit=${Number(state.pageSize)||48}&url=${encodeURIComponent(term)}`,{headers:{'x-sfx-local':'1'}});
    const data=await res.json();
-   if(!res.ok||stamp!==pictureToken||data.mode==='boards')continue;
+   if(stamp!==pictureToken) return;
+   if(!res.ok)throw Error(data.error||`HTTP ${res.status}`);
+   if(data.mode==='boards')continue;
    for(const item of data.items||[]){
     const key=item.url||item.id||item.src;
     if(!key||seen.has(key))continue;
     seen.add(key);
     state.pictureSite.items.push(item);
    }
-  }catch{if(stamp!==pictureToken)return;}
+  }catch(error){if(stamp!==pictureToken)return;state.pictureSite.warning=`补充检索失败：${error.message}`;}
  }
  if(stamp!==pictureToken)return;
  state.pictureSite.title=terms.join(' · ');

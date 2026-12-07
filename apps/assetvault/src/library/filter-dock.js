@@ -5,10 +5,10 @@
 // 壳通过 controls 暴露的缝把 store 快照塞进 extraFilters / queryOptions，不反向 import 实现。
 import {icon} from './icon-set.js';
 import {
-  FILTER_DIMENSIONS, SORT_DIMENSION, FILTER_DOCK_STORAGE_KEY,
-  SORT_CHIPS, readDockState, writeDockState, dimensionActive,
+  FILTER_DIMENSIONS, SORT_DIMENSION,
+  SORT_CHIPS, dimensionActive,
 } from './filter-dimensions.js';
-import {createFilterPanelDrawer} from './filter-panel-drawer.js';
+import {renderFilterPanel} from './filter-panels.js';
 import {createFilterState, activeFilterChips, hasActiveFilters} from './filter-state.js';
 import {loadTagRecency, saveTagRecency, withTagUsed, TAG_RECENCY_KEY} from './filter-recency.js';
 import {PANEL_VISUALS, PANEL_TIPS, SORT_VISUALS,
@@ -26,10 +26,12 @@ const DOCK_DIMENSIONS = FILTER_DIMENSIONS.filter(dim => dim.id !== 'tags');
 
 export function createFilterDock({
   $, state, controls, esc = value => String(value), toast = () => {},
-  storage = safeStorage(), key = FILTER_DOCK_STORAGE_KEY, probe = null, packages = null,
+  storage = safeStorage(), probe = null, packages = null,
 } = {}) {
-  const toolbar = $('#local-toolbar');
-  if (!toolbar || !controls) return {refresh() {}, close() {}, open() {}, store: null};
+  const toolbar = $('#search-refinements');
+  const actions = $('#heading-right');
+  const resultChips = $('#local-active-filters');
+  if (!toolbar || !actions || !controls) return {refresh() {}, close() {}, open() {}, store: null};
 
   const dock = document.createElement('div');
   dock.id = 'filter-dock';
@@ -37,13 +39,10 @@ export function createFilterDock({
   dock.dataset.skin = readSkin(storage);
   dock.setAttribute('role', 'group');
   dock.setAttribute('aria-label', '筛选维度');
-  // 命令条上只留一颗「筛选」键；九个维度不占主界面，进抽屉后沿左侧竖排。
-  // 抽屉 = 维度轨道 + 当前维度面板 + 已选条件条，切换维度不用退出再进（2026-11-12 反馈「要点很多次」）。
-  // 轨道按键不带各自的主题色：默认一律灰，只有「这一栏有筛选在生效」才亮成主题绿 + 光晕。
   dock.innerHTML = `
-    <button type="button" class="tb-btn fd-expand" id="fd-expand" aria-expanded="false"
-      aria-controls="fd-pop" aria-label="筛选" title="筛选：颜色 / 标签 / 类型 / 评分 / 收藏 / 格式 / 目录 / 来源 / 更多">
-      ${icon('filter')}<span class="tb-label">筛选</span><b class="fd-expand-count" hidden></b></button>
+    <button type="button" class="icon-button fd-expand" id="fd-expand" aria-expanded="false"
+      aria-controls="fd-pop" aria-label="筛选" title="筛选：颜色 / 形状与类型 / 评分等">
+      ${icon('filter')}<b class="fd-expand-count" hidden></b></button>
     <div class="fd-sort" data-id="${esc(SORT_DIMENSION.id)}">
       <button type="button" class="fd-sort-trigger" aria-haspopup="listbox" aria-expanded="false"
         title="${esc(PANEL_TIPS.sort)}" aria-label="排序">
@@ -51,7 +50,7 @@ export function createFilterDock({
       <div class="fd-sort-menu" role="listbox" hidden></div>
     </div>
     <div class="fd-pop" id="fd-pop" hidden></div>`;
-  toolbar.prepend(dock);
+  actions.append(dock);
 
   const pop = dock.querySelector('#fd-pop');
   const sortLabelNode = dock.querySelector('.fd-sort-label');
@@ -62,14 +61,13 @@ export function createFilterDock({
   // 排序与右侧的画板 / 视图调节自成另一簇，中间由 CSS 的 auto 外边距留白。
   sortWrap.remove();
   dock.querySelectorAll('.fd-sep').forEach(sep => sep.remove());
-  dock.insertAdjacentElement('afterend', sortWrap);
+  toolbar.append(sortWrap);
   let sortMenuOpen = false;
   let openId = '', panel = null;
 
-  // 抽屉的触发键。记住上次停在哪个维度：再点开还是那一栏，不用每次从第一栏点起。
   const expandBtn = dock.querySelector('#fd-expand');
   const expandBadge = dock.querySelector('.fd-expand-count');
-  let lastDim = readDockState(storage, key).openId || 'color';
+  let openRoute;
   function setDrawerOpen(open) {
     expandBtn.setAttribute('aria-expanded', String(Boolean(open)));
   }
@@ -169,19 +167,21 @@ export function createFilterDock({
 
   function refresh() {
     const snap = snapshot();
-    for (const button of pop.querySelectorAll('.fd-rail-btn')) {
-      const id = button.dataset.id;
-      button.classList.toggle('is-current', id === openId);
-      // 该维度有筛选在生效：轨道上点一颗小圆点，扫一眼就知道哪几栏动过。
-      button.classList.toggle('is-set', dimensionActive(id, snap));
-      button.setAttribute('aria-selected', String(id === openId));
-    }
     sortLabelNode.textContent = `${SORT_VISUALS[controls.sort.value]?.label || SORT_VISUALS.recent.label}`;
     sortTrigger.classList.toggle('is-active', dimensionActive('sort', snap));
     sortTrigger.setAttribute('aria-label', `排序：${SORT_VISUALS[controls.sort.value]?.label || '最近添加'}`);
     if (sortMenuOpen) buildSortMenu();
     // 已选条件只在抽屉里出现：命令条上不再摊一排小胶囊，避免筛完一屏标识。
-    const chips = activeFilterChips(snap);
+    const chips = activeFilterChips(snap).filter(item => item.id !== 'sort');
+    if (resultChips) {
+      const visible = ['library', 'favorites'].includes(state.route);
+      dock.hidden = sortWrap.hidden = !visible;
+      if (openId && openRoute !== state.route) close();
+      if (!visible) setSortMenu(false);
+      resultChips.hidden = !visible || !chips.length;
+      const html = chips.map(item => `<button type="button" class="fd-active-chip" data-field="${esc(item.field)}">${esc(`${item.label}：${item.detail}`)} ×</button>`).join('');
+      if (resultChips.innerHTML !== html) resultChips.innerHTML = html;
+    }
     const chipHost = pop.querySelector('.fd-active');
     if (chipHost) {
       chipHost.hidden = !chips.length;
@@ -193,17 +193,13 @@ export function createFilterDock({
           + `<button type="button" class="fd-clear-all" title="清除全部">${icon('trash')}</button>`
         : '';
     }
-    const badge = pop.querySelector('.fd-pop-badge');
-    if (badge) badge.hidden = !openId || !dimensionActive(openId, snap);
-    // 收起后看不出哪些维度在用，用触发键右上角的数字补上这个信息。
+    for (const section of pop.querySelectorAll('[data-filter-section]')) {
+      section.querySelector('.fd-pop-badge').hidden = !dimensionActive(section.dataset.filterSection, snap);
+    }
     const activeDims = FILTER_DIMENSIONS.filter(dim => dimensionActive(dim.id, snap)).length;
     expandBadge.hidden = !activeDims;
     expandBadge.textContent = String(activeDims);
     expandBtn.classList.toggle('is-active', activeDims > 0);
-    // 抽屉关着时只剩一个数字，悬停给一句人话，省得点进去逐栏找哪个条件还挂着。
-    expandBtn.title = activeDims
-      ? `筛选（${activeDims} 项生效）：${chips.map(item => item.label).join(' / ')}`
-      : '筛选：颜色 / 标签 / 类型 / 评分 / 收藏 / 格式 / 目录 / 来源 / 更多';
     panel?.refresh();
   }
 
@@ -231,9 +227,8 @@ export function createFilterDock({
     // 浮层销毁后别让 advanced-query 的同步链还握着已脱离文档的旧格式面板。
     controls.setDockFormatUI?.(null);
     pop.hidden = true;
+    if (pop.contains(document.activeElement) && !dock.hidden) expandBtn.focus();
     pop.innerHTML = '';
-    delete pop.dataset.id;
-    writeDockState(storage, '', key);
     refresh();
   }
 
@@ -276,7 +271,6 @@ export function createFilterDock({
     onCollectionPick: () => close(),
   };
 
-  const drawer = createFilterPanelDrawer({host: pop, ctx, dimensions: DOCK_DIMENSIONS});
 
   /** 一键清全部：图标条的 store 与旧工具栏那套（类型 / 文件状态 / 范围 / 搜索词）一起复位。 */
   function clearEverything() {
@@ -285,33 +279,49 @@ export function createFilterDock({
     refresh();
   }
 
-  function open(id) {
-    // 只认抽屉里真实存在的维度：旧 localStorage 里可能记着已下线的 id（如 tags），
-    // 直接回退到第一栏，别让「筛选」键按下去毫无反应。
-    const dim = DOCK_DIMENSIONS.find(item => item.id === id) || DOCK_DIMENSIONS[0];
-    if (!dim) return;
-    if (openId === dim.id) return;
-    openId = dim.id;
-    lastDim = dim.id;
+  function open() {
+    if (openId || !['library', 'favorites'].includes(state.route)) return;
+    openId = 'filters';
+    openRoute = state.route;
     setDrawerOpen(true);
-    pop.dataset.id = dim.id;
     pop.hidden = false;
-    // 抽屉：左边一列维度，右边当前维度的面板，下面是「已选条件」条。
-    // 换成抽屉是为了把「开筛选 → 找维度 → 再开面板」压成一次点击，筛选后的条件也不再摊在命令条上。
-    panel = drawer.open(dim.id);
-    writeDockState(storage, dim.id, key);
+    pop.innerHTML = `<div class="fd-pop-head"><strong>筛选</strong><button type="button" class="icon-button fd-pop-close" aria-label="关闭筛选">${icon('close')}</button></div><div class="fd-active" hidden></div>${DOCK_DIMENSIONS.map(dim => `
+      <section data-filter-section="${esc(dim.id)}"><div class="fd-pop-head"><strong>${esc(dim.label)}</strong><span class="fd-pop-badge" hidden></span><button type="button" class="icon-button fd-pop-reset" data-dim="${esc(dim.id)}" aria-label="清除${esc(dim.label)}">${icon('trash')}</button></div><div class="fd-filter-fields"></div></section>`).join('')}`;
+    const panels = [...pop.querySelectorAll('[data-filter-section]')].map(section =>
+      renderFilterPanel(section.dataset.filterSection, section.querySelector('.fd-filter-fields'), ctx));
+    panel = {refresh: () => panels.forEach(item => item?.refresh())};
     refresh();
+    pop.querySelector('.fd-pop-close').focus({preventScroll:true});
   }
+
+  resultChips?.addEventListener('click', event => {
+    const button = event.target.closest('[data-field]');
+    if (!button) return;
+    const index = [...resultChips.children].indexOf(button);
+    const field = button.dataset.field;
+    switch (field) {
+      case 'q': controls.q.value = ''; break;
+      case 'activeCollection': controls.clearCollection?.(); break;
+      case 'formats': controls.formatFilter.clear(false); controls.onFormatChange?.(); break;
+      case 'localKind': setLocal('#local-kind', ''); break;
+      case 'localStatus': setLocal('#local-status', ''); break;
+      case 'localScope': setLocal('#local-feature', 'all'); break;
+      case 'favoriteMode': store.set({favoriteMode: 'any'}, {silent: true}); break;
+      default: store.set({[field]: [], ...({colors: {excludeColors: false}, ranges: {excludeRanges: false}, ratings: {excludeRating: false}}[field])}, {silent: true});
+    }
+    sync();
+    controls.scheduleApply();
+    (resultChips.children[index] || resultChips.lastElementChild || expandBtn).focus();
+  });
 
   dock.addEventListener('click', event => {
     if (event.target.closest?.('.fd-pop-close')) return close();
-    if (event.target.closest?.('.fd-pop-reset')) return clearDimension(openId);
+    const reset = event.target.closest?.('.fd-pop-reset');
+    if (reset) return clearDimension(reset.dataset.dim);
     const chip = event.target.closest?.('.fd-active-chip');
     if (chip) return clearDimension(chip.dataset.dim);
     if (event.target.closest?.('.fd-clear-all')) return clearEverything();
-    if (event.target.closest?.('.fd-expand')) { setSortMenu(false); return openId ? close() : open(lastDim); }
-    const rail = event.target.closest?.('.fd-rail-btn');
-    if (rail) return open(rail.dataset.id);
+    if (event.target.closest?.('.fd-expand')) { setSortMenu(false); return openId ? close() : open(); }
   });
   // 排序块上面被搬到了 dock 外面（命令条顶层），点击不会再冒泡到 dock —— 必须自己挂一份，
   // 否则触发键按下去毫无反应（2026-11-12 反馈「排序点不了了」）。
@@ -363,22 +373,17 @@ export function createFilterDock({
   sync();
   controls.registerClearHook?.(() => { store.clear({silent: true}); refresh(); });
   controls.setOnFormatSync?.(refresh);
-  const saved = readDockState(storage, key);
-  // 排序不再走浮层面板（已改为下拉菜单），恢复时跳过该 id，避免旧存档弹出空面板。
-  if (saved.openId && saved.openId !== 'sort') open(saved.openId);
-  // 刷新页面后恢复的筛选必须真的生效一次，不能只把 chip 画出来。
+
   if (hasActiveFilters(store.get(), {q: controls.q.value, rating: controls.rating.value,
     favorite: controls.favorite.checked, formats: controls.formatFilter.tokens(),
     activeCollection: controls.getActiveCollection?.() || '', ...localSnapshot()})) controls.scheduleApply();
 
-  /** 皮肤热切换缝：入口不在工具栏里占位置，设置面板 / 插件可直接调用并持久化。 */
   const setSkin = skin => {
     if (!FILTER_SKINS.includes(skin)) return dock.dataset.skin;
     dock.dataset.skin = skin;
     writeSkin(storage, skin);
     return skin;
   };
-
   return {refresh, close, open, store, setSkin, tagsActive, get skin() { return dock.dataset.skin; },
     get openId() { return openId; }};
 }

@@ -28,6 +28,23 @@ const build=(state={favorites:new Set(),models:[],selected:new Set(),tasks:[]},d
 
 const render=model=>build().card(model);
 
+test('discovery download slot matches platform and selected tier, and prioritizes active work',()=>{
+ const state={route:'discover',favorites:new Set(),selected:new Set(),tasks:[]};
+ const model={uid:'asset',platform:'polyhaven',name:'Sky',assetType:'hdris',materialResolution:'4K'};
+ const job={id:'target',uid:'asset',platform:'polyhaven',kind:'polyhaven',options:{resolution:'4K',textureFormat:'HDR'}};
+ const html=(jobs,options,visitor=false)=>build(state,()=>({jobs}),visitor).card(model,options);
+ const failed={...job,state:'failed'};
+ const saved={...job,id:'saved',state:'saved',fileExists:true,filePath:'C:/assets/sky'};
+ assert.match(html([failed]),/data-action="retry-discovery-download"[^>]*data-id="target"[^>]*aria-label="下载失败，重试"/);
+ assert.match(html([failed,saved],{gallery:true}),/class="card-dl"[^>]*data-action="reveal-download"[^>]*data-id="saved"/);
+ assert.match(html([{...job,state:'held'},failed,saved]),/disabled[^>]*aria-label="暂停排队"/);
+ assert.match(html([{...failed,platform:'ambientcg'},{...job,state:'running',options:{resolution:'2K'}}]),/data-action="download"/);
+ assert.doesNotMatch(html([{...saved,filePath:undefined}]),/data-action="reveal-download"/);
+ assert.doesNotMatch(html([failed,{...failed,id:'other'}]),/retry-discovery-download/);
+ assert.doesNotMatch(html([saved],{},true),/data-action="reveal-download"/);
+ assert.match(html([saved]),/aria-label="材质下载精度"/);
+});
+
 test('image discovery cards keep the local preview but always offer favorite (2026-11-12)',()=>{
  const state={route:'discover',platform:'artstation',modelOnly:false,favorites:new Set(),models:[],selected:new Set(),tasks:[]};
  const model={uid:'a'.repeat(32),platform:'artstation',name:'Picture',thumbnail:'https://example.com/image.jpg'};

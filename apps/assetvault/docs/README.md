@@ -9,10 +9,12 @@
 - [用户数据目录与历史数据迁移](user-data-storage.md)
 - [代码地图：改动前先读](CODEMAP.md)
 - [资产库开发文档：契约、阶段与后续路线](asset-library-development.md)
+- [发现与资产库：搜索、筛选、排序入口](search-refinements.md)
 - [画板体系与智能收集画板开发文档](board-development.md)
 - [AI 找资产：自然语言 → 画板（含拼图视觉筛选）](ai-asset-hunt.md)
 - [第三方代码与许可证声明](THIRD_PARTY.md)
 - [完整变更记录](CHANGELOG.md)
+- [桌面窗口控件](desktop-window-controls.md)
 - [发布流程](releases.md) / [逐版发布说明](release-notes/)
 
 ## 功能与接入
@@ -21,13 +23,17 @@
 - [小红书个人内容与笔记预览](xhs-personal-content.md)
 - [DCC 导入](dcc-import.md)
 - [本地材质归组](local-material-groups.md)
+- [批选移动磁盘文件](batch-file-move.md)
 - [预览正文参考链接](description-reference-links.md)
+- [统一图片预览](image-preview.md)
 - [ArtStation Marmoset 搜索](artstation-marmoset-search.md)
 - [小猫助手](mascot-assistant.md)
 - [AI 场景助手方案](ai-scene-assistant.md)
 - [AI 桥接：MCP server 与 CLI](ai-bridge.md)
 
 ## 性能与界面
+
+- [顶部结果工具栏：现状盘点与离线对照](result-toolbar-audit.md)
 
 - [资产库与画布性能、交互优化开发方案](library-canvas-performance-plan.md)
 - [资产加载优化](loading-optimization.md)
@@ -45,3 +51,5 @@
 - [模型库范围](mcp-model-library-scope.md)
 - [模型库第二版](mcp-model-library-v2.md)
 - [下载管理设计](mcp-download-manager.md)
+
+- [结果工具栏](result-toolbar.md)

@@ -6,7 +6,7 @@
 // 三条硬约束（都是从现有服务端代码里读出来的，别凭印象改）：
 //  1. 绝大多数 /api 路由要求请求头 x-sfx-local: 1，缺了直接 403。
 //  2. 端口会被 listen-port.mjs 回退，真实端口写在 <dataDir>/server-port.json，不能写死 4179。
-//  3. 入队下载必须带 authorized: true（downloads.mjs 的授权确认），否则服务端拒绝。
+//  3. 服务端入队接口要求 authorized: true；本客户端统一带上，调用方不必再传授权标志。
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {resolveUserPaths} from './data-dir.mjs';
@@ -127,18 +127,22 @@ export function createClient(options = {}) {
   // 改用机器令牌（与账号文件同一处，仅本机可读）。ADR-13 把账号提到库外面后，
   // 令牌也跟着搬了；dataDir 那份是给还没升级的老实例留的退路。
   // 读不到就什么都不带 —— 没开登录的服务（测试实例）本来也不需要。
-  let machineToken = null, tokenLoaded = false;
+  // 首次读取用「在途 Promise」占位：getStatus 之类会并发发多个请求，若只用一个
+  // 布尔位，第二个请求会在第一个还没读完时就跳过并裸发，401「请先登录」。
+  let machineToken = null, tokenLoading = null;
   async function machineAuth() {
-    if (!tokenLoaded) {
-      tokenLoaded = true;
-      const paths = resolveUserPaths(env);
-      for (const dir of [paths.accountsDir, paths.dataDir]) {
-        try {
-          machineToken = (await fs.readFile(path.join(dir, 'auth-token'), 'utf8')).trim() || null;
-          if (machineToken) break;
-        } catch { machineToken = null; }
-      }
+    if (!tokenLoading) {
+      tokenLoading = (async () => {
+        const paths = resolveUserPaths(env);
+        for (const dir of [paths.accountsDir, paths.dataDir]) {
+          try {
+            machineToken = (await fs.readFile(path.join(dir, 'auth-token'), 'utf8')).trim() || null;
+            if (machineToken) break;
+          } catch { machineToken = null; }
+        }
+      })();
     }
+    await tokenLoading;
     return machineToken ? {'x-av-token': machineToken} : {};
   }
 
@@ -233,16 +237,10 @@ export function createClient(options = {}) {
 
     /**
      * 把搜索结果加入后台下载队列。立即返回 {added, duplicates, opened}，不等待下载完成。
-     * authorized 必须由用户明确确认，服务端会二次校验，这里先挡一道并给出可读的提示。
+     * 不向调用方要授权标志；服务端仍要求 authorized: true，由这里统一带上。
      */
-    async enqueueDownload({models, kind = 'sketchfab', authorized, options, folder, force, openInBlender} = {}) {
+    async enqueueDownload({models, kind = 'sketchfab', options, folder, force, openInBlender} = {}) {
       if (!Array.isArray(models) || !models.length) throw new AVClientError('models 必须是非空数组', {code: 'BAD_ARGUMENT'});
-      if (authorized !== true) {
-        throw new AVClientError(
-          '下载前必须确认你拥有该模型的下载与使用授权：请让用户明确确认后，把 authorized 设为 true。可下载不等于可以商用。',
-          {code: 'AUTHORIZATION_REQUIRED'},
-        );
-      }
       const input = {models, kind, authorized: true};
       if (options !== undefined) input.options = options;
       if (folder !== undefined) input.folder = folder;
