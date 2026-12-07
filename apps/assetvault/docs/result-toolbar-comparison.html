@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AssetVault · 顶部结果工具栏对照</title>
+<style>
+:root{color-scheme:dark;--bg:#151719;--surface:#1d2023;--line:#373d42;--muted:#b2bbc2;--text:#f3f6f7;--mint:#b8ebd0}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.55 system-ui,sans-serif}main{max-width:1160px;margin:auto;padding:36px 24px}h1,h2,p{margin:0}h1{font-size:clamp(26px,4vw,38px)}h2{font-size:17px}p{color:var(--muted);margin-top:6px}.eyebrow{color:var(--mint);letter-spacing:.12em;font-size:12px}section{margin-top:22px;border:1px solid var(--line);background:var(--surface);border-radius:14px;padding:16px}.choices,.cluster{display:flex;flex-wrap:wrap;gap:6px;align-items:center}.choices+.choices{margin-top:10px}.choices button,select,.control,.cluster button{font:inherit;min-height:30px;border:1px solid var(--line);border-radius:7px;padding:3px 9px;background:#24292d;color:var(--text)}button,select{cursor:pointer}button[aria-pressed=true]{color:#15241d;background:var(--mint);border-color:var(--mint)}button:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--mint);outline-offset:2px}.stage{margin-top:12px;background:#111416;border:1px solid var(--line);border-radius:10px;padding:12px}.island{border:1px solid var(--line);width:max-content;max-width:100%;padding:4px 18px;border-radius:24px;margin:0 auto 12px;color:var(--muted)}.bar{display:grid;grid-template-columns:minmax(0,1fr) max-content minmax(0,1fr);align-items:center;gap:8px;min-height:40px}.center{justify-content:center}.right{justify-content:flex-end}.dot{color:var(--mint);padding-inline:5px}.count{white-space:nowrap;color:var(--muted)}.note{font-size:13px}.scope{margin-top:14px}.scope li{margin:5px 0}code{overflow-wrap:anywhere;color:var(--mint)}@media(max-width:1050px){.bar{grid-template-columns:repeat(2,minmax(0,1fr))}.center{grid-area:2/1/3/-1}}@media(max-width:540px){main{padding:22px 12px}.bar{grid-template-columns:1fr}.bar .center{grid-area:auto;justify-content:flex-start}.right{justify-content:flex-start}}
+</style>
+<main>
+<header><p class="eyebrow">ARVIMO / ASSETVAULT · 离线对照</p><h1>灵动岛下方的结果工具栏</h1><p>2 个正式挂载点 · 3 类主要显示形态（发现 2 类，本地 1 类）。名称、数量与数据均为示例，不连接平台或生产 API。</p></header>
+<section aria-label="模式与平台选择"><div class="choices" id="modes" aria-label="选择内容模式"></div><div class="choices" id="sources" aria-label="选择平台或本地页面"></div><p id="coverage" class="note"></p></section>
+<section><h2 id="current"></h2><div class="stage"><div class="island">⌕　示例素材</div><div class="bar" id="actual"></div></div><p id="difference" class="note" role="status"></p></section>
+<section><h2>建议骨架：位置固定，按能力填充</h2><div class="stage"><div class="island">⌕　示例素材</div><div class="bar" id="proposed"></div></div><p class="note">左：筛选 → 排序 → 结果数量（按入口能力显示），不重复平台名；中：同一内容类型轨；右：平台或本地动作 → 每批条数（只在适用时）→ 显示。常用切换直接可达；不支持的按钮不占位。窄屏只把内容类型轨移到次行。</p></section>
+<section><h2>统计口径与源码坐标</h2><ul class="scope">
+<li><strong>发现 · 常规结果</strong>：<code>index.html:189–193 .library-heading</code>；标题和数量、筛选抽屉、可选排序、类型轨、每批条数和显示。排序映射见 <code>app.js:1160–1177</code>；平台切换仅替换排序选项及筛选内容。</li>
+<li><strong>发现 · 解析／图站头部</strong>：同挂载点，<code>library-view.js:412–439, 1810–1892</code> 以 <code>state.pictureSite</code> 分流。数量与刷新在左，右侧 <code>#picture-site-toolbar</code> 注入动作；批次和显示仍走共享 display-tools。加载、错误、画板墙、结果页共享这一渲染器；能力控制显隐，不另计布局。个人索引复用刷新入口，见 <code>personal-content.js:30–56</code>。</li>
+<li><strong>本地资产命令条</strong>：独立的 <code>index.html:152–179 #local-toolbar</code>；库、收藏、回收站和库内画板状态共用。<code>library-view.js:419–434</code> 搬动同一类型轨和视图工具；<code>library-visibility.js:35–41</code> 注入内容显示模式及回收站键。</li>
+<li><strong>不计入</strong>：搜索岛自身、筛选标签条、画板面包屑、底部选中栏；下载管理有自己的 <code>index.html:212–216 .download-toolbar</code>，但不是资产结果行；画布是独立 iframe。窄屏重排由 <code>app.css:5268–5275</code> 处理，也不计新布局。</li>
+<li><strong>参考</strong>：<code>H:/AI-Tools/islechain/static/app/ui-kit-preview.html:568–603</code>（组件展示、直达切换、同页分区）；仅借用展示手法，未引入文件或改动 IsleChain。</li>
+</ul></section>
+</main>
+<script>
+const groups=[
+ ['3D 资产','全部 3D 平台|NVIDIA SimReady|Sketchfab|ArtStation|Poly Haven|ambientCG|Fab|Civitai 模型|Poly Pizza|Kenney|FreeStylized|Polyfork'],
+ ['图片','ArtStation|Poly Haven|ambientCG|Kenney|Three.js 案例库|Pixiv|Safebooru|Yande.re|Konachan|Wallhaven|Civitai|站酷 ZCOOL|Designspiration|花瓣 Huaban|Pinterest|Pexels|Flickr|500px|小红书'],
+ ['UI','Uiverse'],['文档','链接解析'],['视频','抖音|快手|哔哩哔哩|微博视频|Pexels 视频|Coverr|Civitai 视频|Pixabay 视频'],['音频','网易云音乐|酷我音乐|汽水音乐'],['本地','资产库|收藏|回收站|库内画板']
+].map(([label,list])=>[label,list.split('|')]);
+const modes=document.querySelector('#modes'),sources=document.querySelector('#sources'),actual=document.querySelector('#actual'),proposed=document.querySelector('#proposed');
+const sort={ '全部 3D 平台':'相关度|最新发布|最多点赞|最多浏览|名称',Sketchfab:'相关度|最多点赞|最新发布|最多浏览',FreeStylized:'相关度|最多点赞|最新发布|最多浏览',ArtStation:'相关度|最多点赞|最新发布|热门排名',Fab:'最新发布|最高评分|最多下载'};
+const ordinaryPictures=new Set(groups[1][1].slice(0,4));
+const cardProfiles={'Three.js 案例库':'开源案例／全部范围','小红书':'页面切换、收藏整理和本地同步','花瓣 Huaban':'推荐／画板／关注','500px':'编辑精选／新作','Pinterest':'找相似','网易云音乐':'识别专辑'};
+let mode=0,source=0,variant=0;
+const sel=(label,list)=>`<select aria-label="${label}">${list.split('|').map(x=>`<option>${x}</option>`).join('')}</select>`;
+const chip=(label,text)=>`<span class="control" aria-label="${label}" title="${label}">${text}</span>`;
+const batch=()=>sel('每批数量','24 条|48 条|96 条|192 条');
+const view=()=>chip('显示方式与卡片尺寸','▦');
+const filter=()=>chip('分类与筛选','≡');
+const count=()=>`<span class="count"><b class="dot">48</b></span>`;
+const rail=()=>['▧','◇','▤','¶','▷','♫'].map((symbol,i)=>`<button type="button" data-rail="${[1,0,2,3,4,5][i]}" aria-label="${groups[[1,0,2,3,4,5][i]][0]}" title="${groups[[1,0,2,3,4,5][i]][0]}" aria-pressed="${mode===[1,0,2,3,4,5][i]}">${symbol}</button>`).join('');
+const bar=(left,right)=>`<div class="cluster">${left}</div><div class="cluster center">${rail()}</div><div class="cluster right">${right}</div>`;
+function render(){
+ const [category,platforms]=groups[mode],platform=platforms[source],local=mode===6;
+ const resolved=mode===5||mode===4||(mode===1&&!ordinaryPictures.has(platform));
+ const family=local?'本地资产命令条':resolved?'发现 · 解析／图站头部':'发现 · 常规结果';
+ const ordering=sort[platform]?sel('发现排序',sort[platform]):'';
+ const variants=platform==='小红书'?['推荐','收藏','专辑列表','专辑内']:[];
+ const pictureTools=()=>{
+  if(platform==='小红书')return (variant===3?chip('返回专辑列表','←'):'')+(variant===2?chip('创建专辑','＋'):'')+(variant>0?chip('整理收藏','✦'):'')+(variant===1?chip('只看未整理','▱'):'')+sel('小红书页面',variant?'收藏|推荐|点赞|历史|关注':'推荐|收藏|点赞|历史|关注');
+  return (platform==='Three.js 案例库'?sel('案例范围','开源案例|全部'):'')+(platform==='网易云音乐'?chip('识别专辑','♫ 识别专辑'):'')+chip('只入库不下载','▣')+((mode===5||(mode===4&&source<4))?'':chip('下载当前内容','↓'))+(platform==='花瓣 Huaban'?['推荐','画板','关注'].map(x=>chip(x,x)).join(''):platform==='500px'?['编辑精选','新作'].map(x=>chip(x,x)).join(''):platform==='Pinterest'?chip('找相似','✦'):'');
+ };
+ const profile=local?'本地结果提示及命令取代发现排序与平台操作。':resolved?(cardProfiles[platform]||'共用刷新和入库动作；画板、错误和加载只改变状态。'):ordering?'有独立排序项，仍使用同一个发现排序控件。':'不显示独立排序，但保留分类筛选。';
+ const localTools=chip('导入','＋ 导入')+chip('扫描','⟳ 扫描')+chip('画板','▱ 画板')+chip('视觉标签','✦ 视觉标签')+chip('标签','＃ 标签');
+ const resultControls=(local?'':filter()+ordering)+count();
+ const left=(resolved?chip('刷新结果','⟳'):'')+resultControls;
+ const right=local?localTools+view()+chip('显示内容与回收站','◇ ▱ ♲'):(resolved?pictureTools():platform==='全部 3D 平台'?sel('资产类型','全部类型|模型|材质|HDRI|资源包'):'')+batch()+view();
+ const buttons=(list,key,active)=>list.map((x,i)=>`<button type="button" data-${key}="${i}" aria-pressed="${i===active}">${x}</button>`).join('');
+ modes.innerHTML=buttons(groups.map(x=>x[0]),'mode',mode);
+ sources.innerHTML=buttons(platforms,'source',source)+(variants.length?`<span aria-hidden="true">｜</span>${buttons(variants,'variant',variant)}`:'');
+ document.querySelector('#coverage').textContent=`${category} · ${platforms.length} 个可选入口（不是布局数量）`;
+ document.querySelector('#current').textContent=`现状 / ${family}`;
+ document.querySelector('#difference').textContent=profile+'　示例只演示模式、平台和选项切换，不执行平台或本地操作。';
+ actual.innerHTML=bar(left,right);
+ proposed.innerHTML=bar((local?filter():'')+resultControls,local?localTools+view()+chip('显示内容与回收站','◇ ▱ ♲'):(resolved?chip('刷新结果','⟳')+pictureTools():platform==='全部 3D 平台'?sel('资产类型','全部类型|模型|材质|HDRI|资源包'):'')+batch()+view());
+}
+document.addEventListener('click',event=>{
+ const button=event.target.closest('button[data-mode],button[data-source],button[data-variant],button[data-rail]');if(!button)return;
+ const [key,value]=Object.entries(button.dataset)[0];
+ const root=button.closest('#modes,#sources,#actual,#proposed');
+ if(key==='mode'||key==='rail'){mode=Number(value);source=0;variant=0;}
+ else if(key==='source'){source=Number(value);variant=0;}else variant=Number(value);
+ render();root?.querySelector(`button[data-${key}="${value}"]`)?.focus();
+});
+render();
+</script>
+</html>
