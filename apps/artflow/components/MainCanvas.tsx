@@ -50,7 +50,8 @@ import { useProgressiveMount } from '../hooks/useProgressiveMount';
 import { setImageLODGestureActive } from '../utils/imageProxy';
 
 /** 点阵间距（世界单位）。与旧 SVG pattern 的 20×20 一致。 */
-const BACKDROP_DOT_WORLD = 20;
+/** 点阵间距（屏幕像素，定密度不随缩放变化）：越小越密。 */
+const BACKDROP_DOT_STEP = 15;
 
 /**
  * 大跳变阈值：可见查询范围的**面积**一次涨到这么多倍才算"跳变"。
@@ -470,7 +471,7 @@ const MainCanvasBase: React.FC<MainCanvasProps> = ({
             group.style.transform = `translate3d(${live.panOffset.x}px, ${live.panOffset.y}px, 0) scale(${live.zoom})`;
             runLiveCullRef.current();
             const size = canvasSizeRef.current;
-            paintScreenLayerFixedDensity(backdropRef.current, BACKDROP_DOT_WORLD, live.panOffset.x, live.panOffset.y);
+            paintScreenLayerFixedDensity(backdropRef.current, BACKDROP_DOT_STEP, live.panOffset.x, live.panOffset.y);
             paintScreenLayer(screenGridRef.current, gridSize, live.zoom, live.panOffset.x, live.panOffset.y, size.width, size.height);
         };
         const scheduleTransform = () => {
@@ -505,7 +506,7 @@ const MainCanvasBase: React.FC<MainCanvasProps> = ({
     useLayoutEffect(() => {
         if (viewportStore) return;
         const size = canvasSizeRef.current;
-        paintScreenLayerFixedDensity(backdropRef.current, BACKDROP_DOT_WORLD, viewportPan.x, viewportPan.y);
+        paintScreenLayerFixedDensity(backdropRef.current, BACKDROP_DOT_STEP, viewportPan.x, viewportPan.y);
         paintScreenLayer(screenGridRef.current, gridSize, viewportZoom, viewportPan.x, viewportPan.y, size.width, size.height);
     }, [viewportStore, viewportZoom, viewportPan.x, viewportPan.y, gridSize, isActivePresentation, gridVisible, canvasSize.width, canvasSize.height]);
 
@@ -937,6 +938,7 @@ export const MainCanvas: React.FC<MainCanvasProps> = props => (
         <MainCanvasBase {...props} />
     </React.Profiler>
 );
+
 
 
 

@@ -22,7 +22,7 @@ import React from 'react';
  * 5% = 1/20：点半径 1 个世界单位，格子 20 个世界单位，点心在格子左上角。
  */
 const DOTS_FALLBACK =
-  'radial-gradient(circle at 5% 5%, rgb(156 163 175 / 0.5) 0 5%, transparent 5.6%)';
+  'radial-gradient(circle at 5% 5%, rgb(156 163 175 / 0.3) 0 4%, transparent 4.6%)';
 const GRID_WIDTH = 'var(--bp-canvas-grid-width, 1px)';
 const LINES = [
   `linear-gradient(to right, var(--bp-canvas-grid, rgba(255,255,255,0.09)) ${GRID_WIDTH}, transparent ${GRID_WIDTH})`,
@@ -72,3 +72,4 @@ export const CanvasScreenGrid = React.forwardRef<HTMLDivElement, { active: boole
     );
   },
 );
+

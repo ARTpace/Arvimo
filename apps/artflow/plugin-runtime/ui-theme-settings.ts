@@ -9,8 +9,8 @@ export const DEFAULT_CANVAS_BACKGROUND = '#111827';
 
 /** 画布点阵默认值 = 迁移前 CanvasBackdrop 写死的 radial-gradient（灰 400 @ 50%）。 */
 export const DEFAULT_CANVAS_DOT_COLOR = '#9ca3af';
-export const DEFAULT_CANVAS_DOT_SIZE = 5;
-export const DEFAULT_CANVAS_DOT_OPACITY = 0.5;
+export const DEFAULT_CANVAS_DOT_SIZE = 4;
+export const DEFAULT_CANVAS_DOT_OPACITY = 0.3;
 
 /** 默认 UI / 正文 font-family 栈（与 index.css 的 var() 回落一致）。 */
 export const DEFAULT_FONT_UI_STACK = 'ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji"';
@@ -311,3 +311,4 @@ export function resolveUiChrome(tokens: ResolvedSkinTokens, settings: UiThemeSet
     '--bp-ui-animation-accent': settings.animationAccent ?? '#a855f7',
   } };
 }
+

@@ -409,7 +409,7 @@ function auto() {
     const defaults = normalizeUiThemeSettings(null);
     // 默认值必须与迁移前写死的点阵等价（零视觉回退）。
     assert.equal(resolveUiChrome(token, defaults).vars['--bp-canvas-dot-image'],
-      'radial-gradient(circle at 5% 5%, rgba(156, 163, 175, 0.5) 0 5%, transparent 5.6%)');
+      'radial-gradient(circle at 5% 5%, rgba(156, 163, 175, 0.3) 0 4%, transparent 4.6%)');
     const off = normalizeUiThemeSettings({ canvasDots: false, dotColor: '#ff0000', dotSize: 8, dotOpacity: 0.8 });
     assert.equal(resolveUiChrome(token, off).vars['--bp-canvas-dot-image'], 'none');
     const on = normalizeUiThemeSettings({ canvasDots: true, dotColor: '#ff0000', dotSize: 8, dotOpacity: 0.8 });
