@@ -10,6 +10,7 @@
 - [构建缓存占用与清理命令](build-cleanup.md)
 - [用户数据目录与历史数据迁移](user-data-storage.md)
 - [代码地图：改动前先读](CODEMAP.md)
+- [画布卡片 UI 规范](card-ui-spec.md)
 - [资产库开发文档：契约、阶段与后续路线](asset-library-development.md)
 - [发现与资产库：搜索、筛选、排序入口](search-refinements.md)
 - [画板体系与智能收集画板开发文档](board-development.md)
