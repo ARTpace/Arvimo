@@ -19,7 +19,7 @@ const THRESHOLD = 5;
 const MAX_CHIPS = 12;
 
 export function createBoardDrop({api, toast, selected = () => new Set(), onAdded = () => {},
-  boards = () => [], albumKey = () => null, onAlbumDrop, cardDrop, doc = document, win = window} = {}) {
+  boards = () => [], onCanvasDrop, albumKey = () => null, onAlbumDrop, cardDrop, doc = document, win = window} = {}) {
   if (!api || typeof api.boardItems !== 'function') return {setup() {}, cancel() {}};
 
   let session = null;    // {x, y, x0, y0, uids, active}
@@ -190,7 +190,7 @@ export function createBoardDrop({api, toast, selected = () => new Set(), onAdded
       event.preventDefault();
     }, true);
 
-    win.addEventListener('pointerup', event => {
+    const finishPointer = event => {
       if (!session || session.kind !== 'pointer') return;
       const node = session.active ? hit(event.clientX, event.clientY) : null;
       const uids = session.uids;
@@ -198,6 +198,11 @@ export function createBoardDrop({api, toast, selected = () => new Set(), onAdded
       const moved = session.active;
       if(moved)suppressClickUntil=Date.now()+500;
       cleanup();
+      const frame=doc.querySelector('.cv-artflow-frame');
+      const rect=frame?.getBoundingClientRect();
+      if(moved&&rect&&doc.body.dataset.route==='canvas'&&doc.elementFromPoint?.(event.clientX,event.clientY)===frame){
+        void onCanvasDrop?.(uids,{x:event.clientX-rect.left,y:event.clientY-rect.top});return;
+      }
       if(node&&!idOf(node)&&cardDrop?.canDrop(source,node)){void cardDrop.drop(source,node);return;}
       if (droppable(node)) { void addToBoard(node, uids); return; }
       if (node) { toast?.('智能合集按规则自动收集，不能手动加成员'); return; }
@@ -206,7 +211,17 @@ export function createBoardDrop({api, toast, selected = () => new Set(), onAdded
         hinted = true;
         toast?.('把卡片拖到屏幕上沿的「拖到合集」条上，松手就加入');
       }
-    }, true);
+    };
+    win.addEventListener('pointerup', finishPointer, true);
+    const bindCanvasPointer=()=>{
+      const frame=doc.querySelector('.cv-artflow-frame');
+      const child=frame?.contentDocument;
+      if(!child||child.__avBoardPointer)return;
+      child.__avBoardPointer=true;
+      child.addEventListener('pointerup',event=>{const rect=frame.getBoundingClientRect();finishPointer({clientX:event.clientX+rect.left,clientY:event.clientY+rect.top});},true);
+    };
+    doc.addEventListener('load',bindCanvasPointer,true);
+    bindCanvasPointer();
 
     win.addEventListener('keydown', event => { if (session && event.key === 'Escape') cleanup(); });
     win.addEventListener('blur', () => { if (session) cleanup(); });

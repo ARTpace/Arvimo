@@ -62,7 +62,7 @@ export const VideoCanvasCard: React.FC<{
   isSelected?: boolean;
   croppingState?: CanvasCardCroppingState | null;
 }> = ({ element, isSelected, croppingState }) => (
-  <div data-video-player data-selected={isSelected || undefined} className="relative w-full h-full rounded-lg"
+  <div data-video-player data-selected={isSelected || undefined} className="bp-canvas-card bp-card-media relative w-full h-full rounded-lg"
     style={{ background: '#000' }}>
     <video
       ref={observeVideoVisibility}

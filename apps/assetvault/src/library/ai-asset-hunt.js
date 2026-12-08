@@ -85,22 +85,24 @@ export function setupAiAssetHunt({doc=document,hub,state,esc,notify,enabledPlatf
   const boards=hub.store.list().filter(board=>!board.smart);
   panel.innerHTML=`<div class="hunt-head"><strong>找资产</strong><button type="button" data-close aria-label="关闭">×</button></div>
    <div class="hunt-fields">
+   <label class="hunt-demand">找什么<textarea data-query rows="3" maxlength="300" placeholder="例如：风格化木板材质，适合卡通森林场景" ${locked?'disabled':''}>${esc(plan?.rule.query||task?.plan?.rule.query||'')}</textarea></label>
+   ${!locked&&plan?.keywords?.length?`<div class="hunt-keywords">${plan.keywords.map(word=>`<button type="button" data-keyword="${esc(word)}">${esc(word)}</button>`).join('')}</div>`:''}
+   <div class="hunt-pair hunt-options"><label>来源<select data-scope ${locked?'disabled':''}>${[['platform','平台'],['local','资产库'],['both','资产库 + 平台']].map(([id,label])=>`<option value="${id}" ${(plan?.rule.scope||'platform')===id?'selected':''}>${label}</option>`).join('')}</select></label><label>类型<select data-kind ${locked?'disabled':''}>${kinds.map(([key,label])=>`<option value="${key}" ${key===(plan?.kind||task?.plan?.kind||'')?'selected':''}>${label}</option>`).join('')}</select></label><label>数量<input data-limit type="number" min="1" max="60" value="${plan?.rule.limit||task?.plan?.rule.limit||24}" ${locked?'disabled':''}></label></div>
+   <div class="hunt-platforms" role="group" aria-label="搜索平台">${platforms.map(p=>`<label><input data-platform type="checkbox" value="${esc(p.id)}" ${(plan?.rule.platforms||task?.plan?.rule.platforms||[]).includes(p.id)?'checked':''} ${locked?'disabled':''}><span class="hunt-platform-mark" aria-hidden="true">${esc(p.label.slice(0,1))}</span><span>${esc(p.label)}</span></label>`).join('')}</div>
+   <button type="button" class="primary hunt-start" data-start>${task&&locked?'继续任务':'开始找资产'}</button>
+   <details class="hunt-advanced"><summary>高级选项</summary><div class="hunt-advanced-fields">
    <label>合集<select data-board ${locked?'disabled':''}><option value="">新建合集</option>${boards.map(b=>`<option value="${esc(b.id)}" ${task?.boardId===b.id?'selected':''}>${esc(b.name)}</option>`).join('')}</select></label>
    <label data-name-row>名称<input data-name maxlength="40" value="${esc(plan?.boardName||task?.plan?.boardName||'')}" ${locked?'disabled':''}></label>
-   <label>来源<select data-scope ${locked?'disabled':''}>${[['platform','平台'],['local','资产库'],['both','资产库 + 平台']].map(([id,label])=>`<option value="${id}" ${(plan?.rule.scope||'platform')===id?'selected':''}>${label}</option>`).join('')}</select></label>
-   <label>关键词<input data-query maxlength="300" value="${esc(plan?.rule.query||task?.plan?.rule.query||'')}" ${locked?'disabled':''}></label>
    <label>扩展词<input data-queries maxlength="602" placeholder="可选，用分号分隔，最多两项" value="${esc((plan?.rule.queries||[]).join('; '))}" ${locked?'disabled':''}></label>
-   ${!locked&&plan?.keywords?.length?`<div class="hunt-keywords">${plan.keywords.map(word=>`<button type="button" data-keyword="${esc(word)}">${esc(word)}</button>`).join('')}</div>`:''}
-   <div class="hunt-pair"><label>类型<select data-kind ${locked?'disabled':''}>${kinds.map(([key,label])=>`<option value="${key}" ${key===(plan?.kind||task?.plan?.kind||'')?'selected':''}>${label}</option>`).join('')}</select></label><label>总数<input data-limit type="number" min="1" max="60" value="${plan?.rule.limit||task?.plan?.rule.limit||24}" ${locked?'disabled':''}></label></div>
-   <div class="hunt-platforms" role="group" aria-label="搜索平台">${platforms.map(p=>`<label><input data-platform type="checkbox" value="${esc(p.id)}" ${(plan?.rule.platforms||task?.plan?.rule.platforms||[]).includes(p.id)?'checked':''} ${locked?'disabled':''}>${esc(p.label)}</label>`).join('')}</div>
    <label data-budget-row title="每轮平台搜索请求上限，不含 AI 请求">调用上限<input data-budget type="number" min="1" max="12" value="${plan?.rule.maxCalls||12}" ${locked?'disabled':''}></label>
    <label class="hunt-vision" title="仅在应用后端运行时每日收集，不自动调用视觉 AI">每日收集<span><input data-daily type="checkbox" ${task?.plan.rule.frequency==='daily'?'checked':''} ${locked?'disabled':''}><select data-hour aria-label="每日收集时间" ${locked?'disabled':''}>${Array.from({length:24},(_,i)=>`<option value="${i}" ${(plan?.rule.hour??9)===i?'selected':''}>${String(i).padStart(2,'0')}:00</option>`).join('')}</select></span></label>
    <label class="hunt-vision">视觉复核<input data-rank type="checkbox" ${task?.visual?'checked':''} ${locked?'disabled':''} title="上传缩略图拼图给已配置的视觉模型，最多 4 次请求"></label>
+   </div></details>
    </div>
    <p class="hunt-note">仅保存记录并添加到合集，不下载原文件</p>
    <p data-status role="status">${esc(plan?.degraded?plan.explain:task?'可核对并恢复上次任务':'确认条件后开始查找')}</p>
    <div class="hunt-results" data-results></div>
-   <div class="hunt-actions"><button type="button" data-rules>收集规则</button><button type="button" data-reset>新需求</button>${task?'<button type="button" data-recover>核对结果</button>':''}<button type="button" class="primary" data-start>${task&&locked?'继续任务':'添加到合集'}</button><button type="button" data-open ${task?.boardId?'':'hidden'}>打开合集</button></div>`;
+   <div class="hunt-actions"><button type="button" data-rules>收集规则</button><button type="button" data-reset>新需求</button>${task?'<button type="button" data-recover>核对结果</button>':''}<button type="button" data-open ${task?.boardId?'':'hidden'}>打开合集</button></div>`;
   panel.querySelector('[data-close]').onclick=()=>panel.close();
   panel.querySelector('[data-rules]').onclick=()=>{panel.close();hub.openCollect();};
   panel.querySelector('[data-reset]').onclick=()=>{if(busy)return;if(task&&task.phase!=='done'){message('请先核对上次任务状态，避免重复采集');return;}task=null;save();return startPlan();};
@@ -113,13 +115,13 @@ export function setupAiAssetHunt({doc=document,hub,state,esc,notify,enabledPlatf
   const daily=panel.querySelector('[data-daily]');daily.onchange=()=>{panel.querySelector('[data-hour]').hidden=!daily.checked;};daily.onchange();
  }
  async function startPlan(){
-  const prompt=doc.getElementById('asset-query').value.trim();
-  if(!prompt||prompt.length>300){notify('请输入 1–300 字的资产需求');return;}
-  goal=prompt;paint();show();message('正在理解需求…');setBusy(true);
+  const prompt=(doc.getElementById('asset-query')?.value||'').trim().slice(0,300);
+  goal=prompt;plan={rule:{query:prompt}};ranked.clear();run=null;paint();show();panel.querySelector('[data-query]').focus();message(prompt?'正在理解需求…':'请填写资产需求');setBusy(true);
   try{
-   const [result,status]=await Promise.all([ai('hunt-plan',{prompt,scope:'platform',limit:24}),api.collectStatus()]);
-   plan=result;platforms=(status.platforms||[]).filter(p=>p.searchable&&enabledPlatform(p.id));ranked.clear();run=null;paint();
-  }catch(error){message(error.message);}finally{setBusy(false);}
+   const [result,status]=await Promise.all([prompt?ai('hunt-plan',{prompt,scope:'platform',limit:24}):Promise.resolve(null),api.collectStatus(),hub.store.refresh().catch(()=>{})]);
+   platforms=(status.platforms||[]).filter(p=>p.searchable&&enabledPlatform(p.id));
+   plan=result||{rule:{query:prompt,platforms:platforms.slice(0,12).map(p=>p.id)}};paint();
+  }catch(error){message(error.message);}finally{setBusy(false);if(panel.open)panel.querySelector('[data-query]').focus();}
  }
  function finish(result){
   panel.querySelectorAll('[data-visual],[data-retry-board],[data-remove],[data-schedule]').forEach(el=>el.remove());
@@ -166,7 +168,7 @@ export function setupAiAssetHunt({doc=document,hub,state,esc,notify,enabledPlatf
    const scope=panel.querySelector('[data-scope]').value,maxCalls=Number(panel.querySelector('[data-budget]').value);
    const queries=panel.querySelector('[data-queries]').value.split(/[;；\n]/).map(q=>q.trim()).filter(Boolean);
    if(scope!=='local'&&selected.length>12){message('每轮最多选择 12 个平台，请减少勾选');return;}
-   if(!query||(scope!=='local'&&!selected.length)||!Number.isInteger(limit)||limit<1||limit>60||(!boardId&&!name)||queries.length>2||queries.some(q=>q.length>300)||!Number.isInteger(maxCalls)||maxCalls<1||maxCalls>12){message('请填写名称、关键词及平台；总数 1–60，调用 1–12，扩展词最多两项');return;}
+   if(!query||query.length>300||(scope!=='local'&&!selected.length)||!Number.isInteger(limit)||limit<1||limit>60||queries.length>2||queries.some(q=>q.length>300)||!Number.isInteger(maxCalls)||maxCalls<1||maxCalls>12){message('请填写 1–300 字的需求并选择平台；总数 1–60，调用 1–12，扩展词最多两项');return;}
    const id=crypto.randomUUID();
    const ruleId=task?.phase==='done'&&task.boardId===boardId?task.ruleId:`r-hunt-${id}`;
    task={requestId:id,goal:goal||query,boardId:boardId||`c-hunt-${id}`,ruleId,boardSaved:!!boardId,ruleSaved:false,phase:'creating',visual:panel.querySelector('[data-rank]').checked,plan:{boardName:name||hub.store.byId(boardId)?.name||query.slice(0,40),kind,rule:{query,queries,scope,maxCalls,frequency:panel.querySelector('[data-daily]').checked?'daily':'manual',hour:Number(panel.querySelector('[data-hour]').value),platforms:scope==='local'?[]:selected,limit,filters:{kinds:kind?[kind]:[]}}}};plan=task.plan;save();
@@ -229,9 +231,9 @@ export function setupAiAssetHunt({doc=document,hub,state,esc,notify,enabledPlatf
  }
  button.onclick=async()=>{
   if(busy){show();return;}
-  if(task){plan=task.plan;try{const status=await api.collectStatus();platforms=(status.platforms||[]).filter(p=>p.searchable&&enabledPlatform(p.id));await hub.store.refresh();}catch{}
+  if(task){plan=task.plan;paint();show();try{const status=await api.collectStatus();platforms=(status.platforms||[]).filter(p=>p.searchable&&enabledPlatform(p.id));await hub.store.refresh();}catch{}
    paint();show();await recover();return;}
-  await hub.store.refresh().catch(()=>{});return startPlan();
+  return startPlan();
  };
  return {button,panel};
 }

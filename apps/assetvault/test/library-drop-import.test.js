@@ -6,7 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {parseHTML} from 'linkedom';
-import {setupDropImport} from '../src/library/drop-import.js';
+import {setupDropImport, canvasDropPoint} from '../src/library/drop-import.js';
 
 /** 最小装配：只要 body / 事件 / 一句 toast 就够判断「这次 drop 有没有被当成导入」。 */
 function mount(className = '', options = {}) {
@@ -94,4 +94,75 @@ test('导入确认区分常见资产类型并采用文件头识别结果', async
   assert.deepEqual(new Set(formatGroups(files).map(row => `${row.label}/${row.ext}`)), new Set([
     'HDRI/HDR', '材质/SBSAR', '字体/TTF', '音频/MP3', '视频/MP4', '文档/PDF', '待分类/ZIP', '图片/PNG',
   ]));
+});
+
+function canvasFixture(document) {
+  document.body.dataset.route='canvas';
+  const frame=document.createElement('iframe');
+  frame.className='cv-artflow-frame';
+  frame.getBoundingClientRect=()=>({left:100,top:60,right:700,bottom:460});
+  document.body.appendChild(frame);
+  document.elementFromPoint=()=>frame;
+  return frame;
+}
+
+test('canvas hit testing excludes library, toolbar, covered frame and outside bounds',()=>{
+  const {document}=mount();
+  canvasFixture(document);
+  assert.deepEqual(canvasDropPoint(document,{x:150,y:100}),{x:50,y:40});
+  assert.equal(canvasDropPoint(document,{x:50,y:100}),null);
+  document.elementFromPoint=()=>document.body;
+  assert.equal(canvasDropPoint(document,{x:150,y:100}),null);
+  document.body.dataset.route='library';
+  assert.equal(canvasDropPoint(document,{x:150,y:100}),null);
+});
+
+test('native canvas folder drop commits recognized cards without confirmation and forwards uploaded refs at drop point',async t=>{
+  const commits=[],placed=[],uploads=[];
+  t.mock.method(globalThis,'fetch',async(url,options)=>{
+    if(url==='/api/local/material/drop')return {ok:true,json:async()=>({groups:[{key:'wood',name:'Wood'}],models:[],files:[{name:'photo.png',root:'R',rel:'photo.png',bytes:4}]})};
+    if(url==='/api/local/material/drop/commit'){commits.push(JSON.parse(options.body));return {ok:true,json:async()=>({name:'Wood',managed:true})};}
+    if(url.startsWith('/api/local/file'))return {ok:true,blob:async()=>new Blob(['test'])};
+    if(url==='/api/library/drop-import'){uploads.push(options);return {ok:true,json:async()=>({ok:true,uid:'photo',status:'staged'})};}
+    if(url==='/api/library/drop-import/flush')return {ok:true,json:async()=>({ok:true})};
+    throw Error(url);
+  });
+  const materials=[];
+  const {document,window}=mount('',{onCanvasImported:(...args)=>placed.push(args),onMaterials:(...args)=>materials.push(args)});
+  canvasFixture(document);
+  const dialog=document.querySelector('dialog');
+  dialog.showModal=()=>assert.fail('canvas drop must never open confirmation');
+  const event=new window.Event('arvimo-file-drop');
+  event.detail={paths:['R/folder'],position:{x:150,y:100}};
+  document.dispatchEvent(event);
+  for(let i=0;i<12;i++)await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(uploads.length,1);
+  assert.equal(commits.length,1);
+  assert.deepEqual(placed,[[['photo'],{x:50,y:40},1]]);
+  assert.equal(materials[0][2],false);
+  assert.equal(materials[0][3],true);
+});
+
+test('iframe external files use library upload; internal uid drops only forward refs',async t=>{
+  const placed=[];
+  const {document,window}=mount('',{onCanvasImported:(...args)=>placed.push(args)});
+  const frame=canvasFixture(document);
+  const child=parseHTML('<html><body></body></html>').document;
+  Object.defineProperty(frame,'contentDocument',{value:child});
+  document.dispatchEvent(new window.Event('load'));
+  t.mock.method(globalThis,'fetch',async url=>({ok:true,json:async()=>url.endsWith('/flush')?{ok:true}:{ok:true,uid:'new-image',status:'staged'}}));
+  const dialog=document.querySelector('dialog');
+  dialog.showModal=()=>assert.fail('iframe drop must not open confirmation');
+  const external=new window.Event('drop',{bubbles:true});
+  external.clientX=25;external.clientY=35;
+  external.dataTransfer={types:['Files'],files:[new File(['png'],'image.png')],getData:()=>''};
+  child.dispatchEvent(external);
+  for(let i=0;i<12;i++)await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(placed[0],[['new-image'],{x:25,y:35},0]);
+  document.documentElement.classList.add('self-drag');
+  const internal=new window.Event('drop',{bubbles:true});
+  internal.clientX=10;internal.clientY=20;
+  internal.dataTransfer={types:['Files'],getData:()=> 'existing'};
+  child.dispatchEvent(internal);
+  assert.deepEqual(placed[1],[['existing'],{x:10,y:20},0,true]);
 });

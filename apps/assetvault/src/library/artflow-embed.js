@@ -571,7 +571,7 @@ export function mountArtflow(host,{resolve,onCount,onStatus,onSynced,onOpenLibra
     refresh:pull,
     openBoard(id){return trackLoading(async()=>{pendingBoard=id;await whenReady();await pull();},'正在加载画布…');},
     /** 把资产引用铺到画布，按 200 条顺序发送并等待每一批的真实回执。 */
-    async addAssets(list){
+    async addAssets(list, dropClientPoint){
       if(!await whenReady()){
         return {ok:false,count:0,attempted:Array.isArray(list)?list.length:0,skipped:Array.isArray(list)?list.length:0,
           message:'画布尚未就绪，请稍后重试'};
@@ -610,7 +610,7 @@ export function mountArtflow(host,{resolve,onCount,onStatus,onSynced,onOpenLibra
               message:'画布导入响应超时，请检查画布是否仍在运行'});
           },IMPORT_TIMEOUT);
           importWaiters.set(requestId,{resolve,timer});
-          post({type:'assetvault:import-refs',requestId,refs:batch});
+          post({type:'assetvault:import-refs',requestId,refs:batch,dropClientPoint});
         });
         count+=Number(result?.count)||0;
         skipped+=Number(result?.skipped)||0;

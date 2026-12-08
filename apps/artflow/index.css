@@ -3,6 +3,121 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Shared card chrome; content renderers and native media keep their own layout. */
+.bp-canvas-card {
+  --bp-card-type-ink: color-mix(in srgb, var(--bp-card-type-accent, var(--bp-accent)) 35%, var(--bp-text-muted));
+  border: 1px solid var(--bp-border, #38383e) !important;
+  border-radius: var(--bp-radius-card, 12px) !important;
+  background: var(--bp-card-bg, #18181b) !important;
+  color: var(--bp-text-primary, #ededf0) !important;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 22%) !important;
+  backdrop-filter: none;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
+  padding: 0 !important;
+}
+.bp-canvas-card:hover { border-color: color-mix(in srgb, var(--bp-text-muted) 45%, var(--bp-border)) !important; }
+/* Keep scroll chaining inside cards, including when a reader hits either end. */
+.bp-canvas-card, .bp-canvas-card * { overscroll-behavior: contain; }
+[data-card-selection-hit] { pointer-events: all; }
+[data-card-event-owner]:not([data-card-selected="true"]) > :not([data-card-selection-hit]) { pointer-events: none; }
+[data-card-event-owner][data-card-compact="true"] > :not([data-card-selection-hit]) { pointer-events: none; }
+.bp-canvas-card[data-selected], [data-card-selected] .bp-canvas-card, .bp-canvas-card:focus-within {
+  border-color: var(--bp-accent) !important;
+}
+/* Remove the old ambient glow, without touching preview overlays. */
+.bp-canvas-card > .absolute.pointer-events-none[class*="blur-"] { display: none; }
+.bp-card-header {
+  box-sizing: border-box;
+  height: 40px;
+  min-height: 40px;
+  flex-shrink: 0;
+  padding: 0 10px !important;
+  gap: 8px;
+  background: var(--bp-card-bg);
+  border-bottom: 1px solid var(--bp-border) !important;
+  font-family: var(--bp-font-ui, inherit);
+}
+.bp-card-header > :first-child { min-width: 0; flex: 1; overflow: hidden; }
+.bp-card-header > :last-child:not(:first-child) { flex-shrink: 0; }
+.bp-card-header .truncate, .bp-card-header h3 {
+  font-size: 12px !important;
+  font-weight: 600;
+  line-height: 16px;
+}
+.bp-card-header span.uppercase {
+  font-size: 10px !important;
+  font-weight: 500;
+  letter-spacing: .03em;
+  line-height: 16px;
+  padding: 0 6px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--bp-card-type-ink) 9%, transparent) !important;
+  background-image: none !important;
+  border-color: color-mix(in srgb, var(--bp-card-type-ink) 24%, transparent) !important;
+  color: var(--bp-card-type-ink) !important;
+  flex-shrink: 0;
+  box-shadow: none;
+}
+.bp-card-code { --bp-card-type-accent: var(--bp-card-accent-code, #879eab); }
+.bp-card-markdown { --bp-card-type-accent: var(--bp-card-accent-markdown, #ad92a5); }
+.bp-card-font { --bp-card-type-accent: var(--bp-card-accent-font, #b3a480); }
+.bp-card-file { --bp-card-type-accent: var(--bp-card-accent-file, #a0a4ae); }
+.bp-card-bookmark { --bp-card-type-accent: var(--bp-card-accent-bookmark, #89a595); }
+.bp-card-reader { --bp-card-type-accent: var(--bp-card-accent-reader, #afa38c); }
+.bp-card-model { --bp-card-type-accent: var(--bp-card-accent-3d, #969bb1); }
+.bp-card-header button, .bp-card-footer button, .bp-card-audio button {
+  height: 26px !important;
+  min-width: 26px;
+  padding: 0 6px !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font-size: 10px;
+  background: transparent !important;
+  color: var(--bp-text-primary) !important;
+  box-shadow: none;
+  transition: background-color 120ms ease;
+}
+.bp-card-header button:hover, .bp-card-footer button:hover, .bp-card-audio button:hover {
+  background: color-mix(in srgb, var(--bp-text-muted) 14%, transparent) !important;
+}
+.bp-card-header button:active, .bp-card-footer button:active, .bp-card-audio button:active {
+  background: var(--bp-accent-soft) !important;
+}
+.bp-canvas-card button:focus-visible { outline: 2px solid var(--bp-accent); outline-offset: -2px; }
+.bp-card-footer {
+  box-sizing: border-box;
+  min-height: 30px;
+  flex-shrink: 0;
+  padding: 2px 10px !important;
+  border-top: 1px solid var(--bp-border) !important;
+  color: var(--bp-text-muted) !important;
+  font-size: 10px !important;
+}
+.bp-canvas-card > .bp-card-header ~ .relative:not(.bp-card-footer):not(.absolute) { min-height: 0; }
+.bp-canvas-card:not(.bp-card-model):not(.bp-card-reader) > .bp-card-header + div:not(.absolute) {
+  margin: 8px 10px;
+}
+.bp-card-header .animate-pulse, .bp-card-footer .animate-pulse { animation: none; }
+/* Decorative traffic lights compete with the format label. */
+.bp-card-header > div > div:has(> .bg-red-500\/80) { display: none; }
+.bp-card-reader .bp-card-header p { display: none; }
+.bp-card-model .bp-card-header { color: var(--bp-text-primary); }
+.bp-card-model .bp-card-header button[title]:not(.text-white\/60),
+.bp-card-audio button[aria-pressed="true"] {
+  background: var(--bp-accent-soft) !important;
+  color: var(--bp-accent) !important;
+}
+.bp-card-audio { padding: 10px !important; }
+.bp-card-media { background: #09090b !important; overflow: hidden; }
+.bp-card-media video { border-radius: 0 !important; }
+@media (prefers-reduced-motion: reduce) {
+  .bp-canvas-card, .bp-canvas-card button { transition: none; }
+}
+
 /* A selected image/video replaces the covered author wallpaper instead of
    compositing two full-screen images. A personal board background is never reset. */
 #root[data-bp-wallpaper-media="true"] > [data-bp-board-background="theme"] {
@@ -202,11 +317,23 @@ html[data-bp-appearance-preview="true"] [data-bp-ui-navigator] {
 }
 /* The original floating toolbar stays functional and never sits beneath the drag area.
    The wallpaper shortcut follows its position without changing the canvas layout. */
-[data-bp-frameless] [data-bp-topbar-side] { top: 40px; }
+[data-bp-frameless] [data-bp-topbar-side] { top: 16px; }
+[data-bp-frameless] [data-bp-topbar-side="left"] { top: 68px; }
+[data-bp-frameless] [data-bp-topbar-side="right"] { top: 68px; }
 [data-bp-frameless] [data-bp-wallpaper-switch] { top: 7rem; }
+/* 底部功能坞里的下拉/浮层统一向上展开，避免贴着屏幕下沿被裁切。 */
+[data-bp-topbar-dock="bottom"] [data-bp-dock-popup].top-full {
+  top: auto !important;
+  bottom: calc(100% + 0.75rem) !important;
+}
+[data-bp-topbar-dock="bottom"] [data-bp-dock-popup].top-12,
+[data-bp-topbar-dock="bottom"] [data-bp-dock-popup].top-8 {
+  top: auto !important;
+  bottom: calc(100% + 0.5rem) !important;
+}
 @media (max-width: 860px) {
   [data-bp-frameless] [data-bp-topbar-side="right"] {
-    top: 105px;
+    top: 112px;
     max-width: calc(100vw - 32px);
     overflow-x: auto;
   }

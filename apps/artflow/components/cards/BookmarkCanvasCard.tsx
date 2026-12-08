@@ -45,7 +45,7 @@ export const BookmarkCanvasCard: React.FC<BookmarkCanvasCardProps> = ({ element 
 
     return (
         <CanvasCardShell
-            className="rounded-2xl shadow-[0_12px_36px_rgba(0,0,0,0.6)] justify-between backdrop-blur-xl relative group cursor-grab active:cursor-grabbing transition-all p-3"
+            className="bp-card-bookmark rounded-2xl shadow-[0_12px_36px_rgba(0,0,0,0.6)] justify-between backdrop-blur-xl relative group cursor-grab active:cursor-grabbing transition-all p-3"
             style={{ background: 'var(--bp-card-bg)', borderColor: 'var(--bp-border)', borderRadius: 'var(--bp-radius-card)', color: 'var(--bp-text-primary)' }}
             draggable={false}
             decoration={<>
@@ -84,7 +84,7 @@ export const BookmarkCanvasCard: React.FC<BookmarkCanvasCardProps> = ({ element 
                     </button>
             </>}
             contentClassName="flex items-center gap-3 my-2 relative z-10"
-            footer={<div className="flex items-center justify-between text-[9px] pt-1.5 border-t relative z-10 pointer-events-none" style={{ borderColor: 'var(--bp-border)', color: 'var(--bp-text-muted)' }}>
+            footer={<div className="bp-card-footer flex items-center justify-between text-[9px] pt-1.5 border-t relative z-10 pointer-events-none" style={{ borderColor: 'var(--bp-border)', color: 'var(--bp-text-muted)' }}>
                 <span className="flex items-center gap-1">
                     <span className="w-1.5 h-1.5 rounded-full" style={{ background: 'var(--bp-success)' }} />
                     HTTPS READY

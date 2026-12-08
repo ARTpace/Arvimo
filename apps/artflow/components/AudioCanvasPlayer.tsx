@@ -142,7 +142,7 @@ export const AudioCanvasPlayer: React.FC<AudioCanvasPlayerProps> = ({ element, i
 
     return (
         <div data-audio-player data-selected={isSelected || undefined}
-            className="w-full h-full rounded-lg border p-3 flex items-center gap-3 select-none cursor-grab active:cursor-grabbing"
+            className="bp-canvas-card bp-card-audio w-full h-full rounded-lg border p-3 flex items-center gap-3 select-none cursor-grab active:cursor-grabbing"
             style={{ background: 'var(--bp-card-bg, #18181b)', color: 'var(--bp-text-primary, #fff)', borderColor: 'var(--bp-border, #444)' }}
             draggable={false}>
             <audio ref={audioRef} src={element.href} preload="none" />

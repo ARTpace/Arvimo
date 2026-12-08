@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {interleave,combine,statusText,subtitleText,pageInfoNote,loadMoreLabel,describeRequest,feedErrorMessage,discoveryFeedback,isPictureContinuationWarning,SOURCE_LABELS} from '../src/library/discovery-view.js';
+import {interleave,combine,statusText,subtitleText,pageInfoNote,loadMoreLabel,describeRequest,feedErrorMessage,discoveryFeedback,discoveryWarningSummary,compactWarnings,isPictureContinuationWarning,SOURCE_LABELS} from '../src/library/discovery-view.js';
 
 const feed=({rows=[],busy=false,error=false,status='',next=null,pending=[],pages=1,warnings=[],request=null}={})=>({rows,busy,error,status,next,pending,pages,warnings,request,controller:{abort:()=>{}}});
 
@@ -130,4 +130,33 @@ test('一次失败的检索要把用户送到下一步，而不是复述服务�
  assert.equal(feedErrorMessage({mode:'search',status:500,error:'上游超时'}),'上游超时');
  assert.equal(feedErrorMessage({mode:'search',status:502}),'检索失败 HTTP 502');
  assert.equal(feedErrorMessage({mode:'art',status:503,error:''}),'检索失败 HTTP 503');
+});
+
+test('逐页警告压成一行摘要，同类按数量合并、其它只留最新一条',()=>{
+ const lines=discoveryFeedback({sources:['art'],feeds:{art:feed({warnings:[
+  '本页 3 个作品标记为成人内容或缺少作品标识，已跳过。',
+  '本页 2 个作品标记为成人内容或缺少作品标识，已跳过。',
+  '本页 4 个作品没有内嵌 Marmoset 场景，下载得到的是作品图片而不是 3D 模型。',
+ ]})}});
+ assert.equal(lines.length,1,`结果区只能剩一行，实际：${JSON.stringify(lines)}`);
+ assert.match(lines[0],/已跳过 5 个/,'同类警告要合并统计，不能一页一行');
+ assert.match(lines[0],/4 个非 3D 作品仅图片/);
+ assert.equal(compactWarnings(['上游解析范围有限','上游超时']),'上游超时','无类别的警告只保留最新一条');
+ assert.equal(compactWarnings(['本轮跳过 3 个']),'','纯过程提示不占状态行');
+});
+
+test('警告摘要不能盖掉限流、登录这类要动手的错误',()=>{
+ const rateLimited=discoveryFeedback({sources:['art'],feeds:{art:feed({error:true,status:'HTTP 429'})}});
+ assert.match(rateLimited[0],/平台限流/,'限流仍是错误，不能被压成普通警告');
+ const picture=discoveryFeedback({picture:{error:true,status:'HTTP 429',warning:'专辑后续分页暂不可用，可点击重试'}});
+ assert.deepEqual(picture,['平台限流：HTTP 429'],'图站有错误时警告让位');
+});
+
+test('警告摘要可单独取用，交给灵动岛时不再写进结果区',()=>{
+ const art=feed({warnings:['本页 1 个作品标记为成人内容或缺少作品标识，已跳过。']});
+ assert.equal(discoveryWarningSummary({sources:['art'],feeds:{art}}),'已跳过 1 个成人/无标识作品');
+ assert.deepEqual(discoveryFeedback({sources:['art'],feeds:{art},includeWarnings:false}),[],'岛上已播报时结果区不再重复这一行');
+ assert.equal(discoveryWarningSummary({sources:['art'],feeds:{art:feed({busy:true,warnings:['旧警告']})}}),'','正在重检索时不播上一轮的旧警告');
+ assert.equal(discoveryWarningSummary({picture:{warning:'专辑后续分页暂不可用，可点击重试'}}),'专辑后续分页暂不可用，可点击重试');
+ assert.equal(discoveryWarningSummary({picture:{warning:'专辑后续分页暂不可用',busy:true}}),'');
 });

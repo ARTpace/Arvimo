@@ -27,7 +27,7 @@ import {ORGANIZE_TITLE, collectionNoun} from './organize-copy.js';
 // that another module owns. Splitting them out keeps app.js responsible for *deciding* what is true
 // (which feed answered, what is selected, what is queued) and this file for *drawing* it.
 // Collaborators that only exist once the app has finished wiring itself arrive as getters.
-import {discoveryFeedback,isPictureContinuationWarning,subtitleText,pageInfoNote} from './discovery-view.js';
+import {discoveryFeedback,discoveryWarningSummary,isPictureContinuationWarning,subtitleText,pageInfoNote} from './discovery-view.js';
 import {showIslandNotice} from './search-island.js';
 import {aspectRatioStyle,displayGridClass,galleryAvailable} from './gallery-view.js';
 import {platformById,isPictureSite,pictureSiteLoginable,pictureSiteSearchable,platformLabel,THREEJS_CATEGORIES,THREEJS_GAME_CATEGORIES} from './platforms.js';
@@ -120,11 +120,30 @@ function surfacePictureWarning(ps){
  if(showIslandNotice(warning,retry))return;
  notify({type:'message',message:{id:'picture-warning',kind:'warning',category:'search',text:warning,title:warning,priority:55,duration:6500,actions:[{label:'重试',run:retry}]}});
 }
+// 同一条警告在灵动岛只播一次：续页让「N 个」变大不算新提示，只有换类或换措辞才重新弹。
+let warningSignature='';
+const islandReady=()=>{
+ const panel=$('#search-panel');
+ return !!panel&&!panel.hidden&&panel.closest('.search-sticky')?.dataset.searchLayout==='island';
+};
+/** 普通警告走灵动岛；返回 true 表示结果区不必再写这一行（岛布局本来也看不到）。 */
+function announceWarning(summary){
+ if(!summary||!islandReady()){warningSignature='';return false;}
+ const signature=summary.replace(/\d+/g,'#');
+ if(signature===warningSignature)return true;
+ const retry=state.pictureSite?.warning?()=>reloadPictureSite():null;
+ const shown=showIslandNotice(summary,retry);
+ warningSignature=shown?signature:'';
+ return shown;
+}
 function renderStatus(){
  const el=$("#scan-status");
  const online=state.route==="discover",f=composite();
+ const warning=online?discoveryWarningSummary({picture:state.pictureSite,sources:f.sources,feeds:state.feeds}):'';
+ // 警告只留一行摘要：灵动岛可见时交给岛上的短提示，完整搜索布局保留这一行降级显示。
+ const inIsland=announceWarning(warning);
  surfacePictureWarning(online?state.pictureSite:null);
- const lines=online?discoveryFeedback({picture:state.pictureSite,sources:f.sources,feeds:state.feeds,starting:state.discoveryStarting&&f.sources.length}):[];
+ const lines=online?discoveryFeedback({picture:state.pictureSite,sources:f.sources,feeds:state.feeds,starting:state.discoveryStarting&&f.sources.length,includeWarnings:!inIsland}):[];
  el.hidden=!lines.length;
  el.classList.toggle("idle",!lines.length);
  if(JSON.stringify(lines)===(el.dataset.lines||""))return;

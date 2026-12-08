@@ -41,3 +41,16 @@ test('图集封面直接拖到画板，按落点加入，无需打开选择器',
  handlers.get('pointermove')({buttons:1,clientX:150,clientY:200,preventDefault(){}});handlers.get('pointerup')({clientX:150,clientY:200});await Promise.resolve();
  assert.deepEqual(calls,[['R|贴花,a','board']]);
 });
+
+test('internal pointer card drop over canvas uses refs callback and iframe-relative position', async()=>{
+ const {document,window}=parseHTML('<html><body data-route="canvas"><article class="model-card" data-uid="one"><img class="preview-hit"></article><iframe class="cv-artflow-frame"></iframe></body></html>');
+ const frame=document.querySelector('iframe');frame.getBoundingClientRect=()=>({left:120,top:80});
+ document.elementFromPoint=()=>frame;
+ const handlers=new Map(),calls=[];
+ const win={innerWidth:1000,innerHeight:800,addEventListener:(name,fn)=>handlers.set(name,fn)};
+ createBoardDrop({doc:document,win,api:{boardItems(){},async addItems(){assert.fail('must not add to collection')}},onCanvasDrop:(...args)=>calls.push(args)}).setup();
+ const down=new window.Event('pointerdown',{bubbles:true});Object.assign(down,{button:0,clientX:100,clientY:100});document.querySelector('img').dispatchEvent(down);
+ handlers.get('pointermove')({buttons:1,clientX:200,clientY:200,preventDefault(){}});
+ handlers.get('pointerup')({clientX:200,clientY:200});
+ assert.deepEqual(calls,[[['one'],{x:80,y:120}]]);
+});

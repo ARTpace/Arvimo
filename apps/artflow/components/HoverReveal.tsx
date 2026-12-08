@@ -12,7 +12,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
  *
  * 感应带完全不吃 pointer-events（只用几何判定），画布在该区域始终可点。
  */
-export type HoverRevealEdge = 'top' | 'left' | 'right';
+export type HoverRevealEdge = 'top' | 'left' | 'right' | 'bottom';
 
 interface HoverRevealProps {
     /** 触发带贴哪条屏幕边缘 */
@@ -85,6 +85,8 @@ export const HoverReveal: React.FC<HoverRevealProps> = ({
             if (r) {
                 if (edge === 'top') {
                     inZone = x >= r.left - EDGE_MARGIN && x <= r.right + EDGE_MARGIN && y <= r.bottom;
+                } else if (edge === 'bottom') {
+                    inZone = x >= r.left - EDGE_MARGIN && x <= r.right + EDGE_MARGIN && y >= r.top - EDGE_MARGIN;
                 } else if (edge === 'left') {
                     inZone = y >= r.top - EDGE_MARGIN && y <= r.bottom + EDGE_MARGIN && x <= r.right;
                 } else {

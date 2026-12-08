@@ -619,12 +619,13 @@ const App: React.FC = () => {
         setDrawingOptions,
     });
 
-    const handleFocusImage = useCallback((id: string) => {
-        const image = elements.find(element => element.id === id && element.type === 'image');
-        if (!image || image.isVisible === false) return;
-        const bounds = getSelectionBounds([image], elements); // rotation-aware bounding box
+    const handleFocusCard = useCallback((id: string) => {
+        const card = elements.find(element => element.id === id);
+        if (!card || card.isVisible === false) return;
+        const bounds = getSelectionBounds([card], elements); // rotation-aware bounding box
         if (bounds.width > 0 && bounds.height > 0) {
-            zoomToBounds(bounds, { animated: false, minZoom: 0.02 });
+            setSelectedElementIds([id]);
+            zoomToBounds(bounds, { animated: true, minZoom: 0.02 });
         }
     }, [elements, zoomToBounds]);
 
@@ -851,6 +852,7 @@ const App: React.FC = () => {
             return (ext && map[ext]) || 'image/png';
         };
         installEmbedHost({
+            clientToCanvas: point => getCanvasPoint(point.x, point.y),
             importFiles: async (files, dropPoint) => {
                 await handleAddFiles(files, dropPoint);
                 // handleAddFiles 是异步导入管线，返回时元素已入板。
@@ -2220,7 +2222,7 @@ const App: React.FC = () => {
                 }}
                 windowPlatform={windowPlatform}
                 activeTool={activeTool}
-                focusImage={handleFocusImage}
+                focusCard={handleFocusCard}
                 editingElement={editingElement}
                 croppingState={croppingState}
                 aiRotationState={aiRotationState}

@@ -14,6 +14,7 @@ import { recordProfilerRender } from '../utils/perfTelemetry';
 import type { CanvasViewportStore } from '../utils/viewport-store';
 import { detailBase, overviewSource } from '../utils/image-detail';
 import { ImageDetailLayer } from './ImageDetailLayer';
+import { isCompactCard } from '../utils/canvas-event-boundary';
 
 interface ImageCanvasElementProps {
   viewportStore?: CanvasViewportStore;
@@ -106,6 +107,7 @@ const ImageCanvasElement: React.FC<ImageCanvasElementProps> = ({
       y={element.y}
       href={imageSource}
       data-element-id={element.id}
+      data-canvas-image-body
       data-lod-tier={imageLodTier}
       data-image-load-state={loadState}
       data-image-target-tier={desiredImage.tier}
@@ -158,6 +160,20 @@ const CanvasElementBase: React.FC<CanvasElementProps> = ({
   const rotation = 'rotation' in element && element.rotation ? element.rotation : 0;
   const transform = rotation !== 0 ? `rotate(${rotation} ${center.x} ${center.y})` : '';
   const isSelected = selectedElementIds.includes(element.id);
+  const cardRef = useRef<SVGGElement>(null);
+  const [compactCard, setCompactCard] = useState(true);
+  useLayoutEffect(() => {
+    const owner = cardRef.current;
+    if (!owner || !isSelected) return;
+    let frame: number | null = null;
+    const measure = () => { frame = null; setCompactCard(isCompactCard(owner)); };
+    const schedule = () => { if (frame === null) frame = requestAnimationFrame(measure); };
+    measure();
+    const unsubscribe = viewportStore?.subscribeLive(schedule);
+    const observer = new ResizeObserver(schedule);
+    observer.observe(owner);
+    return () => { unsubscribe?.(); observer.disconnect(); if (frame !== null) cancelAnimationFrame(frame); };
+  }, [isSelected, viewportStore, zoom, bounds.width, bounds.height, rotation]);
 
   const renderContent = () => {
     switch (element.type) {
@@ -212,7 +228,7 @@ const CanvasElementBase: React.FC<CanvasElementProps> = ({
         const isEditing = editingElement?.id === element.id;
         return !isEditing ? (
           <foreignObject x={element.x} y={element.y} width={element.width} height={element.height} style={{ overflow: 'visible' }}>
-            <div style={{ fontSize: element.fontSize, color: element.fontColor, width: '100%', height: '100%', wordBreak: 'break-word' }}>
+            <div data-text-card style={{ fontSize: element.fontSize, color: element.fontColor, width: '100%', height: '100%', wordBreak: 'break-word' }}>
               {element.text}
             </div>
           </foreignObject>
@@ -358,7 +374,11 @@ const CanvasElementBase: React.FC<CanvasElementProps> = ({
   return (
     <Profiler id={`el:${element.type}:${element.id}`} onRender={recordProfilerRender}>
       <g
+        ref={cardRef}
         data-id={element.id}
+        data-card-event-owner={['image', 'video', 'audio', 'model3d', 'font', 'file', 'code', 'markdown', 'reader', 'bookmark', 'text'].includes(element.type) || undefined}
+        data-canvas-image={element.type === 'image' || undefined}
+        data-card-selected={isSelected || undefined}
         data-cull-x={bounds.x}
         data-cull-y={bounds.y}
         data-cull-w={bounds.width}
@@ -368,7 +388,11 @@ const CanvasElementBase: React.FC<CanvasElementProps> = ({
         // creates hundreds of compositor layers; only a single selection needs the hint.
         style={{ willChange: isSelected && selectedElementIds.length === 1 ? 'transform' : 'auto' }}
       >
+        <rect data-card-size x={bounds.x} y={bounds.y} width={bounds.width} height={bounds.height} fill="none" pointerEvents="none" />
         {renderContent()}
+        {['image', 'video', 'audio', 'model3d', 'font', 'file', 'code', 'markdown', 'reader', 'bookmark', 'text'].includes(element.type) && (!isSelected || compactCard) && (
+          <rect data-card-selection-hit x={bounds.x} y={bounds.y} width={bounds.width} height={bounds.height} fill="transparent" />
+        )}
         {isSelected && onSetElementColor && 'width' in element && element.type !== 'frame' && element.type !== 'group' && (
           <foreignObject x={bounds.x + Math.max(0, bounds.width - 28)} y={bounds.y - 32} width={28} height={28} style={{ overflow: 'visible' }}>
             <div style={{ width: 28, height: 28 }}>

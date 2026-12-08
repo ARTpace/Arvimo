@@ -637,7 +637,7 @@ function mountArtflow(host, { resolve, onCount, onStatus, onSynced, onOpenLibrar
       }, "\u6B63\u5728\u52A0\u8F7D\u753B\u5E03\u2026");
     },
     /** 把资产引用铺到画布，按 200 条顺序发送并等待每一批的真实回执。 */
-    async addAssets(list) {
+    async addAssets(list, dropClientPoint) {
       if (!await whenReady()) {
         return {
           ok: false,
@@ -701,7 +701,7 @@ function mountArtflow(host, { resolve, onCount, onStatus, onSynced, onOpenLibrar
             });
           }, IMPORT_TIMEOUT);
           importWaiters.set(requestId, { resolve: resolve2, timer });
-          post({ type: "assetvault:import-refs", requestId, refs: batch });
+          post({ type: "assetvault:import-refs", requestId, refs: batch, dropClientPoint });
         });
         count2 += Number(result?.count) || 0;
         skipped += Number(result?.skipped) || 0;

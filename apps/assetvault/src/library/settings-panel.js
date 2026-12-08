@@ -3,7 +3,7 @@ import {isLanVisitor} from './visitor-mode.js';
 import {setupDetailsMotion} from './disclosure-motion.js';
 import {icon} from './icon-set.js';
 import {createLibraryShortcutSettings} from './library-shortcut-settings.js';
-export function createSettingsPanel({$,loadAI,updateCard,sharing,platformCard,autoSave,team,migrate,stores,desktop,appearance,sync,ensureCanvas,libraryShortcuts}){
+export function createSettingsPanel({$,loadAI,updateCard,sharing,platformCard,autoSave,team,migrate,stores,desktop,appearance,account,sync,ensureCanvas,libraryShortcuts}){
  if(isLanVisitor()){
   for(const selector of ['#settings-button','#ai-settings-button','#download-settings','#settings-dialog','#ai-dialog']){
    const node=$(selector);if(node){node.hidden=true;node.inert=true;}
@@ -37,7 +37,7 @@ const groups=[
   // 「导出与迁移」卡片跟着 team 页走：它同样只对主机开放，且和备份是同一件事的两个方向。
   ...(team?[{id:'team',icon:'folder',label:'资产库',description:'资源库管理、成员权限与备份迁移',cards:[team.membersCard,team.backupsCard,...(migrate?[migrate]:[]),...(stores?[stores]:[]),...(sync?[sync.card]:[])]}]:[]),
   /* 外观、启动、导出、保存都在「通用」一页，一次滚到底，不再拆分类也不留子标签。 */
-  ...((appearance||desktop||introCard||exportCard||storageCard)?[{id:'prefs',icon:'settings',label:'通用',description:'',embedSection:'builtin.core-settings.general',cards:[appearance?.card,desktop?.card,introCard,exportCard,storageCard].filter(Boolean)}]:[]),
+  ...((appearance||account||desktop||introCard||exportCard||storageCard)?[{id:'prefs',icon:'settings',label:'通用',description:'',embedSection:'builtin.core-settings.general',cards:[appearance?.card,account?.card,desktop?.card,introCard,exportCard,storageCard].filter(Boolean)}]:[]),
   ...(updateCard?[{id:'updates',icon:'refresh',label:'软件更新',description:'当前版本、检查更新与自动更新',cards:[updateCard]}]:[]),
 ];
 const shortcutCard=createLibraryShortcutSettings(libraryShortcuts||{getBindings:()=>({}),setBindings:()=>{}});

@@ -99,7 +99,7 @@ export const ReaderCanvasCard: React.FC<ReaderCanvasCardProps> = ({ element, isS
 
   return (
     <section
-      className="w-full h-full rounded-2xl border shadow-[0_12px_36px_rgba(0,0,0,0.42)] flex flex-col select-none overflow-hidden relative"
+      className="bp-canvas-card bp-card-reader w-full h-full rounded-2xl border shadow-[0_12px_36px_rgba(0,0,0,0.42)] flex flex-col select-none overflow-hidden relative"
       style={{
         background: 'var(--bp-card-bg)',
         borderColor: isSelected ? accent : 'var(--bp-border)',
@@ -109,7 +109,7 @@ export const ReaderCanvasCard: React.FC<ReaderCanvasCardProps> = ({ element, isS
       aria-label={`Reader: ${element.name}`}
     >
       <div className="absolute -top-12 -right-10 w-32 h-32 rounded-full blur-3xl pointer-events-none" style={{ background: 'var(--bp-accent-soft)' }} />
-      <header className="relative z-10 flex items-center justify-between gap-2 px-3 pt-3 pb-2 border-b" style={{ borderColor: 'var(--bp-border)' }}>
+      <header className="bp-card-header relative z-10 flex items-center justify-between gap-2 px-3 pt-3 pb-2 border-b" style={{ borderColor: 'var(--bp-border)' }}>
         <div className="min-w-0 flex items-center gap-2 pointer-events-none">
           <span className="shrink-0 px-2 py-0.5 rounded-full border text-[10px] font-bold uppercase tracking-wide" style={{ background: 'var(--bp-accent-soft)', borderColor: accent, color: accent }}>
             READ
@@ -204,7 +204,7 @@ export const ReaderCanvasCard: React.FC<ReaderCanvasCardProps> = ({ element, isS
         )}
       </div>
 
-      <footer className="relative z-10 flex items-center justify-between gap-2 px-3 pb-2 pt-1 text-[10px] border-t pointer-events-none" style={{ borderColor: 'var(--bp-border)', color: 'var(--bp-text-muted)' }}>
+      <footer className="bp-card-footer relative z-10 flex items-center justify-between gap-2 px-3 pb-2 pt-1 text-[10px] border-t pointer-events-none" style={{ borderColor: 'var(--bp-border)', color: 'var(--bp-text-muted)' }}>
         <span>{element.characterCount.toLocaleString()} characters</span>
         <span className="font-medium" style={{ color: element.isTruncated ? 'var(--bp-warning, #f59e0b)' : accent }}>
           {element.isTruncated ? 'Preview truncated at 120k' : 'Stored in project'}

@@ -2,19 +2,31 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 
-test('shared canvas preview accepts only its same-origin parent and disposes on exit',()=>{
+test('shared canvas preview accepts only its same-origin parent and disposes on exit',async()=>{
  const handlers={},loads=[],parent={postMessage:()=>{}},origin='http://localhost:4179';
  let resized=0,closed=0,disconnected=0;
  const preview={loadLocalModel:value=>loads.push(value),resize:()=>resized++,close:()=>closed++};
- const source=fs.readFileSync(new URL('../src/library/model-preview.js',import.meta.url),'utf8').replace(/^import[^\n]+\n/,'');
+ const source=fs.readFileSync(new URL('../src/library/model-preview.js',import.meta.url),'utf8').replace(/const \{createGltfPreview\}=await import[\s\S]*?\n\}\);/,'');
  const win={parent,addEventListener:(name,fn)=>handlers[name]=fn};
- new Function('createGltfPreview','document','window','location','ResizeObserver',source)(()=>preview,{body:{},getElementById:()=>({setAttribute:()=>{}})},win,{origin,href:origin+'/model-preview.html'},class{constructor(fn){this.fn=fn;}observe(){this.fn();}disconnect(){disconnected++;}});
+ const stage={clientWidth:0,clientHeight:0};let onResize;
+ new Function('createGltfPreview','document','window','location','ResizeObserver',source)(()=>preview,{body:{},getElementById:()=>({parentElement:stage,setAttribute:()=>{}})},win,{origin,href:origin+'/model-preview.html'},class{constructor(fn){onResize=fn;}observe(){}disconnect(){disconnected++;}});
  const send=(source,origin,url)=>handlers.message({source,origin,data:{type:'assetvault:model-preview',url,name:'model.glb'}});
  send({},origin,'/model.glb');send(parent,'https://other.test','/model.glb');send(parent,origin,'javascript:alert(1)');
  assert.equal(loads.length,0);
  send(parent,origin,'/model.glb');
+ send(parent,origin,'/model.glb');
+ await Promise.resolve();assert.equal(loads.length,0,'hidden viewer retains pending model');
+ stage.clientWidth=400;stage.clientHeight=300;onResize();
+ await Promise.resolve();
  assert.deepEqual(loads,[{url:origin+'/model.glb',name:'model.glb'}]);
  assert.equal(resized,1);handlers.pagehide();assert.equal(closed,1);assert.equal(disconnected,1);
+});
+
+test('iframe load cannot swallow the later viewer-ready notification',()=>{
+ const source=fs.readFileSync(new URL('../../artflow/components/cards/Model3DCanvasCard.tsx',import.meta.url),'utf8');
+ const embedded=source.slice(source.indexOf('export const Model3DCanvasCard:'));
+ const updates=[...embedded.matchAll(/setReady\(value => value \+ 1\)/g)];
+ assert.equal(updates.length,2,'load and ready must both trigger model delivery');
 });
 
 test('built canvas page uses the exact library viewer markup and shared module',()=>{
@@ -24,7 +36,7 @@ test('built canvas page uses the exact library viewer markup and shared module',
  assert.ok(page.includes(dialog));
  assert.ok(page.includes('model-preview.js'));
  const entry=fs.readFileSync(new URL('../src/library/model-preview.js',import.meta.url),'utf8');
- assert.ok(entry.includes("from './gltf-preview.js'"));
+ assert.ok(entry.includes("import('./gltf-preview.js')"));
 });
 
 

@@ -80,6 +80,7 @@ export interface EmbedHostCallbacks {
     importFiles: (files: File[], dropPoint?: { x: number; y: number }) => Promise<number>;
     /** 通过外部引用（URL）放置图片：href 直接等于 src，不解码、不内嵌，存档只存 URL。
      *  dropPoint 与 importFiles 同义：宿主给落点就以它为原点，不给则落在画布原点。 */
+    clientToCanvas?: (point: {x: number; y: number}) => {x: number; y: number};
     importReferences?: (refs: AssetReference[], dropPoint?: { x: number; y: number }) => Promise<EmbedImportResult>;
     /** 当前画布元素快照（只读）。 */
     snapshot: () => EmbedSnapshotElement[];
@@ -152,6 +153,7 @@ export const installEmbedHost = (next: EmbedHostCallbacks): void => {
             files?: File[];
             refs?: AssetReference[];
             dropPoint?: { x: number; y: number };
+            dropClientPoint?: { x: number; y: number };
             command?: string;
         } | null;
         if (!data || typeof data.type !== 'string') return;
@@ -196,7 +198,7 @@ export const installEmbedHost = (next: EmbedHostCallbacks): void => {
                 result({ ok: false, count: 0, attempted: refs.length, message: '宿主不支持引用导入' });
                 return;
             }
-            api.importReferences(refs, data.dropPoint)
+            api.importReferences(refs, data.dropClientPoint && api.clientToCanvas ? api.clientToCanvas(data.dropClientPoint) : data.dropPoint)
                 .then(imported => result({ ok: true, ...imported, attempted: imported.attempted || refs.length }))
                 .catch(error => result({
                     ok: false,

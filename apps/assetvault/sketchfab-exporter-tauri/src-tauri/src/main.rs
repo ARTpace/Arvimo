@@ -622,7 +622,7 @@ fn main() {
         })
         // 原生处理关闭，启动页或前端异常时也能保持后台任务运行。
         .on_window_event(|window, event| {
-            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
+            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, position }) = event {
                 if window.label() != "main" {
                     return;
                 }
@@ -632,7 +632,9 @@ fn main() {
                 if !webview.url().ok().zip(address.as_deref().and_then(|url| url::Url::parse(url).ok())).is_some_and(|(current, local)| current.origin() == local.origin()) {
                     return;
                 }
-                if let Ok(detail) = serde_json::to_string(paths) {
+                let scale = window.scale_factor().unwrap_or(1.0);
+                let payload = serde_json::json!({"paths": paths, "position": {"x": position.x / scale, "y": position.y / scale}});
+                if let Ok(detail) = serde_json::to_string(&payload) {
                     let _ = webview.eval(format!("document.dispatchEvent(new CustomEvent('arvimo-file-drop', {{detail:{detail}}}));"));
                 }
             }

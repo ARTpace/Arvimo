@@ -96,6 +96,7 @@ import {createSimilarAssets} from './similar-assets.js';
 import {createSettingsPanel} from './settings-panel.js';
 import {createAutostartCard} from './desktop-settings.js';
 import {createAppearanceCard, applyAppearance, readAppearance} from './appearance.js';
+import {createAccountSettingsCard} from './account-settings.js';
 import {createCloudSyncCard} from './cloud-sync.js';
 // 外观要在首帧之前落地：等设置面板构造完再应用，用户会先看到一眼默认底色再跳到自己的壁纸。
 applyAppearance(readAppearance(window.localStorage));
@@ -1324,8 +1325,12 @@ function refreshSearchRefinements(){
  const fields=groups.flatMap(group=>[...group.querySelectorAll('select[id],input[type="checkbox"][id]')]);
  if(discover&&state.platform===ALL)fields.push($('#unified-kind'),$('#unified-category'),$('#online-category-group'));
  if(discover&&state.platform==='fab')fields.push($('#fab-cat-tree').dataset.slug?$('#fab-cat-value'):null,$('#fab-seller-value'));
+ // 分类 / 类型只在筛选控件里显示，不再于结果区上方重复成标签：下拉各有「全部…」，
+ // Fab 分类树点同一项即可取消，标签只会变成第二套入口。非分类勾选项（精选、可下载…）保留。
+ const CATEGORY_FIELDS=new Set(['unified-kind','unified-category','online-category-group','fab-cat-value']);
  const chips=fields.filter(Boolean).flatMap(field=>{
   if(field.id.includes('sort')||field.id==='polyfork-class')return [];
+  if(field.tagName==='SELECT'||CATEGORY_FIELDS.has(field.id))return [];
   const check=field.type==='checkbox';
   const baseline=field.options?[...field.options].find(option=>option.defaultSelected)?.value??field.options[0]?.value??'':'';
   if(check?field.checked===field.defaultChecked:field.value===baseline)return [];
@@ -1333,8 +1338,6 @@ function refreshSearchRefinements(){
   const text=check?(field.checked?label:'不限价格'):(field.selectedOptions?.[0]?.textContent||field.value);
   return [{id:field.id,text,clear:()=>{
    if(field.id==='fab-seller-value')return clearFabSeller();
-   if(field.id==='fab-cat-value')return fabCategoryTree.clearCategory();
-   if(field.id==='fab-type')return fabCategoryTree.reset();
    if(check)field.checked=field.defaultChecked;else field.value=baseline;
    field.dispatchEvent(new Event('change',{bubbles:true}));
   }}];
@@ -2949,9 +2952,11 @@ const team=visitor?null:createTeamSettings({toast,ask:message=>askConfirm(messag
 // 开机自启只在桌面版存在：浏览器里打开资产库拿不到原生桥，卡片直接不出现（返回 null）。
 const autostart=visitor?null:createAutostartCard({toast});
 const appearance=createAppearanceCard({toast});
+// 本机账号入口默认隐藏，开关在设置「通用」页；卡片同时兜住退出登录，避免藏了入口就退不出去。
+const account=visitor?null:createAccountSettingsCard({toast});
 // 云同步是主机级配置（凭据 + 整库快照），访客不该看到，也不该能触发同步。
 const cloudSync=visitor?null:createCloudSyncCard({toast});
-settingsPanel=createSettingsPanel({$,libraryShortcuts:{getBindings:()=>state.options.libraryShortcuts||{},setBindings:bindings=>{state.options.libraryShortcuts=bindings;persistNow();}},ensureCanvas:enterCanvas,loadAI:()=>aiSettings.load(),updateCard:appUpdates.card,sharing,team,migrate:backupPanel?.card,stores:storePanel?.card,desktop:autostart,appearance,sync:cloudSync,platformCard:createPlatformSettingsCard({settings:platformSettings,toast}),autoSave:commitSettings});
+settingsPanel=createSettingsPanel({$,libraryShortcuts:{getBindings:()=>state.options.libraryShortcuts||{},setBindings:bindings=>{state.options.libraryShortcuts=bindings;persistNow();}},ensureCanvas:enterCanvas,loadAI:()=>aiSettings.load(),updateCard:appUpdates.card,sharing,team,migrate:backupPanel?.card,stores:storePanel?.card,desktop:autostart,account,appearance,sync:cloudSync,platformCard:createPlatformSettingsCard({settings:platformSettings,toast}),autoSave:commitSettings});
  // 高级检索 / 合集：面板自建 DOM，只把命中集合注入 state.queryUids（见 filtered()）。
  // 局域网访客不挂本地库专用入口，避免出现点了却被服务端拒绝的死按钮。
  if(!visitor){
@@ -2983,6 +2988,7 @@ settingsPanel=createSettingsPanel({$,libraryShortcuts:{getBindings:()=>state.opt
   cardGroups=createCardGroupUI({state,localFiles,cardView,readKind:()=>state.contentKind||activeLocalKind(),findModel,esc,icon,persist:persistNow,render:()=>renderGrid(),toast,enabled:()=>!visitor&&!boardHub?.store.activeId});
   // 卡片直接拖到画板卡上 = 加入该画板。
   createBoardDrop({
+    onCanvasDrop:(uids,point)=>boardCanvas?.addAssets(uids.map(uid=>({uid})),point),
     cardDrop:cardGroups,
     api: boardHub.api,
     toast,
@@ -2992,16 +2998,22 @@ settingsPanel=createSettingsPanel({$,libraryShortcuts:{getBindings:()=>state.opt
     boards: () => boardHub.store.list(),
     onAdded: () => boardHub.store.refresh().catch(() => {}),
   }).setup();
-  // 外部文件 / 文件夹拖入：弹面板选画板后上传入库。挂在画板中枢之后，直接复用它的 store。
-  setupDropImport({toast,visitor,store:boardHub.store,onImported:()=>scanLibraryFiles(true),onMaterials:(groups,reviews,showReview)=>{
+  // 外部拖入复用入库流程；画布落点直接提交，其余落点确认后提交。
+  setupDropImport({toast,visitor,store:boardHub.store,onImported:()=>scanLibraryFiles(true),onCanvasImported:async(uids,point,groups=0,internal=false)=>{
+   await enterCanvas();
+   if(internal)return boardCanvas.addAssets(uids.map(uid=>({uid})),point);
+   const supported=uids.filter(uid=>{if(uid.startsWith('local:')||uid.startsWith('seq:'))return true;const model=findModel(uid);return model&&['image','video','audio','images','videos'].includes(model.assetType);});
+   const result=supported.length?await boardCanvas.addAssets(supported.map(uid=>({uid})),point):{count:0};
+   toast(`已入库，${result.count||0} 个资产已放到画布${uids.length-supported.length+groups?'，其余类型可在资产库查看':''}`);
+  },onMaterials:(groups,reviews,showReview,canvasDrop=false)=>{
    const result=materialGroups.addDropped(groups);
-   if(result?.added||result?.updated||reviews.length){state.search='';route('library');renderGrid();}
+   if(result?.added||result?.updated||reviews.length){state.search='';if(!canvasDrop)route('library');renderGrid();}
    if(result?.added||result?.updated)toast(`新增 ${result.added} 张材质卡，更新 ${result.updated} 张`);
    else if(result&&!reviews.length)toast('这些材质已在资产库中，贴图清单一致');
    if(reviews.length)materialGroups.reviewDropped(reviews,showReview);
-  },onModels:groups=>{
+  },onModels:(groups,canvasDrop=false)=>{
    const count=modelGroups.addDropped(groups);
-   if(count){state.search='';route('library');renderGrid();toast(`已生成 ${count} 张模型卡`);}
+   if(count){state.search='';if(!canvasDrop)route('library');renderGrid();toast(`已生成 ${count} 张模型卡`);}
    else if(count===0)toast('这些模型已在资产库中');
   }});
  }

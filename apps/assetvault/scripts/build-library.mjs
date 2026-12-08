@@ -88,7 +88,10 @@ try{
 // 把依赖内联进来：产物仍是同名的单文件，app.js 的 external 路径不用改。
 await esbuild.build({entryPoints:[path.join(root,'src/library/artflow-embed.js')],outfile:path.join(output,'artflow-embed.js'),bundle:true,format:'esm',platform:'browser',target:'chrome110',logLevel:'info'});
 await esbuild.build({entryPoints:[path.join(root,'src/library/app.js')],outfile:path.join(output,'app.js'),bundle:true,format:'esm',platform:'browser',target:'chrome110',external:['./image-decoders.js','./engine.js','./gltf-preview.js','./doc-render.js','./model-thumb.js','./artflow-embed.js'],plugins:[threeResolver],logLevel:'info'});
-for(const f of ['index.html','app.css','viewer.css','content-kind-tabs.css','settings-controls.css','favicon.svg','worker.html','splash.html','splash.js','sidebar-boot.js','mascot.png','login.html','login.css','login.js','login-peek.js','login-backdrop.svg','account-chip.js'])await fs.copyFile(path.join(root,'src/library',f),path.join(output,f));
+// 账号条是独立脚本，但它要读设置开关（account-settings.js）并与设置卡共用键名，
+// 所以也走一次 bundle：静态白名单不新增文件，account-chip.js 仍是同名单文件。
+await esbuild.build({entryPoints:[path.join(root,'src/library/account-chip.js')],outfile:path.join(output,'account-chip.js'),bundle:true,format:'esm',platform:'browser',target:'chrome110',logLevel:'info'});
+for(const f of ['index.html','app.css','viewer.css','content-kind-tabs.css','settings-controls.css','favicon.svg','worker.html','splash.html','splash.js','sidebar-boot.js','mascot.png','login.html','login.css','login.js','login-peek.js','login-backdrop.svg'])await fs.copyFile(path.join(root,'src/library',f),path.join(output,f));
 await fs.writeFile(path.join(output,'app.css'),assembleLibraryStyles());
 // viewer.css 构建时内联进 index.html：静态资源白名单是服务进程启动时固化的常量，
 // 新增的 /viewer.css 在旧进程里会 404 —— app.css 的全局 svg{width:100%} 就会把

@@ -231,7 +231,7 @@ const DEFAULT_CAPTION='';
   if(renderer){disposed=false;requestRender();observeStage();resize();return true;}
   if(!canvas)return false;
   const {w,h}=canvasSize();
-  if(!w)return false;
+  if(!w){setHint(`无法初始化预览：画布宽度为零 (${canvas.parentElement?.clientWidth || 0})`);return false;}
   renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:false});
   renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));
   renderer.setSize(w,h||465,false);

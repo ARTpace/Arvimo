@@ -36,11 +36,11 @@ export function CanvasCardShell({
 }: CanvasCardShellProps) {
     return (
         <div {...rootProps} data-canvas-card-shell
-            className={`w-full h-full flex flex-col overflow-hidden border select-none ${variant === 'media' ? 'relative ' : ''}${className}`}
+            className={`bp-canvas-card w-full h-full flex flex-col overflow-hidden border select-none ${variant === 'media' ? 'relative ' : ''}${className}`}
             style={{ background: 'var(--bp-card-bg, #18181b)', color: 'var(--bp-text-primary, #fff)', borderColor: 'var(--bp-border, #444)', ...style }}>
             {decoration}
             {/* ponytail: only media opts into overlay chrome; passive card layout stays unchanged. */}
-            <div data-card-header className={`flex items-center gap-2 ${variant === 'media' ? 'absolute top-2 left-2 right-2 z-10 pointer-events-none ' : ''}${headerClassName}`} style={headerStyle}>
+            <div data-card-header className={`bp-card-header flex items-center gap-2 ${variant === 'media' ? 'absolute top-2 left-2 right-2 z-10 pointer-events-none ' : ''}${headerClassName}`} style={headerStyle}>
                 {header}
                 {actions && <div data-card-actions className={actionsClassName} {...stopDragEvents}
                     {...(variant === 'media' ? { onDoubleClick: stopPropagation, onKeyDown: stopPropagation, onKeyUp: stopPropagation } : {})}>{actions}</div>}

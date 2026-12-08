@@ -12,6 +12,7 @@
 .ck-tabs::-webkit-scrollbar{display:none}
 /* From Uiverse.io by Admin12121：固定轨道左沿，按钮真实变宽；图标保持在按钮左侧。 */
 .ck-tab{position:relative;display:flex;align-items:center;justify-content:center;gap:0;box-sizing:border-box;flex:0 0 auto;width:44px;height:38px;padding:0 8px;overflow:hidden;white-space:nowrap;border:1px solid transparent;border-radius:9px;background:transparent;color:#8d9cae;font-family:inherit;font-size:12px;line-height:1;cursor:pointer;transition:width var(--dur-3) cubic-bezier(.2,.7,.3,1),color var(--dur-2) ease,border-color var(--dur-2) ease,background var(--dur-2) ease}
+.ck-tab{touch-action:manipulation;-webkit-user-select:none;user-select:none}
 /* 图标比原先大一号（19px），描边相应收细，放大后仍然清晰不糊。 */
 .ck-tab i{position:absolute;left:11px;flex:0 0 auto;width:19px;height:19px;display:inline-flex;align-items:center;justify-content:center;transition:transform var(--dur-3) cubic-bezier(.2,.7,.3,1),color var(--dur-2) ease}
 .ck-tab i svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
@@ -22,6 +23,7 @@
 .ck-tab:hover .ck-label,.ck-tab:focus-visible .ck-label,.ck-tab.is-peek .ck-label{opacity:1;transform:translateX(0)}
 .ck-tab.is-active{background:transparent;border-color:transparent;color:#e8f7d4}
 .ck-tab.is-active i{color:var(--accent,#c9f581)}
+.ck-tab.is-active{background:color-mix(in srgb,var(--accent,#c9f581) 9%,transparent);filter:drop-shadow(0 0 8px color-mix(in srgb,var(--accent,#c9f581) 26%,transparent))}
 /* 仅用发光下划线反馈悬停与选中，不增加背景或装饰边框。 */
 .ck-tab::after{content:'';position:absolute;left:21px;bottom:2px;width:15px;height:2px;border-radius:2px;background:var(--accent,#c9f581);transform:translateX(-50%);box-shadow:0 0 8px color-mix(in srgb,var(--accent,#c9f581) 55%,transparent);opacity:0;transition:width var(--dur-3) cubic-bezier(.2,.7,.3,1),opacity var(--dur-2) ease}
 .ck-tab.is-active::after{opacity:1}
@@ -29,6 +31,15 @@
 .ck-tab.is-active:hover{color:#f2ffe4}
 
 .ck-tab:active{color:var(--accent,#c9f581)}
+@media(hover:none) and (pointer:coarse){
+  .ck-tabs{gap:6px}
+  .ck-tab{width:48px;height:46px;border-radius:12px}
+  .ck-tab i{left:13px;width:22px;height:22px}
+  .ck-tab i svg{width:22px;height:22px}
+  .ck-tab .ck-label{left:40px}
+  .ck-tab:hover,.ck-tab:focus-visible,.ck-tab.is-peek{width:calc(50px + var(--label-w,52px))}
+  .ck-tab:active{transform:scale(.94);transition-duration:70ms}
+}
 @media(max-width:780px){
   .ck-tabs{gap:2px;width:289px}
   .ck-tab{width:36px;height:34px;padding:0 6px}

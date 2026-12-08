@@ -51,7 +51,7 @@ export const CodeCanvasCard: React.FC<CodeCanvasCardProps> = ({ element }) => {
 
     return (
         <div
-            className="w-full h-full rounded-2xl border shadow-[0_12px_36px_rgba(0,0,0,0.6)] flex flex-col justify-between select-none backdrop-blur-xl relative overflow-hidden group cursor-grab active:cursor-grabbing transition-all p-3 font-mono"
+            className="bp-canvas-card bp-card-code w-full h-full rounded-2xl border shadow-[0_12px_36px_rgba(0,0,0,0.6)] flex flex-col justify-between select-none backdrop-blur-xl relative overflow-hidden group cursor-grab active:cursor-grabbing transition-all p-3 font-mono"
             style={{ background: 'var(--bp-card-bg)', borderColor: 'var(--bp-border)', borderRadius: 'var(--bp-radius-card)', color: 'var(--bp-text-primary)' }}
             draggable={false}
         >
@@ -60,7 +60,7 @@ export const CodeCanvasCard: React.FC<CodeCanvasCardProps> = ({ element }) => {
             <div className="absolute -bottom-10 -left-10 w-32 h-32 rounded-full blur-2xl pointer-events-none" style={{ background: 'var(--bp-accent-soft)' }} />
 
             {/* Top Bar */}
-            <div className="flex items-center justify-between gap-2 pb-2 border-b relative z-10 font-sans" style={{ borderColor: 'var(--bp-border)' }}>
+            <div className="bp-card-header flex items-center justify-between gap-2 pb-2 border-b relative z-10 font-sans" style={{ borderColor: 'var(--bp-border)' }}>
                 {/* Traffic dots + Lang pill + Name */}
                 <div className="flex items-center gap-2 pointer-events-none">
                     <div className="flex items-center gap-1">
@@ -125,7 +125,7 @@ export const CodeCanvasCard: React.FC<CodeCanvasCardProps> = ({ element }) => {
             </div>
 
             {/* Bottom Footer Stats */}
-            <div className="flex items-center justify-between text-[9px] pt-1.5 border-t relative z-10 pointer-events-none font-sans" style={{ borderColor: 'var(--bp-border)', color: 'var(--bp-text-muted)' }}>
+            <div className="bp-card-footer flex items-center justify-between text-[9px] pt-1.5 border-t relative z-10 pointer-events-none font-sans" style={{ borderColor: 'var(--bp-border)', color: 'var(--bp-text-muted)' }}>
                 <span>{lines.length} 行 · {code.length} 字符</span>
                 <span className="flex items-center gap-1 font-mono" style={{ color: accent }}>
                     <span className="w-1.5 h-1.5 rounded-full animate-pulse" style={{ background: accent }} />

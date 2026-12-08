@@ -144,7 +144,17 @@ async function collect(dataTransfer, onProgress) {
   return {files: out, skipped, unreadable, truncated: skipped};
 }
 
-export function setupDropImport({toast, visitor, store, onImported, onMaterials, onModels, document: doc = globalThis.document} = {}) {
+export function canvasDropPoint(doc, position) {
+  if (!position || !Number.isFinite(position.x) || !Number.isFinite(position.y)) return null;
+  const frame = doc.querySelector('.cv-artflow-frame');
+  if (!frame || doc.body?.dataset.route !== 'canvas') return null;
+  const rect = frame.getBoundingClientRect();
+  if (position.x < rect.left || position.x >= rect.right || position.y < rect.top || position.y >= rect.bottom) return null;
+  if (doc.elementFromPoint?.(position.x, position.y) !== frame) return null;
+  return {x: position.x - rect.left, y: position.y - rect.top};
+}
+
+export function setupDropImport({toast, visitor, store, onImported, onCanvasImported, onMaterials, onModels, document: doc = globalThis.document} = {}) {
   if (visitor || !doc?.body || !store) return;
   const say = text => toast?.(text);
 
@@ -201,6 +211,7 @@ export function setupDropImport({toast, visitor, store, onImported, onMaterials,
   let chosen = new Set();
   let busy = false;
   let albumPlan=new Map();
+  let canvasPoint=null;
 
   function renderBoards() {
     const rows = searchBoards(store.flat(), search.value);
@@ -215,6 +226,7 @@ export function setupDropImport({toast, visitor, store, onImported, onMaterials,
   async function open(list, meta = {}) {
     if (busy) return;
     pending = list;
+    canvasPoint = meta.canvasPoint || null;
     recognized = [
       ...((meta.materials || []).map(group => ({group, type: '材质'}))),
       ...((meta.reviews || []).map(group => ({group, type: '材质 · 待核对贴图'}))),
@@ -235,7 +247,7 @@ export function setupDropImport({toast, visitor, store, onImported, onMaterials,
     const canAlbum = albumPlan.size>0;
     const albumCount=new Set(albumPlan.values()).size;
     albumToggle.hidden = !canAlbum;
-    albumBox.checked = canAlbum;
+    albumBox.checked = canAlbum && !canvasPoint;
     albumLabel.textContent = canAlbum ? `（${albumCount} 个图集）` : '';
     const total = list.reduce((sum, item) => sum + (item.file.size || 0), 0);
     const groups = formatGroups(list);
@@ -253,9 +265,10 @@ export function setupDropImport({toast, visitor, store, onImported, onMaterials,
       <small>${fmtBytes(row.bytes)}</small></div>`).join('');
     applyButton.textContent = `导入 ${list.length + recognized.length} 项`;
     applyButton.disabled = !list.length && !recognized.length;
-    dialog.showModal?.();
+    if (!canvasPoint) dialog.showModal?.();
     try { await store.refresh?.(); } catch { /* 画板接口暂时不可用时仍允许不归类导入 */ }
     renderBoards();
+    if (canvasPoint) await run();
   }
 
   async function run() {
@@ -368,19 +381,21 @@ export function setupDropImport({toast, visitor, store, onImported, onMaterials,
       }
     }
     try { await onImported?.(); } catch {}
-    busy = false;
-    importing = false;
     applyButton.disabled = false;
     status.textContent = '';
     bar.hidden = true;
-    dialog.close();
+    if (dialog.open) dialog.close();
     const dup = skipped;
     const head = packed
       ? `已将 ${packed} 张图按目录整理为 ${importedAlbums.size} 个图集`
       : `已导入 ${uids.length} 个文件`;
     if (pending.length) say(`${head}${boardIds.length && uids.length ? `，加入 ${boardIds.length} 个合集` : ''}${dup > 0 ? `，${dup} 个重复已跳过` : ''}${failed ? `，失败 ${failed} 个${lastError ? `（${lastError}）` : ''}` : ''}`);
-    if (models.length) onModels?.(models);
-    if (materials.length || reviews.length) onMaterials?.(materials, reviews, !pending.length);
+    if (models.length) await onModels?.(models, !!canvasPoint);
+    if (materials.length || reviews.length) await onMaterials?.(canvasPoint ? [...materials, ...reviews] : materials, canvasPoint ? [] : reviews, !pending.length && !canvasPoint, !!canvasPoint);
+    try {
+      if (canvasPoint) await onCanvasImported?.(uids, canvasPoint, confirmed.length - groupFailures);
+    } catch (error) { say(`资产已入库，放入画布失败：${error.message}`); }
+    finally { busy = false; importing = false; }
     if (groupFailures) say(`${groupFailures} 组复制失败，可重新拖入重试（${groupError}）`);
   }
 
@@ -441,24 +456,27 @@ export function setupDropImport({toast, visitor, store, onImported, onMaterials,
       hint.textContent = n ? `正在读取 ${n} 个文件…` : '正在读取文件…';
     };
     collecting(0);
+    const dropPoint = canvasDropPoint(doc, {x:event.clientX,y:event.clientY});
     collect(dt, n => collecting(n))
       .then(result => {
         overlay.hidden = true;
         hint.textContent = '文件 / 文件夹都会入库，随后可选择加入合集';
         if (!result.files.length) { say(result.unreadable ? '这些文件读不出来，换个位置再试' : '没有可导入的文件'); return; }
-        open(result.files, result);
+        return open(result.files, {...result, canvasPoint: dropPoint});
       })
       .catch(error => { overlay.hidden = true; hint.textContent = '文件 / 文件夹都会入库，随后可选择加入合集'; say(error.message); });
   }, true);
   doc.addEventListener('dragend', () => { overlay.hidden = true; clearTimeout(hideTimer); }, true);
   doc.addEventListener('arvimo-file-drop', async event => {
-    if(isSelfDrag(doc)||busy||dialog.open||!Array.isArray(event.detail))return;
+    const pathsIn = Array.isArray(event.detail) ? event.detail : event.detail?.paths;
+    const dropPoint = canvasDropPoint(doc, event.detail?.position);
+    if(isSelfDrag(doc)||busy||dialog.open||!Array.isArray(pathsIn))return;
     busy=true;
     try{
       const groups=new Map(), reviews=new Map(), models=new Map(), files=[];
       const failures=[];
-      for(let offset=0;offset<event.detail.length;offset+=200){
-        const paths=event.detail.slice(offset,offset+200);
+      for(let offset=0;offset<pathsIn.length;offset+=200){
+        const paths=pathsIn.slice(offset,offset+200);
         try{
           const response=await fetch('/api/local/material/drop',{method:'POST',headers:{'Content-Type':'application/json','X-SFX-Local':'1'},body:JSON.stringify({paths})});
           const data=await response.json();
@@ -473,10 +491,34 @@ export function setupDropImport({toast, visitor, store, onImported, onMaterials,
         }
       }
       busy=false;
-      await open(files,{materials:[...groups.values()],reviews:[...reviews.values()],models:[...models.values()],failures});
+      await open(files,{materials:[...groups.values()],reviews:[...reviews.values()],models:[...models.values()],failures,canvasPoint:dropPoint});
     }catch(error){say(error.message);}
     finally{busy=false;}
   });
 
+  // iframe events do not bubble into the host document. Capture before Artflow imports bytes.
+  const bindFrame = () => {
+    const frame = doc.querySelector('.cv-artflow-frame');
+    let child;
+    try { child = frame?.contentDocument; } catch { return; }
+    if (!child || child.__avDropImport) return;
+    child.__avDropImport = true;
+    child.addEventListener('drop', event => {
+      const dt = event.dataTransfer;
+      const uids = String(dt?.getData?.('application/x-av-uid') || '').split(',').filter(Boolean);
+      if (!uids.length && (!isFilesDrag(dt) || isSelfDrag(doc))) return;
+      if (busy || dialog.open) { event.preventDefault(); event.stopImmediatePropagation(); return; }
+      event.preventDefault(); event.stopImmediatePropagation();
+      const point = {x:event.clientX,y:event.clientY};
+      if (uids.length) { void onCanvasImported?.(uids, point, 0, true); return; }
+      collect(dt).then(result => {
+        if (result.files.length) return open(result.files, {...result,canvasPoint:point});
+        say('没有可导入的文件');
+      }).catch(error => say(error.message));
+    }, true);
+    child.addEventListener('dragover', event => event.preventDefault(), true);
+  };
+  doc.addEventListener('load', bindFrame, true);
+  bindFrame();
   return {open};
 }
