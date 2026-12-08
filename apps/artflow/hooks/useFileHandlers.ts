@@ -42,7 +42,12 @@ import {
 } from '../utils/importFailures';
 import { waitForImportCommit } from '../utils/importScheduling';
 import type { CanvasDocumentStateStore } from '../utils/canvas-document-state';
-import { classifyFileCategory } from '../utils/docUtils';
+import { classifyFileCategory, getLanguageFromExt, readTextFile } from '../utils/docUtils';
+
+/** 文本类文件超过这个体积直接退化成文件卡：4MB 纯文本塞进卡片会把画布拖死。 */
+const TEXT_PREVIEW_MAX_BYTES = 4 * 1024 * 1024;
+/** PDF 只渲染前几页，剩下的按需再导。 */
+const PDF_PREVIEW_MAX_PAGES = 6;
 
 const readAndCompressImage = async (file: File) => {
     const module = await import('../utils/fileUtils');
@@ -710,8 +715,74 @@ export const useFileHandlers = ({
                         originalDataUrl: res.originalDataUrl,
                         mimeType: res.mimeType,
                     });
+                } else if (category === 'pdf') {
+                    // PDF：渲染前几页为图片资产。pdf.js 的 worker 走 CDN，离线或加载失败时
+                    // 不能把整次导入搞挂，退回文件卡。
+                    try {
+                        const { parsePdfFile } = await import('../utils/pdfUtils');
+                        const pages = await parsePdfFile(file);
+                        if (pages.length === 0) throw new ImportStructureError('PDF 没有可渲染的页面');
+                        pages.slice(0, PDF_PREVIEW_MAX_PAGES).forEach(page => {
+                            loadedAssets.push(asLoadedImage({
+                                kind: 'image',
+                                name: file.name,
+                                width: page.width,
+                                height: page.height,
+                                dataUrl: page.dataUrl,
+                                mimeType: 'image/png',
+                            }));
+                        });
+                    } catch {
+                        pushFileCard();
+                    }
+                } else if ((category === 'text' || category === 'markdown' || category === 'code')
+                    && file.size > 0
+                    && file.size <= TEXT_PREVIEW_MAX_BYTES) {
+                    // 纯文本 / Markdown / 代码：直接读正文，落到能显示内容的卡片上，
+                    // 而不是只留一个文件名走通用文件卡。
+                    let text = '';
+                    try {
+                        text = await readTextFile(file);
+                    } catch {
+                        text = '';
+                    }
+                    if (text.trim().length === 0) {
+                        pushFileCard();
+                    } else if (category === 'markdown') {
+                        loadedAssets.push({
+                            type: 'markdown',
+                            name: file.name,
+                            width: 400,
+                            height: 300,
+                            content: text,
+                        });
+                    } else if (category === 'code') {
+                        loadedAssets.push({
+                            type: 'code',
+                            name: file.name,
+                            width: 480,
+                            height: 320,
+                            code: text,
+                            language: getLanguageFromExt(ext),
+                        });
+                    } else {
+                        loadedAssets.push({
+                            type: 'reader',
+                            name: file.name,
+                            width: 420,
+                            height: 520,
+                            content: text,
+                            sourceFormat: 'text',
+                            characterCount: text.length,
+                            isTruncated: false,
+                        });
+                    }
                 } else {
                     // Universal file category fallback (3D models, archives, docs, design files, executables, etc.)
+                    pushFileCard();
+                }
+
+                function pushFileCard(): void {
                     const fileUrl = URL.createObjectURL(file);
                     const fileCategory = classifyFileCategory(ext);
                     loadedAssets.push({
