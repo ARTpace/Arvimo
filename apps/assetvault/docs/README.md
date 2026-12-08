@@ -4,6 +4,8 @@
 
 ## 开发与维护
 
+- [Arvimo 项目级开发规范](../../../docs/development-rules.md) — 跨 app 长期规则唯一正文，设计偏好与工程门禁分开；2026-12-08 整理，纯文档交付，不代表运行态验收。
+
 - [工作区统一与恢复点](workspace-unification.md)
 
 - [项目目录与清理清单](project-structure.md)
@@ -57,3 +59,5 @@
 - [下载管理设计](mcp-download-manager.md)
 
 - [结果工具栏](result-toolbar.md)
+
+- 画布拖入分批提交与追加：见 [画布性能与交互计划](canvas-perf-ux-plan.md) 的 2026-12-08 记录，及 Artflow FDD-046 / ADR-068。

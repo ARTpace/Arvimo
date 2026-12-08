@@ -74,11 +74,11 @@ Arvimo/
 开发规范（动手前先读）：
 
 - [开发规范入口](AGENTS.md) — 硬规则、任务路由、功能地图
-- [开发规则细则](docs/development-rules.md) — 复用顺序、分层验证、记录约定
+- [Arvimo 项目级开发规范](docs/development-rules.md) — main 单一工作区、术语、交互契约、分层验证与交付
 - [公共模块索引](docs/shared-module-catalog.md) — 两个 app 的现成组件与导出
 - [UI 设计规范](docs/ui-design-rules.md) — 跨 app 最小约定；assetvault 具体数值见其文档索引
 
-两个 app 原有的治理体系（优先级高于上述公约）：
+两个 app 原有的专项治理体系（实现细节以专项为准；长期工作区、交互契约与验收边界遵守项目级规范）：
 
 - assetvault：[文档索引](apps/assetvault/docs/README.md) · [代码地图（改动前先读）](apps/assetvault/docs/CODEMAP.md) · [目录规范](apps/assetvault/docs/project-structure.md)
 - artflow：[实施迭代台账](apps/artflow/docs/实施迭代台账.md) · [FDD](apps/artflow/docs/fdd/) · [ADR](apps/artflow/docs/adr/)

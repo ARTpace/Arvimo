@@ -4,6 +4,8 @@ Arvimo · 艺团的画布模块，总仓库见 [Arvimo](https://github.com/ARTpa
 
 基于 React、TypeScript、Vite 和 Electron 的无限画布创作工具，包含素材管理、媒体导入、插件扩展和主题系统。当前版本 `0.1.8`，另提供 Tauri 2 实验入口。
 
+开发先读 [Arvimo 项目级开发规范](../../docs/development-rules.md)，再查 [实施迭代台账](docs/实施迭代台账.md)、[FDD](docs/fdd/) 与 [ADR](docs/adr/)。以下独立启动命令不改变 main 单一工作区与运行态验收授权边界。
+
 ## 安装与启动
 
 需要 Node.js 22.5 或更高版本及 npm。

@@ -1,5 +1,13 @@
 # 画布性能与加载体感优化方案
 
+## 2026-12-08 拖入等待与图片固定问题补记
+
+系统文件走原生坐标换算 → drop-import 收集/批量上传/flush → 分页刷新 → addAssets；内部 uid 直接 addAssets。画布自动导入原先等待合集刷新和整个磁盘扫描，现跳过无关扫描、保留 uid 解析所需分页刷新，使用已有非阻塞浮层显示进度，收集阶段互斥避免 HTML5/native 重复进入。
+
+Artflow 复用引用宽高避免串行加载后才创建节点；紧凑卡片透明命中层只在未选中时吞首击，已选中进入既有拖动/尺寸调整路径。最短操作：拖入即自动导入，完成后直接拖动已选中图片；未选中先单击选择，再拖动或拉尺寸手柄；双击对焦不新增操作层级。
+
+JS 语法、drop-import 8 项、卡片边界最小检查、typecheck、两侧 build、最终 diff 检查通过，33 个画布镜像文件哈希一致。额外拖动检查存在既有 HTML 属性紧邻正则失败，未改无关测试；禁止 UI 操作下未验证真机耗时、指针命中与手感。
+
 2026-12-07。本文是本轮实测的结论与改造计划，基线数据与归因为实际测量。
 
 ## 实施进度
@@ -374,3 +382,10 @@ node scripts/stress-canvas.mjs      # 打印 STRESS_URL
 - `canvas-stress-results/latest-2026-11-24-baseline.json`：上一轮基线备份
 - `../../scratch/stress-run-current.py`、`../../scratch/stress-loaf.py`：本轮自动化驱动与长任务采样脚本
 - `canvas-hd-tiles.md`：高清瓦片现有实现与历史定位证据
+
+
+## 2026-12-08 画布拖入分批即时追加（FDD-046 / ADR-068）
+
+- 画布路径首批 1、后续每批 8，窗口内并发 4，按源顺序回收；独立 flush 后立即追加，失败只影响当前窗口。普通资产库仍确认后整批提交；上传回传资产描述以 mergeRemoteModels 增量补入，不逐批扫描或整页刷新。
+- import-refs 回执延续世界坐标布局游标与 boardId，沿用 1600 宽 / 32 间距布局并避让已有节点；用户平移缩放不重算锚点，不适应视角；切换画板拒绝误投。拖入直接执行，未增加按钮或点击步骤，进度浮层不拦截输入。
+- 验证：4 个 JS/MJS node --check、library-drop-import 9/9、library-drop-batch 4/4、check-card-event-boundary（执行真实引用导入回调覆盖跨批顺序、世界锚点、同时插入避让和切板拒绝）、artflow typecheck、两端构建通过；33 个 Artflow manifest 文件 SHA256 一致，宿主构建自校验 26 文件；git diff --check 通过。source-root 为主工作区。未启动应用/控制桌面/UI 实测；未验证实际首卡耗时和 WebView 手感。未提交推送，保留既有改动。

@@ -38,6 +38,8 @@ Windows 双击 **`AssetVault.lnk`** 或 **`Start-Library-Silent.vbs`** → 服�
 
 ## 开发
 
+动手前先读 [Arvimo 项目级开发规范](../../docs/development-rules.md)，再查本 app 的 [文档索引](docs/README.md) 与 [代码地图](docs/CODEMAP.md)。
+
 ```sh
 npm install
 npm test                       # 补丁 + 本仓库回归 + 上游测试集
