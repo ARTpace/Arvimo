@@ -76,6 +76,16 @@ const canvasStamp=()=>sourceStamp([canvas]);
 const libraryStamp=()=>sourceStamp([path.join(library,'src'),path.join(library,'scripts'),path.join(library,'package.json'),path.join(library,'package-lock.json')]);
 const canvasOutputs=[path.join(canvas,'dist/index.html')];
 const libraryOutputs=[path.join(library,'dist/library/index.html'),path.join(library,'dist/library/app.js'),path.join(library,'dist/library/artflow/index.html')];
+// 拷贝是否落后，只看产物本身：手工跑过 `vite build`（或另一处 dev 实例构建过）时，
+// 源码戳不会变，但 dist/index.html 已经是新的 —— 原来只比 stamp，于是画布新包
+// 停在 apps/artflow/dist 里，窗口一直加载拷贝目录里的旧包。
+const canvasCopyStale=()=>{
+ try{
+  const built=fs.readFileSync(path.join(canvas,'dist/index.html'));
+  const copied=fs.readFileSync(path.join(library,'dist/library/artflow/index.html'));
+  return !built.equals(copied);
+ }catch{return true;}
+};
 let rebuilding=false,pending=false,canvasDirty=false,timer;
 async function rebuild(){
  if(rebuilding){pending=true;return;}
@@ -87,7 +97,7 @@ async function rebuild(){
    if(canvasDirty||needsBuild(canvasBefore,cache.canvas,canvasOutputs)){bootStatus('正在准备画布资源…');canvasDirty=false;await run(path.join(toolsCanvas,'node_modules/vite/bin/vite.js'),['build'],canvas);}
    cache.canvas=canvasBefore.key;
    const libraryBefore=libraryStamp();
-   if(needsBuild(libraryBefore,cache.library,libraryOutputs)||cache.copiedCanvas!==cache.canvas){
+   if(needsBuild(libraryBefore,cache.library,libraryOutputs)||cache.copiedCanvas!==cache.canvas||canvasCopyStale()){
     bootStatus('正在准备资产库界面…');
     await run(path.join(library,'scripts/build-library.mjs'),[],library);
    }

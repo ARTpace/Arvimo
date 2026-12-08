@@ -59,7 +59,8 @@
     "check:plugin-extensions": "node scripts/check-plugin-extensions.cjs",
     "check:safe-mode": "node scripts/check-safe-mode.cjs",
     "check:config-volume": "node scripts/check-config-volume.cjs",
-    "check:preset-library": "node scripts/check-preset-library.cjs"
+    "check:preset-library": "node scripts/check-preset-library.cjs",
+    "build:sync": "vite build && node ../assetvault/scripts/build-library.mjs"
   },
   "dependencies": {
     "@google/genai": "^1.17.0",
