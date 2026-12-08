@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ComicElement } from '../../types';
 import { useUiText } from '../../utils/language-store';
+import { CardBadge } from '../../components/cards/card-ui';
 
 interface ComicCanvasCardProps {
   element: ComicElement;
@@ -232,30 +233,27 @@ export const ComicCanvasCard: React.FC<ComicCanvasCardProps> = ({ element, isSel
     );
   }
 
-  const pillButtonStyle: React.CSSProperties = { borderColor: 'var(--bp-border)', color: 'var(--bp-text-primary)' };
-
   return (
     <section
-      className="w-full h-full rounded-2xl border shadow-[0_12px_36px_rgba(0,0,0,0.46)] flex flex-col select-none overflow-hidden relative"
-      style={{ background: 'var(--bp-card-bg)', borderColor: isSelected ? accent : 'var(--bp-border)', borderRadius: 'var(--bp-radius-card)', color: 'var(--bp-text-primary)' }}
+      className="w-full h-full rounded-2xl border flex flex-col select-none overflow-hidden relative group"
+      style={{ background: 'var(--bp-card-bg)', borderColor: isSelected ? accent : 'var(--bp-border)', borderRadius: 'var(--bp-radius-card)', color: 'var(--bp-text-primary)', boxShadow: '0 10px 30px rgba(0,0,0,0.38)' }}
       aria-label={t(`漫画：${element.name}`, `Comic: ${element.name}`)}
       data-bp-comic-reader
     >
-      <div className="absolute -top-12 -right-12 w-32 h-32 rounded-full blur-3xl pointer-events-none" style={{ background: 'var(--bp-accent-soft)' }} />
-      <header className="relative z-10 flex items-center justify-between gap-2 px-3 pt-3 pb-2 border-b" style={{ borderColor: 'var(--bp-border)' }}>
+      <header className="relative z-10 flex h-9 shrink-0 items-center justify-between gap-2 px-3 border-b" style={{ borderColor: 'var(--bp-border)' }}>
         <div className="min-w-0 flex items-center gap-2 pointer-events-none">
-          <span className="shrink-0 px-2 py-0.5 rounded-full border text-[10px] font-bold uppercase tracking-wide" style={{ background: 'var(--bp-accent-soft)', borderColor: accent, color: accent }}>{sourceFormat}</span>
-          <div className="min-w-0">
-            <h3 className="truncate text-sm font-semibold leading-tight">{element.name}</h3>
-            <p className="text-[10px] mt-0.5" style={{ color: 'var(--bp-text-muted)' }}>{t(`${pageCount} 页`, `${pageCount} pages`)}</p>
+          <CardBadge label={sourceFormat.slice(0, 12)} />
+          <div className="min-w-0 flex items-baseline gap-1.5">
+            <h3 className="truncate text-[13px] font-semibold leading-none">{element.name}</h3>
+            <p className="truncate text-[10px] leading-none" style={{ color: 'var(--bp-text-muted)' }}>{t(`${pageCount} 页`, `${pageCount} pages`)}</p>
           </div>
         </div>
-        <span className="shrink-0 text-xs font-mono font-semibold" style={{ color: accent }}>{pageLabel}</span>
+        <span className="shrink-0 text-[11px] font-mono font-semibold" style={{ color: accent }}>{pageLabel}</span>
       </header>
 
       <div
-        className="relative z-10 flex-1 min-h-0 m-2 rounded-xl border overflow-hidden bg-black/30 flex items-center justify-center gap-0.5"
-        style={{ borderColor: 'var(--bp-border)', flexDirection: rtl && spreadMode ? 'row-reverse' : 'row' }}
+        className="relative z-10 flex-1 min-h-0 mx-2 my-2 rounded-lg overflow-hidden flex items-center justify-center gap-0.5"
+        style={{ background: 'rgba(0,0,0,0.3)', flexDirection: rtl && spreadMode ? 'row-reverse' : 'row' }}
         {...stopEvents}
       >
         {currentUnit.map(pageIndex => (
@@ -265,48 +263,43 @@ export const ComicCanvasCard: React.FC<ComicCanvasCardProps> = ({ element, isSel
         ))}
       </div>
 
-      <footer className="relative z-10 px-3 pb-3 pt-1 border-t flex flex-col gap-1.5" style={{ borderColor: 'var(--bp-border)' }} {...stopEvents}>
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            title={t('单页 / 双页对开', 'Single / two-page spread')}
-            className="px-2 py-1 rounded-md border text-[11px] font-medium"
-            style={{ ...pillButtonStyle, ...(spreadMode ? { borderColor: accent, color: accent } : {}) }}
-            onClick={() => setSpreadMode(mode => !mode)}
-          >
-            {spreadMode ? t('双页', 'Spread') : t('单页', 'Single')}
-          </button>
-          <button
-            type="button"
-            title={t('阅读方向：左到右 / 右到左（日漫）', 'Reading direction: LTR / RTL (manga)')}
-            className="px-2 py-1 rounded-md border text-[11px] font-medium"
-            style={{ ...pillButtonStyle, ...(rtl ? { borderColor: accent, color: accent } : {}) }}
-            onClick={() => setRtl(direction => !direction)}
-          >
-            {rtl ? t('日漫·右开', 'RTL') : t('左开', 'LTR')}
-          </button>
-          <span className="flex-1" />
-          <span className="text-[10px]" style={{ color: 'var(--bp-text-muted)' }}>
-            {isSelected ? t('←→ 翻页 · Home/End 首尾', '←→ pages · Home/End ends') : t('选中卡片后可用键盘翻页', 'Select the card to use keyboard paging')}
-          </span>
-        </div>
-        <div className="flex items-center gap-2">
-          <button type="button" className="px-2 py-1 rounded-md border text-[11px] font-medium disabled:opacity-35" style={pillButtonStyle} disabled={unitIndex === 0} onClick={goPrev}>
-            {t(rtl ? '下一页' : '上一页', rtl ? 'Next' : 'Previous')}
-          </button>
-          <input
-            type="range"
-            min={0}
-            max={Math.max(0, units.length - 1)}
-            value={unitIndex}
-            onChange={event => setUnitIndex(Number(event.target.value))}
-            className="flex-1 accent-pink-400"
-            aria-label={t('漫画页', 'Comic page')}
-          />
-          <button type="button" className="px-2 py-1 rounded-md border text-[11px] font-medium disabled:opacity-35" style={pillButtonStyle} disabled={unitIndex >= units.length - 1} onClick={goNext}>
-            {t(rtl ? '上一页' : '下一页', rtl ? 'Previous' : 'Next')}
-          </button>
-        </div>
+      <footer className="relative z-10 flex items-center gap-1.5 px-3 pb-2 pt-1" {...stopEvents}>
+        <button
+          type="button"
+          title={t('单页 / 双页对开', 'Single / two-page spread')}
+          className="shrink-0 rounded-md px-1.5 py-1 text-[10px] font-medium transition-colors hover:bg-white/10"
+          style={{ color: spreadMode ? accent : 'var(--bp-text-muted)' }}
+          onClick={() => setSpreadMode(mode => !mode)}
+        >
+          {spreadMode ? t('双页', 'Spread') : t('单页', 'Single')}
+        </button>
+        <button
+          type="button"
+          title={t('阅读方向：左到右 / 右到左（日漫）', 'Reading direction: LTR / RTL (manga)')}
+          className="shrink-0 rounded-md px-1.5 py-1 text-[10px] font-medium transition-colors hover:bg-white/10"
+          style={{ color: rtl ? accent : 'var(--bp-text-muted)' }}
+          onClick={() => setRtl(direction => !direction)}
+        >
+          {rtl ? t('日漫·右开', 'RTL') : t('左开', 'LTR')}
+        </button>
+        <span className="flex-1" />
+        <button type="button" className="shrink-0 rounded-md px-1.5 py-1 text-[10px] font-medium transition-colors hover:bg-white/10 disabled:opacity-30" style={{ color: 'var(--bp-text-muted)' }} disabled={unitIndex === 0} onClick={goPrev}>
+          {t(rtl ? '下一页' : '上一页', rtl ? 'Next' : 'Previous')}
+        </button>
+        <input
+          type="range"
+          min={0}
+          max={Math.max(0, units.length - 1)}
+          value={unitIndex}
+          onChange={event => setUnitIndex(Number(event.target.value))}
+          className="w-16 shrink-0"
+          style={{ accentColor: accent }}
+          title={isSelected ? t('←→ 翻页 · Home/End 首尾', '←→ pages · Home/End ends') : t('选中卡片后可用键盘翻页', 'Select the card to use keyboard paging')}
+          aria-label={t('漫画页', 'Comic page')}
+        />
+        <button type="button" className="shrink-0 rounded-md px-1.5 py-1 text-[10px] font-medium transition-colors hover:bg-white/10 disabled:opacity-30" style={{ color: 'var(--bp-text-muted)' }} disabled={unitIndex >= units.length - 1} onClick={goNext}>
+          {t(rtl ? '上一页' : '下一页', rtl ? 'Previous' : 'Next')}
+        </button>
       </footer>
     </section>
   );

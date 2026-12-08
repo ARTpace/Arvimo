@@ -13,6 +13,16 @@ const displayValue = (value: unknown): string => {
 };
 
 /**
+ * 与 components/cards/card-ui.tsx 的规范保持一致：中性描边徽标 + 13px 标题 +
+ * 统一 token（--bp-card-bg / --bp-border / --bp-text-*），不再写死十六进制色。
+ */
+const BADGE: React.CSSProperties = {
+  flexShrink: 0, borderRadius: 3, border: '1px solid var(--bp-border, #3f3f46)',
+  padding: '1px 5px', fontSize: 9, lineHeight: '14px', fontWeight: 600,
+  letterSpacing: '0.08em', textTransform: 'uppercase', color: 'var(--bp-text-muted, #a1a1aa)',
+};
+
+/**
  * Generic schema-driven preview for declarative extension nodes.
  * No per-extension component: the host renders whatever the installed schema declares.
  */
@@ -27,24 +37,27 @@ export const ExtensionNodeCard: React.FC<{ element: Element; isSelected?: boolea
   const height = typeof record.height === 'number' ? record.height : 120;
 
   const frame: React.CSSProperties = {
-    width: '100%', height: '100%', borderRadius: 10, border: `2px solid ${isSelected ? '#8b5cf6' : '#3f3f46'}`,
-    background: availability === 'available' ? 'linear-gradient(160deg, #1c1917 0%, #292524 100%)' : 'repeating-linear-gradient(45deg, #18181b, #18181b 12px, #1f1f23 12px, #1f1f23 24px)',
-    color: '#e4e4e7', padding: '10px 12px', boxSizing: 'border-box', overflow: 'hidden',
+    width: '100%', height: '100%', borderRadius: 'var(--bp-radius-card, 12px)',
+    border: `1px solid ${isSelected ? 'var(--bp-accent, #8b5cf6)' : 'var(--bp-border, #3f3f46)'}`,
+    background: availability === 'available'
+      ? 'var(--bp-card-bg, #18181b)'
+      : 'repeating-linear-gradient(45deg, var(--bp-card-bg, #18181b), var(--bp-card-bg, #18181b) 12px, rgba(127,127,127,0.06) 12px, rgba(127,127,127,0.06) 24px)',
+    color: 'var(--bp-text-primary, #e4e4e7)', padding: '10px 12px', boxSizing: 'border-box', overflow: 'hidden',
     display: 'flex', flexDirection: 'column', gap: 6, fontFamily: 'ui-sans-serif, system-ui, sans-serif',
   };
 
   if (availability !== 'available') {
     return (
       <div style={frame} data-extension-missing={availability}>
-        <div style={{ fontSize: 13, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
-          <span aria-hidden>⚠️</span>
-          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{element.type}</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+          <span style={BADGE}>{availability === 'disabled' ? 'DISABLED' : 'MISSING'}</span>
+          <span style={{ fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{element.type}</span>
         </div>
-        <div style={{ fontSize: 11, color: '#a1a1aa' }}>
+        <div style={{ fontSize: 11, color: 'var(--bp-text-muted, #a1a1aa)' }}>
           {availability === 'disabled' ? 'Extension is installed but disabled — node data is preserved.' : 'Extension is not installed — node data is preserved.'}
         </div>
         {stored && Object.keys(stored).length > 0 && (
-          <pre style={{ margin: 0, fontSize: 10, color: '#71717a', overflow: 'hidden', whiteSpace: 'pre-wrap', maxHeight: '40%' }}>{JSON.stringify(stored).slice(0, 220)}</pre>
+          <pre style={{ margin: 0, fontSize: 10, color: 'var(--bp-text-muted, #71717a)', overflow: 'hidden', whiteSpace: 'pre-wrap', maxHeight: '40%' }}>{JSON.stringify(stored).slice(0, 220)}</pre>
         )}
       </div>
     );
@@ -53,19 +66,22 @@ export const ExtensionNodeCard: React.FC<{ element: Element; isSelected?: boolea
   const entries = Object.entries(schema.fields);
   return (
     <div style={frame} data-extension-node={schema.typeId} data-schema-version={schema.version}>
-      <div style={{ fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-        {schema.title}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+        <span style={BADGE}>{schema.typeId.split('.').pop()?.slice(0, 12) || 'NODE'}</span>
+        <span style={{ fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          {schema.title}
+        </span>
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 3, overflow: 'hidden' }}>
         {entries.slice(0, 6).map(([key, field]) => (
           <div key={key} style={{ display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 11 }}>
-            <span style={{ color: '#a1a1aa', flexShrink: 0 }}>{key}</span>
+            <span style={{ color: 'var(--bp-text-muted, #a1a1aa)', flexShrink: 0 }}>{key}</span>
             <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{stored && key in stored ? displayValue(stored[key]) : field.default !== undefined ? displayValue(field.default) : '—'}</span>
           </div>
         ))}
       </div>
       {storedVersion !== undefined && storedVersion !== schema.version && (
-        <div style={{ fontSize: 10, color: '#fbbf24' }}>v{storedVersion} → v{schema.version} (migrates on next edit)</div>
+        <div style={{ fontSize: 10, color: 'var(--bp-warning, #fbbf24)' }}>v{storedVersion} → v{schema.version} (migrates on next edit)</div>
       )}
     </div>
   );
