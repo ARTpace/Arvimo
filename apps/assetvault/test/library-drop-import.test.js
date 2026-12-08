@@ -138,14 +138,14 @@ test('native canvas folder drop commits recognized cards without confirmation an
   for(let i=0;i<12;i++)await new Promise(resolve=>setImmediate(resolve));
   assert.equal(uploads.length,1);
   assert.equal(commits.length,1);
-  assert.deepEqual(placed,[[['photo'],{x:50,y:40},1]]);
+  assert.deepEqual(placed.map(args=>args.slice(0,3)),[[['photo'],{x:50,y:40},0],[[],{x:50,y:40},1]]);
   assert.equal(materials[0][2],false);
   assert.equal(materials[0][3],true);
 });
 
 test('iframe external files use library upload; internal uid drops only forward refs',async t=>{
   const placed=[];
-  const {document,window}=mount('',{onCanvasImported:(...args)=>placed.push(args)});
+  const {document,window,notes}=mount('',{store:{flat:()=>[],refresh:()=>assert.fail('canvas import must not await board refresh')},onCanvasImported:(...args)=>placed.push(args)});
   const frame=canvasFixture(document);
   const child=parseHTML('<html><body></body></html>').document;
   Object.defineProperty(frame,'contentDocument',{value:child});
@@ -157,12 +157,49 @@ test('iframe external files use library upload; internal uid drops only forward 
   external.clientX=25;external.clientY=35;
   external.dataTransfer={types:['Files'],files:[new File(['png'],'image.png')],getData:()=>''};
   child.dispatchEvent(external);
+  assert.ok(notes.includes('正在读取拖入的文件…'));
+  // A second native notification during HTML5 collection must not import again.
+  const duplicate=new window.Event('arvimo-file-drop');
+  duplicate.detail={paths:['image.png'],position:{x:125,y:95}};
+  document.dispatchEvent(duplicate);
   for(let i=0;i<12;i++)await new Promise(resolve=>setImmediate(resolve));
-  assert.deepEqual(placed[0],[['new-image'],{x:25,y:35},0]);
+  assert.deepEqual(placed[0].slice(0,3),[['new-image'],{x:25,y:35},0]);
   document.documentElement.classList.add('self-drag');
   const internal=new window.Event('drop',{bubbles:true});
   internal.clientX=10;internal.clientY=20;
   internal.dataTransfer={types:['Files'],getData:()=> 'existing'};
   child.dispatchEvent(internal);
   assert.deepEqual(placed[1],[['existing'],{x:10,y:20},0,true]);
+});
+
+
+test('canvas commits first file before later uploads and isolates a failed window',async t=>{
+  const placed=[], batches=[], order=[];
+  let flushes=0;
+  const {document,window}=mount('',{onCanvasImported:(uids,point,groups,internal,placement)=>{
+    placed.push([...uids]);
+    return {layout:{cursorX:placed.length}};
+  }});
+  const frame=canvasFixture(document);
+  const child=parseHTML('<html><body></body></html>').document;
+  Object.defineProperty(frame,'contentDocument',{value:child});
+  document.dispatchEvent(new window.Event('load'));
+  t.mock.method(globalThis,'fetch',async(url,options)=>{
+    if(url.endsWith('/flush')){
+      flushes++;
+      return {ok:flushes!==2,status:flushes===2?500:200,json:async()=>({ok:flushes!==2,error:'failed window'})};
+    }
+    const name=decodeURIComponent(options.headers['x-av-drop-name']);
+    if(name==='1.png')assert.deepEqual(placed,[['0.png']]);
+    batches.push(options.headers['x-av-batch']);order.push(name);
+    return {ok:true,json:async()=>({ok:true,uid:name,status:'staged'})};
+  });
+  const event=new window.Event('drop',{bubbles:true});
+  Object.assign(event,{clientX:25,clientY:35,dataTransfer:{types:['Files'],files:Array.from({length:10},(_,i)=>new File(['png'],`${i}.png`)),getData:()=>''}});
+  child.dispatchEvent(event);
+  for(let i=0;i<30;i++)await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(placed,[['0.png'],['9.png']]);
+  assert.equal(flushes,3);
+  assert.equal(new Set(batches).size,3);
+  assert.deepEqual(order,Array.from({length:10},(_,i)=>`${i}.png`));
 });

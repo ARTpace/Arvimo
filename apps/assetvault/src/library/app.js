@@ -1,3 +1,4 @@
+import {mergeRemoteModels} from './library-page-fetch.js';
 import {legacyNotification} from './notification-policy.js';
 import {isMusicSite} from './music-platforms.js';
 import {readPersonalPage} from './personal-content.js';
@@ -3013,12 +3014,15 @@ settingsPanel=createSettingsPanel({$,libraryShortcuts:{getBindings:()=>state.opt
     onAdded: () => boardHub.store.refresh().catch(() => {}),
   }).setup();
   // 外部拖入复用入库流程；画布落点直接提交，其余落点确认后提交。
-  setupDropImport({toast,visitor,store:boardHub.store,onImported:()=>scanLibraryFiles(true),onCanvasImported:async(uids,point,groups=0,internal=false)=>{
-   await enterCanvas();
+  setupDropImport({toast,visitor,store:boardHub.store,onImported:meta=>meta?.canvas?state.onRemoteRefresh?.():scanLibraryFiles(true),onCanvasImported:async(uids,point,groups=0,internal=false,placement)=>{
+   if(!placement?.layout)await enterCanvas();
+   if(placement?.assets)mergeRemoteModels(state,placement.assets);
    if(internal)return boardCanvas.addAssets(uids.map(uid=>({uid})),point);
    const supported=uids.filter(uid=>{if(uid.startsWith('local:')||uid.startsWith('seq:'))return true;const model=findModel(uid);return model&&['image','video','audio','images','videos'].includes(model.assetType);});
-   const result=supported.length?await boardCanvas.addAssets(supported.map(uid=>({uid})),point):{count:0};
+   const result=supported.length?await boardCanvas.addAssets(supported.map(uid=>({uid})),point,placement):{count:0};
    toast(`已入库，${result.count||0} 个资产已放到画布${uids.length-supported.length+groups?'，其余类型可在资产库查看':''}`);
+   if(result.message)throw Error(result.message);
+   return result.layout?{layout:result.layout}:placement;
   },onMaterials:(groups,reviews,showReview,canvasDrop=false)=>{
    const result=materialGroups.addDropped(groups);
    if(result?.added||result?.updated||reviews.length){state.search='';if(!canvasDrop)route('library');renderGrid();}

@@ -129,7 +129,7 @@ export function createDropImporter({dataDir, archiveRoot, importRoots, allowLoca
       if (result.status === 'skipped') await discard();
       const asset=result.asset;
       return {ok: true, uid: asset?.uid, name: storedRel, status: result.status, bytes: total,
-        asset:asset?{uid:asset.uid,url:asset.url,thumbnail:asset.thumbnail,name:asset.name,bytes:asset.bytes,ext:asset.ext}:null};
+        asset:asset?{uid:asset.uid,url:asset.url,thumbnail:asset.thumbnail,name:asset.name,bytes:asset.bytes,ext:asset.ext,assetType:asset.assetType,localRoot:asset.localRoot,localRel:asset.localRel}:null};
     } catch (error) {
       await discard();
       throw error;

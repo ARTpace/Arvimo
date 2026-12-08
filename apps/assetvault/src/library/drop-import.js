@@ -210,6 +210,7 @@ export function setupDropImport({toast, visitor, store, onImported, onCanvasImpo
   let recognized = [];
   let chosen = new Set();
   let busy = false;
+  let collectingFiles = false;
   let albumPlan=new Map();
   let canvasPoint=null;
 
@@ -266,9 +267,9 @@ export function setupDropImport({toast, visitor, store, onImported, onCanvasImpo
     applyButton.textContent = `导入 ${list.length + recognized.length} 项`;
     applyButton.disabled = !list.length && !recognized.length;
     if (!canvasPoint) dialog.showModal?.();
+    if (canvasPoint) { await run(); return; }
     try { await store.refresh?.(); } catch { /* 画板接口暂时不可用时仍允许不归类导入 */ }
     renderBoards();
-    if (canvasPoint) await run();
   }
 
   async function run() {
@@ -288,18 +289,27 @@ export function setupDropImport({toast, visitor, store, onImported, onCanvasImpo
     const queue = pending.slice();
     const album = !albumToggle.hidden && albumBox.checked;
     const importedAlbums=new Set();
+    const uploadedAssets = new Map();
+    const existingUids = new Set();
     let packed = 0;
     bar.hidden = false;
     barFill.style.width = '0%';
     status.textContent = `正在导入 0/${pending.length}…`;
-    // 这一批的编号：服务端按批攒着，最后一次性入库。整库重写只付一次，几百个文件也不会逐个卡。
-    const batch = `b${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    if (canvasPoint) {
+      overlay.hidden = false;
+      overlay.querySelector('strong').textContent = '正在导入到画布';
+      overlay.querySelector('.av-drop-overlay-hint').textContent = status.textContent;
+      say(status.textContent);
+    }
+    // 普通资产库导入整批提交；画布导入在下方拆成独立小事务窗口。
+    let batch = `b${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
     const step = () => {
       done++;
       barFill.style.width = `${Math.round((done / pending.length) * 100)}%`;
       status.textContent = queue.length
         ? `正在导入 ${done}/${pending.length}：${queue[0].rel}`
         : `已完成 ${done}/${pending.length}`;
+      if (canvasPoint) overlay.querySelector('.av-drop-overlay-hint').textContent = status.textContent;
     };
     // 每个请求自己流式落盘，服务端只做校验 + 攒批；并发 4 路把网络与哈希时间叠起来。
     const upload = async item => {
@@ -319,7 +329,9 @@ export function setupDropImport({toast, visitor, store, onImported, onCanvasImpo
       if (!response.ok || data.ok !== true || !data.uid) throw Error(data.error || `HTTP ${response.status}`);
       // 图集模式每个文件都返回同一个包 uid：只记一次，别把画板里塞 70 条一样的引用。
       if (data.status === 'packed') { packed++; importedAlbums.add(itemAlbum); if (!uids.includes(data.uid)) uids.push(data.uid); }
-      else { if (data.status === 'skipped') skipped++; else staged++; uids.push(data.uid); }
+      else { if (data.status === 'skipped') { skipped++; existingUids.add(data.uid); } else staged++; uids.push(data.uid); }
+      if(data.asset)uploadedAssets.set(data.uid,data.asset);
+      return data.uid;
     };
     const worker = async () => {
       while (queue.length) {
@@ -329,7 +341,8 @@ export function setupDropImport({toast, visitor, store, onImported, onCanvasImpo
         step();
       }
     };
-    await Promise.all(Array.from({length: Math.min(CONCURRENCY, pending.length)}, worker));
+    let placement = {};
+    const flush = async () => {
     // 到这里文件还只是「落盘 + 校验」完成，真正入库是这一次提交：服务端把整批 asset 模型
     // 一次 importLibrary 写进去，全库序列化只付一次。老进程没有这条路由（404）—— 它是逐个
     // 入库的，这时 flush 属于多余动作，忽略即可，不能把成功当失败。
@@ -350,9 +363,41 @@ export function setupDropImport({toast, visitor, store, onImported, onCanvasImpo
       } catch (error) {
         // 批量提交是事务性的：这一批要么全进要么全不进，别让用户以为已经导入成功。
         failed += staged + packed;
-        uids.length = 0;
+        uids.splice(0, uids.length, ...uids.filter(uid=>existingUids.has(uid)));
         lastError = `写入资产库失败：${error.message}`;
       }
+    }
+    };
+    if (canvasPoint) {
+      // 首批 1 个，其后至多 8 个；窗口内并发上传，按源顺序追加。
+      let first = true;
+      while (queue.length) {
+        const items = queue.splice(0, first ? 1 : 8);
+        first = false;
+        const prior = uids.slice();
+        staged = 0; packed = 0;
+        batch = `b${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+        const ordered = [];
+        for (let offset = 0; offset < items.length; offset += CONCURRENCY) {
+          ordered.push(...await Promise.all(items.slice(offset, offset + CONCURRENCY).map(async item => {
+            try { return await upload(item); }
+            catch (error) { failed++; lastError = `${item.rel}：${error.message}`; return null; }
+            finally { step(); }
+          })));
+        }
+        // flush 失败只移除当前窗口，保留先前已提交卡片。
+        uids.splice(0, uids.length, ...ordered.filter(Boolean));
+        await flush();
+        const committed = [...new Set(uids)];
+        uids.splice(0, uids.length, ...prior, ...committed);
+        if (committed.length) {
+          try { placement = await onCanvasImported?.(committed, canvasPoint, 0, false, {...placement, assets:committed.map(uid=>uploadedAssets.get(uid)).filter(Boolean)}) || placement; }
+          catch (error) { say(`资产已入库，放入画布失败：${error.message}`); }
+        }
+      }
+    } else {
+      await Promise.all(Array.from({length: Math.min(CONCURRENCY, pending.length)}, worker));
+      await flush();
     }
     if (boardIds.length && uids.length) {
       status.textContent = `正在把 ${uids.length} 个资产加入 ${boardIds.length} 个合集…`;
@@ -380,7 +425,7 @@ export function setupDropImport({toast, visitor, store, onImported, onCanvasImpo
         groupError = `${group.name}：${error.message}`;
       }
     }
-    try { await onImported?.(); } catch {}
+    try { await onImported?.({canvas:!!canvasPoint}); } catch {}
     applyButton.disabled = false;
     status.textContent = '';
     bar.hidden = true;
@@ -393,9 +438,14 @@ export function setupDropImport({toast, visitor, store, onImported, onCanvasImpo
     if (models.length) await onModels?.(models, !!canvasPoint);
     if (materials.length || reviews.length) await onMaterials?.(canvasPoint ? [...materials, ...reviews] : materials, canvasPoint ? [] : reviews, !pending.length && !canvasPoint, !!canvasPoint);
     try {
-      if (canvasPoint) await onCanvasImported?.(uids, canvasPoint, confirmed.length - groupFailures);
+      if (canvasPoint && confirmed.length) await onCanvasImported?.([], canvasPoint, confirmed.length - groupFailures);
     } catch (error) { say(`资产已入库，放入画布失败：${error.message}`); }
-    finally { busy = false; importing = false; }
+    finally {
+      busy = false; importing = false;
+      overlay.hidden = true;
+      overlay.querySelector('strong').textContent = '松手导入到资产库';
+      overlay.querySelector('.av-drop-overlay-hint').textContent = '文件 / 文件夹都会入库，随后可选择加入合集';
+    }
     if (groupFailures) say(`${groupFailures} 组复制失败，可重新拖入重试（${groupError}）`);
   }
 
@@ -448,6 +498,8 @@ export function setupDropImport({toast, visitor, store, onImported, onCanvasImpo
     // 自己有自己的 drop 监听，不靠这里转发。
     if (isSelfDrag(doc)) { overlay.hidden = true; clearTimeout(hideTimer); return; }
     event.stopPropagation();     // 挡住 #search-panel 的以图搜图 drop
+    if (busy || collectingFiles || dialog.open) return;
+    collectingFiles = true;
     clearTimeout(hideTimer);
     // 展开文件夹可能几百毫秒，期间把浮层当进度条用，免得界面像卡死。
     const hint = overlay.querySelector('.av-drop-overlay-hint');
@@ -464,14 +516,16 @@ export function setupDropImport({toast, visitor, store, onImported, onCanvasImpo
         if (!result.files.length) { say(result.unreadable ? '这些文件读不出来，换个位置再试' : '没有可导入的文件'); return; }
         return open(result.files, {...result, canvasPoint: dropPoint});
       })
-      .catch(error => { overlay.hidden = true; hint.textContent = '文件 / 文件夹都会入库，随后可选择加入合集'; say(error.message); });
+      .catch(error => { overlay.hidden = true; hint.textContent = '文件 / 文件夹都会入库，随后可选择加入合集'; say(error.message); })
+      .finally(() => { collectingFiles = false; });
   }, true);
   doc.addEventListener('dragend', () => { overlay.hidden = true; clearTimeout(hideTimer); }, true);
   doc.addEventListener('arvimo-file-drop', async event => {
     const pathsIn = Array.isArray(event.detail) ? event.detail : event.detail?.paths;
     const dropPoint = canvasDropPoint(doc, event.detail?.position);
-    if(isSelfDrag(doc)||busy||dialog.open||!Array.isArray(pathsIn))return;
+    if(isSelfDrag(doc)||busy||collectingFiles||dialog.open||!Array.isArray(pathsIn))return;
     busy=true;
+    say('正在读取拖入的文件…');
     try{
       const groups=new Map(), reviews=new Map(), models=new Map(), files=[];
       const failures=[];
@@ -507,14 +561,16 @@ export function setupDropImport({toast, visitor, store, onImported, onCanvasImpo
       const dt = event.dataTransfer;
       const uids = String(dt?.getData?.('application/x-av-uid') || '').split(',').filter(Boolean);
       if (!uids.length && (!isFilesDrag(dt) || isSelfDrag(doc))) return;
-      if (busy || dialog.open) { event.preventDefault(); event.stopImmediatePropagation(); return; }
+      if (busy || collectingFiles || dialog.open) { event.preventDefault(); event.stopImmediatePropagation(); return; }
       event.preventDefault(); event.stopImmediatePropagation();
       const point = {x:event.clientX,y:event.clientY};
       if (uids.length) { void onCanvasImported?.(uids, point, 0, true); return; }
+      collectingFiles = true;
+      say('正在读取拖入的文件…');
       collect(dt).then(result => {
         if (result.files.length) return open(result.files, {...result,canvasPoint:point});
         say('没有可导入的文件');
-      }).catch(error => say(error.message));
+      }).catch(error => say(error.message)).finally(() => { collectingFiles = false; });
     }, true);
     child.addEventListener('dragover', event => event.preventDefault(), true);
   };
