@@ -165,6 +165,11 @@ const CanvasElementBase: React.FC<CanvasElementProps> = ({
   const isSelected = selectedElementIds.includes(element.id);
   const cardRef = useRef<SVGGElement>(null);
   const [compactCard, setCompactCard] = useState(true);
+  // 颜色标签按钮：以前只在选中时挂载，现在 hover 就出现（选中态本来就有）。
+  // 用状态而不是纯 CSS，是因为它带 popup 和 effect，几百张卡全常驻不值得。
+  const [hovered, setHovered] = useState(false);
+  const hasColorMarker = Boolean(onSetElementColor) && 'width' in element
+    && element.type !== 'frame' && element.type !== 'group';
   useLayoutEffect(() => {
     const owner = cardRef.current;
     if (!owner || !isSelected) return;
@@ -382,6 +387,8 @@ const CanvasElementBase: React.FC<CanvasElementProps> = ({
         data-card-event-owner={['image', 'video', 'audio', 'model3d', 'font', 'file', 'code', 'markdown', 'reader', 'bookmark', 'text'].includes(element.type) || undefined}
         data-canvas-image={element.type === 'image' || undefined}
         data-card-selected={isSelected || undefined}
+        onMouseEnter={hasColorMarker && !isSelected && !hovered ? () => setHovered(true) : undefined}
+        onMouseLeave={hovered ? () => setHovered(false) : undefined}
         data-cull-x={bounds.x}
         data-cull-y={bounds.y}
         data-cull-w={bounds.width}
@@ -396,7 +403,7 @@ const CanvasElementBase: React.FC<CanvasElementProps> = ({
         {['image', 'video', 'audio', 'model3d', 'font', 'file', 'code', 'markdown', 'reader', 'bookmark', 'text'].includes(element.type) && (!isSelected || compactCard) && (
           <rect data-card-selection-hit x={bounds.x} y={bounds.y} width={bounds.width} height={bounds.height} fill="transparent" />
         )}
-        {isSelected && onSetElementColor && 'width' in element && element.type !== 'frame' && element.type !== 'group' && (
+        {(isSelected || hovered) && hasColorMarker && (
           <foreignObject x={bounds.x + Math.max(0, bounds.width - 28)} y={bounds.y - 32} width={28} height={28} style={{ overflow: 'visible' }}>
             <div style={{ width: 28, height: 28 }}>
               <CardColorMarker colorTag={element.colorTag} onChange={color => onSetElementColor(element.id, color)} />
