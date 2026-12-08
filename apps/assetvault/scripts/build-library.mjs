@@ -44,13 +44,17 @@ await esbuild.build({entryPoints:[path.join(root,'src/library/gltf-preview.js')]
 await esbuild.build({entryPoints:[path.join(root,'src/library/image-decoders.js')],outfile:path.join(output,'image-decoders.js'),bundle:true,format:'esm',platform:'browser',target:'chrome110',plugins:[threeResolver],logLevel:'info'});
 await esbuild.build({entryPoints:[path.join(root,'src/library/model-thumb.js')],outfile:path.join(output,'model-thumb.js'),bundle:true,format:'esm',platform:'browser',target:'chrome110',plugins:[threeResolver],logLevel:'info'});
 // 画板视图加载的是 Artflow 完整应用（独立 Vite 产物，iframe 嵌入）。
-// 这里不打包它，只把 artflow 工程的构建产物搬过来 —— artflow 自己是应用，
-// 有自己的 Tailwind 编译、插件系统与构建链，混进 esbuild 只会两头不讨好。
+// 这里不打包它，只把 artflow 工程的构建产物同步给**会打包发行**的地方：
+// 桌面版的 src/artflow（Tauri frontendDist 的资源）。
+//
+// 2026-12 起不再往 dist/library/artflow 拷一份：本机 / dev 运行时 server/library.mjs
+// 直接读 ../artflow/dist（见 ARTFLOW_SOURCE_ROOT），副本少一份就少一处「改了看不到」。
 // 按 vite manifest 精确拷贝：整目录搬会把历次构建的旧 chunk 一起带过去（几十 MB 死文件）。
 // 产物缺失不阻断构建：画板视图会显示「尚未构建 artflow」的提示，其余功能照常。
 const artflowSrc=process.env.SFX_ARTFLOW_SRC||path.resolve(root,'../artflow/dist');
-const artflowOut=path.join(output,'artflow');
-try{
+const desktopRoot=path.join(root,'sketchfab-exporter-tauri');
+const artflowOut=path.join(desktopRoot,'src','artflow');
+const syncArtflow=async()=>{
   const manifestPath=path.join(artflowSrc,'.vite','manifest.json');
   const manifest=JSON.parse(await fs.readFile(manifestPath,'utf8'));
   const files=new Set(['index.html']);
@@ -78,9 +82,14 @@ try{
     return stale;
   };
   const pruned=await prune(artflowOut);
-  console.log(`Artflow 产物已拷贝 -> dist/library/artflow（${files.size} 个文件，清理旧 chunk ${pruned} 个）`);
-}catch(error){
-  console.warn('[build:library] 未找到 artflow 产物（'+artflowSrc+'），画板视图将显示未构建提示：'+error.message);
+  console.log(`Artflow 产物已同步 -> sketchfab-exporter-tauri/src/artflow（${files.size} 个文件，清理旧 chunk ${pruned} 个）`);
+};
+if(process.env.SFX_SKIP_ARTFLOW_SYNC!=='1'){
+  try{
+    await syncArtflow();
+  }catch(error){
+    console.warn('[build:library] 未同步 artflow 产物（'+artflowSrc+'）：'+error.message);
+  }
 }
 // artflow-embed.js 是 app.js 懒加载的独立模块，以前走「原样拷贝」——它自己不带依赖才成立。
 // 现在它要复用 image-src.js 的档位地址生成，而静态白名单是服务进程启动时固化的常量，
@@ -138,42 +147,13 @@ await fs.appendFile(path.join(output,'app.css'),'\n'+await fs.readFile(path.join
 // 少了这一步会出现「改了前端、打出来的安装包还是旧界面」（实测两边 app.js 哈希对不上）。
 // 顺手同步，保证跑一次 build:library，本地工作台和桌面安装包两条线都是最新。
 // 注意只覆盖同名文件：waiting.html 是桌面版独有的，不能碰。
-const desktopRoot=path.join(root,'sketchfab-exporter-tauri');
+// desktopRoot / artflow 目标目录在上面同步画布产物时已经定义，这里只补 src。
 const desktopSrc=path.join(desktopRoot,'src');
 try{
   await fs.access(path.join(desktopRoot,'src-tauri','tauri.conf.json'));
   const syncFiles=['model-preview.html','model-preview.js','index.html','app.css','viewer.css','content-kind-tabs.css','settings-controls.css','app.js','engine.js','gltf-preview.js','doc-render.js','model-thumb.js','image-decoders.js','artflow-embed.js','favicon.svg','worker.html','splash.html','splash.js','sidebar-boot.js','mascot.png','login.html','login.css','login.js','login-peek.js','login-backdrop.svg','account-chip.js'];
   for(const f of syncFiles)await fs.copyFile(path.join(output,f),path.join(desktopSrc,f));
-  // Artflow 产物同步过去：桌面版同样要把完整画布装进画板视图。
-  // 用 fs.cp 覆盖同名文件（默认行为），不清目录 —— 整目录删会把历史构建的残留一起带走，
-  // 而这些残留对运行没有影响（index.html 只引用当前 manifest 里的文件）。
-  try{
-    await fs.access(path.join(output,'artflow','index.html'));
-    await fs.cp(path.join(output,'artflow'),path.join(desktopSrc,'artflow'),{recursive:true});
-    // 桌面版同样清掉上一版的旧 chunk：缓存住的旧 index.html 会继续请求旧文件名。
-    const desktopArtflow=path.join(desktopSrc,'artflow');
-    const keepDesktop=new Set();
-    const listFiles=async (dir,base)=>{
-      for(const ent of await fs.readdir(dir,{withFileTypes:true})){
-        const full=path.join(dir,ent.name);
-        if(ent.isDirectory())await listFiles(full,base);
-        else keepDesktop.add(path.relative(base,full).split(path.sep).join('/'));
-      }
-    };
-    await listFiles(path.join(output,'artflow'),path.join(output,'artflow'));
-    const pruneDesktop=async dir=>{
-      let stale=0;
-      for(const ent of await fs.readdir(dir,{withFileTypes:true})){
-        const full=path.join(dir,ent.name);
-        if(ent.isDirectory()){stale+=await pruneDesktop(full);continue;}
-        const rel=path.relative(desktopArtflow,full).split(path.sep).join('/');
-        if(!keepDesktop.has(rel)){await fs.rm(full,{force:true});stale++;}
-      }
-      return stale;
-    };
-    const prunedDesktop=await pruneDesktop(desktopArtflow);
-    if(prunedDesktop)console.log(`桌面版 Artflow 旧 chunk 已清理 ${prunedDesktop} 个`);
-  }catch{/* artflow 产物没构建就跳过：桌面版画板视图会显示未构建提示 */}
+  // 画布产物已在上面直接同步到 desktopSrc/artflow，不再经过 dist/library/artflow 这一跳。
   // 共用同一份吉祥物、布局与动画，等待服务阶段不再另起一套启动界面。
   const splash=await fs.readFile(path.join(output,'splash.html'),'utf8');
   await fs.writeFile(path.join(desktopSrc,'splash.css'),splash.match(/<style>([\s\S]*?)<\/style>/)[1]);

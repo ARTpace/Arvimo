@@ -242,9 +242,15 @@ const CONTENT_SECURITY_POLICY=`default-src 'self'; script-src 'self' 'wasm-unsaf
 //   - connect-src 放开 https:：artflow 的 AI 供应商要直连外部 API（走它自己的配置）。
 // 只作用于 /artflow/* 路径，不放宽主页面。
 const ARTFLOW_CSP=`default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http:; media-src 'self' data: blob: https: http:; connect-src 'self' blob: data: https: http:; worker-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'`;
-// Artflow 静态产物根目录：默认取静态托管目录下的 artflow/（构建脚本把 artflow 产物拷到这里）。
+// Artflow 静态产物根目录：默认取静态托管目录下的 artflow/（打包后的桌面版走这条）。
 // 可用环境变量 SFX_ARTFLOW_ROOT 指向别处（比如直接指 artflow 工程的 dist-web）。
 const ARTFLOW_ROOT=process.env.SFX_ARTFLOW_ROOT||'';
+// 本机源码树里画布工程就在隔壁：直接从 apps/artflow/dist 读，省掉「先拷进
+// dist/library/artflow 再读」这一跳 —— 那一跳就是「改了画布看不到」的老根因。
+// 打包环境没有源码树，existsSync 失败时回落到 staticRoot/artflow（随包分发的拷贝）。
+const ARTFLOW_SOURCE_ROOT=path.resolve(root,'..','artflow','dist');
+const artflowRoot=()=>ARTFLOW_ROOT
+  ||(existsSync(path.join(ARTFLOW_SOURCE_ROOT,'index.html'))?ARTFLOW_SOURCE_ROOT:path.join(staticRoot,'artflow'));
 const ARTFLOW_PREFIX='/artflow/';
 // doc-render.js 是独立 bundle：marked / docx-preview / epubjs 按需加载，不进 app.js 主包。
 const assets=new Set(['/model-preview.html','/model-preview.js','/','/index.html','/app.js','/app.css','/viewer.css','/content-kind-tabs.css','/settings-controls.css','/engine.js','/gltf-preview.js','/image-decoders.js','/doc-render.js','/model-thumb.js','/artflow-embed.js','/favicon.svg','/worker.html','/splash.html','/splash.js','/sidebar-boot.js','/mascot.png','/login.html','/login.css','/login.js','/login-peek.js','/login-backdrop.svg','/account-chip.js']);
@@ -2706,7 +2712,7 @@ fetch('/api/threejs/demo-shot?case=${safeCase}')
         let rel=decodeURIComponent(u.pathname.slice(ARTFLOW_PREFIX.length));
         if(rel===''||rel.endsWith('/'))rel+='index.html';
         // 防目录穿越：解析后必须仍在产物根目录之内。
-        const flowRoot=ARTFLOW_ROOT||path.join(staticRoot,'artflow');
+        const flowRoot=artflowRoot();
         const abs=path.resolve(flowRoot,rel);
         const rootAbs=path.resolve(flowRoot);
         if(abs!==rootAbs&&!abs.startsWith(rootAbs+path.sep)){json(res,403,{error:'非法路径'});return;}

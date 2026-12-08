@@ -55,6 +55,28 @@ if(fs.existsSync(path.join(libDist,'app.js')))copyDirRel(libDist,path.join(sidec
 else fail('库工程 dist/library/app.js 缺失：请先在库工程里运行 npm run build:library');
 // 3) src/library/（catalog.mjs 运行时需要 search-options.js 等模块）
 if(fs.existsSync(libSrc))copyDirRel(libSrc,path.join(sidecar,'src','library'));
+// 2.5) dist/library/artflow/（画布前端产物）
+// build:library 不再往库工程的 dist/library/artflow 拷一份（本机运行直接读画布工程产物，
+// 少一份副本就少一处「改了看不到」）。打包没有源码树，所以在这里按 vite manifest 精确装配。
+{
+  const artflowSrc=process.env.SFX_ARTFLOW_SRC||path.resolve(libraryProject,'..','artflow','dist');
+  const artflowOut=path.join(sidecar,'dist','library','artflow');
+  try{
+    const manifest=JSON.parse(fs.readFileSync(path.join(artflowSrc,'.vite','manifest.json'),'utf8'));
+    const keep=new Set(['index.html']);
+    for(const entry of Object.values(manifest)){
+      if(entry.file)keep.add(entry.file);
+      for(const css of entry.css||[])keep.add(css);
+      for(const asset of entry.assets||[])keep.add(asset);
+    }
+    if(fs.existsSync(artflowOut))fs.rmSync(artflowOut,{recursive:true,force:true});
+    for(const rel of keep)copyFileRel(path.join(artflowSrc,rel),path.join(artflowOut,rel));
+    console.log(`✓ dist/library/artflow 已装配 ${keep.size} 个文件（来自 ${artflowSrc}）`);
+  }catch(error){
+    // 不阻断装配：旧目录可能已存在，缺了就由画板视图提示「尚未构建 artflow」。
+    console.warn('! 未装配 dist/library/artflow：'+error.message);
+  }
+}
 // 4) vendor/curl-impersonate + vendor/mviewer（运行期二进制）
 for(const v of ['curl-impersonate','mviewer']){
   const from=path.join(libVendor,v);

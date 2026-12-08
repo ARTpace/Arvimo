@@ -75,14 +75,14 @@ const saveCache=()=>{fs.mkdirSync(path.dirname(stateFile),{recursive:true});fs.w
 const canvasStamp=()=>sourceStamp([canvas]);
 const libraryStamp=()=>sourceStamp([path.join(library,'src'),path.join(library,'scripts'),path.join(library,'package.json'),path.join(library,'package-lock.json')]);
 const canvasOutputs=[path.join(canvas,'dist/index.html')];
-const libraryOutputs=[path.join(library,'dist/library/index.html'),path.join(library,'dist/library/app.js'),path.join(library,'dist/library/artflow/index.html')];
+const libraryOutputs=[path.join(library,'dist/library/index.html'),path.join(library,'dist/library/app.js'),path.join(library,'sketchfab-exporter-tauri/src/artflow/index.html')];
 // 拷贝是否落后，只看产物本身：手工跑过 `vite build`（或另一处 dev 实例构建过）时，
 // 源码戳不会变，但 dist/index.html 已经是新的 —— 原来只比 stamp，于是画布新包
 // 停在 apps/artflow/dist 里，窗口一直加载拷贝目录里的旧包。
 const canvasCopyStale=()=>{
  try{
   const built=fs.readFileSync(path.join(canvas,'dist/index.html'));
-  const copied=fs.readFileSync(path.join(library,'dist/library/artflow/index.html'));
+  const copied=fs.readFileSync(path.join(library,'sketchfab-exporter-tauri/src/artflow/index.html'));
   return !built.equals(copied);
  }catch{return true;}
 };
@@ -157,3 +157,4 @@ try{
  clearTimeout(timer);clearTimeout(nativeRestartTimer);for(const watcher of watchers)watcher.close();
  for(const client of clients)client.end();server.close();
 }
+
