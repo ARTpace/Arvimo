@@ -630,6 +630,10 @@ export const useCanvasInteractions = ({
             
             if (handleName === 'rotate') {
                 interactionMode.current = 'rotate';
+                // 手柄在 SVG 上，下面的卡片是 DOM 文本：不拦掉默认行为时，
+                // 拖手柄会顺手把旁边卡片的文字拖成浏览器原生选区。
+                e.preventDefault();
+                e.stopPropagation();
                 const bounds = getElementBounds(element, elements);
                 const center = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
                 rotateStartInfo.current = {
@@ -639,6 +643,8 @@ export const useCanvasInteractions = ({
                 };
             } else {
                  interactionMode.current = `resize-${handleName}`;
+                 e.preventDefault();
+                 e.stopPropagation();
                  resizeStartInfo.current = {
                     originalElement: { ...element },
                     startCanvasPoint: canvasStartPoint,
