@@ -10,7 +10,7 @@ import os from 'node:os';
 process.env.ASSETVAULT_THUMB_DIR=await fs.mkdtemp(path.join(os.tmpdir(),'arvimo-stress-detail-'));
 const {imageDetailInfo,imageDetailTile}=await import('../server/image-detail.mjs');
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
-const dist=path.resolve(root,'../artflow/dist');
+const dist=path.resolve(root,process.env.ARTFLOW_DIST||'../artflow/dist');
 const output=path.resolve(root,'docs/canvas-stress-results');
 const sources=[
  'J:/资产/画布导入/b8bae6e31f8818177c1aba85/洋洋风华.jpg',
@@ -18,7 +18,7 @@ const sources=[
 ];
 const metadata=await Promise.all(sources.map(file=>sharp(file).metadata()));
 const bases=new Map();
-for(let i=0;i<sources.length;i++)for(const size of [128,256,512,1024]){
+for(let i=0;i<sources.length;i++)for(const size of [128,256,512,1024,2048]){
  bases.set(`${i}/${size}`,await sharp(sources[i]).resize(size,size,{fit:'inside'}).png().toBuffer());
 }
 let active=0;const waiting=[];const cache=new Map();

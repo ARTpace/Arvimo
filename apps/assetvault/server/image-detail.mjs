@@ -12,6 +12,21 @@ let buildTail=Promise.resolve();
 const BUDGET=1024**3;
 let sharpInstance;
 const getSharp=async()=>sharpInstance||=(await import('sharp')).default;
+
+/**
+ * 编码取向由设置决定（server/detail-settings.mjs）。
+ * 写进 version 哈希：换档后旧缓存自然失效，切回来也不需要重建已经存在的那份。
+ */
+const ENCODINGS={
+ lossless:{id:'lossless-v1',apply:sharp=>sharp.webp({lossless:true,effort:0})},
+ lossy:{id:'lossy92-v1',apply:sharp=>sharp.webp({quality:92,effort:0})},
+};
+let encoding=ENCODINGS.lossless;
+export function setDetailEncoding({lossy=false}={}){
+ encoding=lossy?ENCODINGS.lossy:ENCODINGS.lossless;
+ return encoding.id;
+}
+export const detailEncoding=()=>encoding.id;
 async function checkedRoot(){
  await fs.mkdir(cacheRoot,{recursive:true});
  if((await fs.lstat(cacheRoot)).isSymbolicLink()||path.resolve(await fs.realpath(cacheRoot)).toLowerCase()!==path.resolve(cacheRoot).toLowerCase())throw Error('无效高清缓存目录');
@@ -24,7 +39,7 @@ export async function imageDetailInfo(file,{root,prepare=false}={}){
  if(meta.pages>1||!meta.width||!meta.height)throw Error('不支持多帧或无尺寸图片');
  const rotated=meta.orientation>=5&&meta.orientation<=8;
  const width=rotated?meta.height:meta.width,height=rotated?meta.width:meta.height;
- const version=crypto.createHash('sha1').update(`${path.resolve(file)}|${stat.size}|${stat.mtimeMs}|lossless-v1`).digest('hex');
+ const version=crypto.createHash('sha1').update(`${path.resolve(file)}|${stat.size}|${stat.mtimeMs}|${encoding.id}`).digest('hex');
  const info={width,height,tileSize:512,maxLevel:Math.ceil(Math.log2(Math.max(width,height))),version};
  if(!prepare)return info;
  if(failedBuilds.has(version))throw Error(failedBuilds.get(version));
@@ -63,7 +78,8 @@ async function pyramid(file,info){
   await fs.mkdir(staging,{recursive:true});
   try{
    const sharp=await getSharp();
-   await sharp(file,{limitInputPixels:268402689}).timeout({seconds:120}).rotate().webp({lossless:true,effort:0})
+   const source=sharp(file,{limitInputPixels:268402689}).timeout({seconds:120}).rotate();
+   await encoding.apply(source)
     // onepixel keeps standard DZI level numbers (maxLevel=ceil(log2(longest))).
     .tile({size:512,overlap:0,depth:'onepixel',layout:'dz',container:'fs'}).toFile(path.join(staging,'image'));
    let bytes=0;

@@ -44,6 +44,8 @@ import { recordProfilerRender } from '../utils/perfTelemetry';
 import { captureViewportCullEntries, cullViewportEntries, CULL_HIDE_SCREEN, viewportQueryRect } from '../utils/viewport-culling';
 import { paintScreenLayer } from '../utils/canvas-screen-layer';
 import { createImportRevealController, type ImportRevealRequest } from '../utils/importReveal';
+import { useProgressiveMount } from '../hooks/useProgressiveMount';
+import { setImageLODGestureActive } from '../utils/imageProxy';
 
 /** 点阵间距（世界单位）。与旧 SVG pattern 的 20×20 一致。 */
 const BACKDROP_DOT_WORLD = 20;
@@ -152,6 +154,11 @@ interface MainCanvasProps {
     importRevealQueueRef?: React.MutableRefObject<ImportRevealRequest | null>;
     importRevealScope?: string;
     isImportRevealBusy?: () => boolean;
+    /**
+     * 文档载入版本号：只有它变化时，首屏挂载才摊到多帧。
+     * 缩放回总览同样会让可见集从 1 涨到上千，但那必须整屏立刻到位。
+     */
+    documentRevision?: unknown;
 }
 
 const MainCanvasBase: React.FC<MainCanvasProps> = ({
@@ -220,6 +227,7 @@ const MainCanvasBase: React.FC<MainCanvasProps> = ({
     importRevealQueueRef,
     importRevealScope = '',
     isImportRevealBusy,
+    documentRevision,
 }) => {
     // 相机来源：有 store 时用节流后的渲染态，否则保持旧的 props 行为（向后兼容）。
     const fallbackViewport = useMemo(
@@ -235,6 +243,13 @@ const MainCanvasBase: React.FC<MainCanvasProps> = ({
     const elementZoomRef = useRef(viewportZoom);
     if (!viewport.transient) elementZoomRef.current = viewportZoom;
     const elementZoom = viewport.transient ? elementZoomRef.current : viewportZoom;
+
+    // 换档闸门：手势中禁止升档，结束那一刻也不要让上千张图在同一帧一起升档。
+    // 结束时的批量升档正是 pending 堆到 300+ 的来源（见 utils/imageProxy 的闸门注释）。
+    useEffect(() => {
+        setImageLODGestureActive(viewport.transient);
+    }, [viewport.transient]);
+    useEffect(() => () => setImageLODGestureActive(false), []);
 
     // 拖动会话来源（P1-B）：有通道时拖动中的元素按"起始位置 + 位移"呈现，文档状态不动。
     const dragSession = useCanvasDragSessionSnapshot(dragSessionStore);
@@ -413,6 +428,8 @@ const MainCanvasBase: React.FC<MainCanvasProps> = ({
     const backdropRef = useRef<HTMLDivElement | null>(null);
     const screenGridRef = useRef<HTMLDivElement | null>(null);
     const cullEntriesRef = useRef<ReturnType<typeof captureViewportCullEntries>>([]);
+    /** 上一次抓取裁剪快照时的呈现数组引用；同引用说明 DOM 节点没换，无需重抓。 */
+    const cullSnapshotRef = useRef<readonly Element[] | null>(null);
     const runLiveCullRef = useRef<() => void>(() => {});
     runLiveCullRef.current = () => {
         const group = viewportGroupRef.current;
@@ -472,7 +489,14 @@ const MainCanvasBase: React.FC<MainCanvasProps> = ({
         if (!viewportGroupRef.current || !viewportStore) return;
         // Read all metadata before any display writes. Camera-only frames reuse
         // this snapshot instead of walking HTML/3D card descendants every frame.
-        cullEntriesRef.current = captureViewportCullEntries(viewportGroupRef.current);
+        //
+        // 呈现数组引用没变就说明这一批 DOM 还是上次那批（React 复用了节点），
+        // 再走一次 querySelectorAll 只会白建上千个对象喂给 GC——平移期间恰好
+        // 是这种高频"提交但内容不变"的情形。
+        if (cullSnapshotRef.current !== visiblePresentElements) {
+            cullSnapshotRef.current = visiblePresentElements;
+            cullEntriesRef.current = captureViewportCullEntries(viewportGroupRef.current);
+        }
         runLiveCullRef.current();
     });
 
@@ -584,15 +608,22 @@ const MainCanvasBase: React.FC<MainCanvasProps> = ({
         isElementVisible,
     ]);
 
+    /**
+     * 首屏闸门：文档载入（空画布 → 1000 张）时不要一次挂满。
+     * 一次性挂 1000 个节点是 100ms 级长任务，用户看到的是"打开要等"；摊到多帧后
+     * 首帧先出视口内一批，其余在几帧内补齐。平移/拖拽期间闸门关闭，保持全量同步。
+     */
+    const mountedElements = useProgressiveMount<Element>(visibleElements, { chunk: 40, enabled: !isDraggingElements, resetToken: documentRevision });
+
     /** 渲染层：可见子集 + 拖动位移 + 变换预览。三个通道都不在场时与 visibleElements 同引用。 */
     const visiblePresentElements = useMemo(() => {
         const base = translateImageBatch || presentElements === elements
-            ? visibleElements
-            : applyDragPreview(visibleElements, dragElementIds, dragOffset);
+            ? mountedElements
+            : applyDragPreview(mountedElements, dragElementIds, dragOffset);
         // P1-1：可见子集是从**视口索引**取的（手势前那份几何），所以变换预览必须叠在它之后 ——
         // 这样"正在被缩放的那张卡片"才会按新几何画出来，而其余卡片照旧拿原引用跳过重绘。
         return applyGesturePreview(base, transformPreview);
-    }, [visibleElements, presentElements, elements, dragElementIds, dragOffset, translateImageBatch, transformPreview]);
+    }, [mountedElements, presentElements, elements, dragElementIds, dragOffset, translateImageBatch, transformPreview]);
 
     const importRevealLayerRef = useRef<HTMLDivElement | null>(null);
     const importRevealControllerRef = useRef<ReturnType<typeof createImportRevealController> | null>(null);

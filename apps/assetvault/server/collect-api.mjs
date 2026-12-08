@@ -7,7 +7,10 @@ import {createHash} from 'node:crypto';
 const ROUTES = new Set([
   '/api/collect/status', '/api/collect/rules', '/api/collect/run',
   '/api/collect/runs', '/api/collect/pending', '/api/collect/pending/ack',
+  '/api/collect/search',
 ]);
+/** 并行搜「全部图片站」时的站点上限：再多也只是把同一个关键词撒给长尾站。 */
+const SEARCH_ALL_MAX = 12;
 
 function send(res, status, data) {
   res.writeHead(status, {'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store'});
@@ -37,7 +40,7 @@ function guard(req) {
 
 const text = value => typeof value === 'string' ? value : '';
 
-export function createCollectApi({rules, runner, pending, scheduler, storage,platformEnabled=()=>true} = {}) {
+export function createCollectApi({rules, runner, pending, scheduler, storage, search = null, platformEnabled=()=>true} = {}) {
   if (!rules || !runner || !pending) throw Error('采集接口缺少规则仓库 / 执行器 / 待合并队列');
   const running = new Set();
 
@@ -94,6 +97,58 @@ export function createCollectApi({rules, runner, pending, scheduler, storage,pla
           return true;
         }
         send(res, 405, {error: '不支持的请求方式'});
+        return true;
+      }
+
+      // 关键词搜图（AI / MCP 用）：与「采集」共用同一套站点适配器，不另写抓取逻辑。
+      // platform 省略或传 all 时并行搜所有已启用的图片站，单站失败只写进 warnings。
+      if (u.pathname === '/api/collect/search') {
+        if (method !== 'POST') { send(res, 405, {error: '只支持 POST'}); return true; }
+        if (typeof search !== 'function') { send(res, 503, {error: '当前服务没有接入采集搜索，请重启工作台'}); return true; }
+        const input = await readBody(req);
+        const query = text(input.query).trim().slice(0, 300);
+        if (!query) { send(res, 400, {error: '采集关键词不能为空'}); return true; }
+        const limit = Math.max(1, Math.min(60, Number(input.limit) || 12));
+        const wanted = text(input.platform).trim() || 'all';
+        // 音乐 / 短视频站和图站共用这套适配器，但「找图」只该搜图片站（media:'image'）。
+        const media = text(input.media).trim() === 'video' ? 'video' : 'image';
+        const sites = COLLECT_PLATFORMS.filter(item => item.searchable && item.media === media && platformEnabled(item.id));
+        if (wanted !== 'all') {
+          if (!sites.some(item => item.id === wanted)) {
+            send(res, 400, {error: `不支持的图片平台 ${wanted}；可用：${sites.map(item => item.id).join(', ')}`});
+            return true;
+          }
+          send(res, 200, await search(wanted, {query, limit, cursor: text(input.cursor) || null}));
+          return true;
+        }
+        const batch = sites.slice(0, SEARCH_ALL_MAX);
+        const settled = await Promise.allSettled(batch.map(site => search(site.id, {query, limit, signal: AbortSignal.timeout(20_000)})));
+        const seen = new Set();
+        const items = [], warnings = [], sources = [];
+        settled.forEach((result, index) => {
+          const site = batch[index];
+          if (result.status !== 'fulfilled') {
+            const message = String(result.reason?.message || result.reason || '搜索失败');
+            sources.push({platform: site.id, label: site.label, error: message});
+            warnings.push(`${site.label}：${message}`);
+            return;
+          }
+          const list = Array.isArray(result.value?.items) ? result.value.items : [];
+          sources.push({platform: site.id, label: site.label, count: list.length});
+          for (const item of list) {
+            if (!item?.uid || seen.has(item.uid)) continue;
+            seen.add(item.uid);
+            items.push(item);
+          }
+          if (Array.isArray(result.value?.warnings)) warnings.push(...result.value.warnings);
+        });
+        send(res, 200, {
+          platform: 'all',
+          query,
+          items: items.slice(0, 60),
+          sources,
+          warnings: warnings.slice(0, 12),
+        });
         return true;
       }
 

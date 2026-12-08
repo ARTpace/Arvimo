@@ -36,6 +36,7 @@
 - [顶部结果工具栏：现状盘点与离线对照](result-toolbar-audit.md)
 
 - [资产库与画布性能、交互优化开发方案](library-canvas-performance-plan.md)
+- [画布性能与加载体感优化方案（2026-12-07 实测）](canvas-perf-ux-plan.md)
 - [资产加载优化](loading-optimization.md)
 - [系统资源优化](resource-optimization.md)
 - [交互流畅度](interaction-smoothness.md)

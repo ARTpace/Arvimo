@@ -247,9 +247,66 @@ const HotkeysSection: React.FC<SettingsSectionProps> = ({ kernel, language }) =>
     </div>
   </div>;
 };
+/**
+ * 高清画质：无损 / 有损。
+ *
+ * 真正干活的是本机服务端的金字塔生成器（apps/assetvault/server/image-detail.mjs），
+ * 所以这里读写的是 /api/local/detail-settings，不放在渲染层的偏好里。
+ * 实测（16000×12000 PNG）：无损 2587ms / 51MB，有损 q92 1718ms / 14MB。
+ * 切换只影响之后生成的图，已经建好的那份保持原档。
+ */
+const DetailQualitySection: React.FC<SettingsSectionProps> = ({ language }) => {
+  const zho = language === 'zho';
+  const [lossy, setLossy] = useState<boolean | null>(null);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    fetch('/api/local/detail-settings')
+      .then(response => (response.ok ? response.json() : Promise.reject(Error(`HTTP ${response.status}`))))
+      .then(data => { if (live) setLossy(Boolean(data?.lossy)); })
+      .catch(() => { if (live) setError(zho ? '当前环境读不到高清设置' : 'Detail settings unavailable'); });
+    return () => { live = false; };
+  }, [zho]);
+  const choose = (value: string) => {
+    if (busy || lossy === null || (value === 'lossy') === lossy) return;
+    setBusy(true); setError('');
+    fetch('/api/local/detail-settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lossy: value === 'lossy' }),
+    })
+      .then(response => (response.ok ? response.json() : Promise.reject(Error(`HTTP ${response.status}`))))
+      .then(data => setLossy(Boolean(data?.lossy)))
+      .catch(() => setError(zho ? '保存失败' : 'Save failed'))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <SectionBlock title={zho ? '高清大图' : 'High-resolution images'}>
+      <SettingsRow label={zho ? '放大后的清晰度' : 'Zoomed detail quality'}>
+        <Segmented
+          options={[
+            { value: 'lossless', label: zho ? '无损' : 'Lossless' },
+            { value: 'lossy', label: zho ? '有损（更快）' : 'Lossy (faster)' },
+          ]}
+          active={lossy === null ? '' : (lossy ? 'lossy' : 'lossless')}
+          onSelect={choose}
+        />
+      </SettingsRow>
+      <div className="px-0.5 text-[11px] leading-relaxed text-neutral-500">
+        {zho
+          ? '有损档生成速度快约三分之一、缓存占用小到三分之一左右，代价是放大到 100% 不再逐像素无损；无损档与源图完全一致。切换只影响之后生成的高清图，已经生成过的保持原样。'
+          : 'Lossy builds about a third faster and takes roughly a third of the cache, but is no longer pixel-exact at 100%. Switching only affects images built afterwards.'}
+      </div>
+      {error && <div className="px-0.5 text-[11px] text-amber-400/80" role="status">{error}</div>}
+    </SectionBlock>
+  );
+};
+
 const SECTIONS: { id: string; navPriority: number; label: (language: 'en' | 'zho') => string; component: React.FC<SettingsSectionProps> }[] = [
   { id: 'ai', navPriority: 0, label: lang => (lang === 'zho' ? 'Gemini 密钥' : 'Gemini API Key'), component: CoreAiSection },
   { id: 'general', navPriority: 40, label: lang => (lang === 'zho' ? '通用' : 'General'), component: GeneralSection },
+  { id: 'detail', navPriority: 30, label: lang => (lang === 'zho' ? '高清大图' : 'High-res images'), component: DetailQualitySection },
   { id: 'hotkeys', navPriority: 10, label: lang => (lang === 'zho' ? '快捷键' : 'Hotkeys'), component: HotkeysSection },
 ];
 

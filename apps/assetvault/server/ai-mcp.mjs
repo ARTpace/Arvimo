@@ -5,7 +5,9 @@
 // 列举、工具调用、资源读取加起来不到百行，不值得为此引入依赖树。
 //
 // 关键设计：
-//  - 只暴露 8 个语义化工具，不把 100+ 个 /api 路由 1:1 映射进工具列表（吃上下文、易选错）。
+//  - 只暴露语义化工具，不把 100+ 个 /api 路由 1:1 映射进工具列表（吃上下文、易选错）。
+//  - 检索类工具（search_library / semantic_search）传 images: true 时把命中的图片作为
+//    MCP image 内容块回传，客户端才能直接展示或转发，而不是只拿到一个本地路径。
 //  - 搜索结果在常驻进程里缓存，返回给模型的是紧凑摘要 + handle；入队时用 handle 换回完整
 //    model 对象，避免把大段原始 JSON 塞进对话。这正是「长驻有状态」相对 CLI 的优势。
 //  - 下载一律立即返回任务 ID，不阻塞等待（转换可能跑 30 分钟，客户端会超时）。
@@ -133,9 +135,44 @@ const TOOLS = [
         sortOrder: {type: 'string', enum: ['asc', 'desc']},
         limit: {type: 'integer', minimum: 1, maximum: 50, description: '默认 20'},
         offset: {type: 'integer', minimum: 0, description: '翻页偏移'},
+        images: {type: 'boolean', description: '是否把命中的图片作为图片内容回传（默认 false，只回文字与路径）'},
+        imageLimit: {type: 'integer', minimum: 1, maximum: 4, description: '最多回传几张图，默认 2'},
       },
     },
     annotations: {...readOnly, openWorldHint: false},
+  },
+  {
+    name: 'semantic_search',
+    description: '按语义（自然语言描述）在本地资产库里找图，不需要精确关键词，例如「雨夜的森林小路」「室内设计效果图」。返回 uid / 名称 / 本地绝对路径 filePath；传 images: true 时会把命中的图片本身作为图片内容一并返回，可直接展示或转发给用户。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        q: {type: 'string', description: '自然语言描述，中文可用'},
+        limit: {type: 'integer', minimum: 1, maximum: 50, description: '默认 12'},
+        images: {type: 'boolean', description: '是否回传图片内容（默认 false）'},
+        imageLimit: {type: 'integer', minimum: 1, maximum: 4, description: '最多回传几张图，默认 2'},
+      },
+      required: ['q'],
+    },
+    annotations: {...readOnly, openWorldHint: false},
+  },
+  {
+    name: 'search_images',
+    description: '在在线图片站按关键词找图（小红书、花瓣、Pexels、Pixiv、Wallhaven、站酷、Pinterest 等）。不传 platform 时并行搜所有已启用的图片站，结果按 uid 去重。返回名称 / 作者 / 原图地址 / 来源页面；传 images: true 时把缩略图作为图片内容一并返回，可直接展示或转发给用户。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        q: {type: 'string', description: '关键词，中文可用'},
+        platform: {type: 'string', description: '图片站 id（如 xiaohongshu / huaban / pexels / pixiv / wallhaven / zcool / pinterest）；省略或 all 表示全部可用站'},
+        media: {type: 'string', enum: ['image', 'video'], description: '默认 image（图片站）；video 搜视频素材站'},
+        limit: {type: 'integer', minimum: 1, maximum: 60, description: '默认 12'},
+        cursor: {type: 'string', description: '翻页游标，取上一次返回的 next'},
+        images: {type: 'boolean', description: '是否回传图片内容（默认 false）'},
+        imageLimit: {type: 'integer', minimum: 1, maximum: 4, description: '最多回传几张图，默认 2'},
+      },
+      required: ['q'],
+    },
+    annotations: {...readOnly, openWorldHint: true},
   },
   {
     name: 'list_collections',
@@ -390,6 +427,45 @@ async function toolSearchLibrary(args) {
   };
 }
 
+async function toolSemanticSearch(args) {
+  const data = await client.semanticSearch({q: args.q, limit: args.limit});
+  const items = Array.isArray(data?.items) ? data.items : [];
+  return {
+    q: data?.q ?? args.q,
+    model: data?.model || null,
+    total: data?.total ?? 0,
+    count: items.length,
+    items: items.map(compactLibraryItem),
+    uids: (Array.isArray(data?.uids) ? data.uids : items.map(row => row?.uid).filter(Boolean)).slice(0, 50),
+    hint: 'items[].filePath 是本机绝对路径；要把图片发给用户就在同一次调用里传 images: true。',
+  };
+}
+
+function compactImageItem(raw) {
+  const item = pick(raw, [
+    'uid', 'platform', 'name', 'author', 'thumbnail', 'url', 'pageUrl',
+    'assetType', 'license', 'width', 'height',
+  ]);
+  if (Array.isArray(raw?.tags)) item.tags = raw.tags.slice(0, 8);
+  return item;
+}
+
+async function toolSearchImages(args) {
+  const data = await client.searchImages({
+    platform: args.platform || 'all', q: args.q, limit: args.limit, cursor: args.cursor, media: args.media,
+  });
+  const items = Array.isArray(data?.items) ? data.items : [];
+  return {
+    platform: data?.platform || args.platform || 'all',
+    count: items.length,
+    next: data?.next || null,
+    ...(Array.isArray(data?.sources) ? {sources: data.sources} : {}),
+    warnings: Array.isArray(data?.warnings) ? data.warnings : [],
+    items: items.slice(0, 60).map(compactImageItem),
+    hint: 'items[].url 是原图地址、pageUrl 是来源页面；要把图片发给用户就在同一次调用里传 images: true。',
+  };
+}
+
 async function toolListCollections() {
   const data = await client.listCollections();
   const rows = Array.isArray(data?.collections) ? data.collections : [];
@@ -488,6 +564,8 @@ const HANDLERS = {
   })),
   list_library: toolListLibrary,
   search_library: toolSearchLibrary,
+  semantic_search: toolSemanticSearch,
+  search_images: toolSearchImages,
   list_collections: toolListCollections,
   manage_collection: toolManageCollection,
   tag_assets: toolTagAssets,
@@ -499,11 +577,33 @@ const HANDLERS = {
   })),
 };
 
+/**
+ * 把检索结果里的缩略图读成 MCP image 内容块。单张失败只少一张图，不影响文字结果；
+ * 总大小有上限，避免一次工具调用把几 MB base64 塞进对话。
+ */
+async function imageBlocks(value, args) {
+  const items = Array.isArray(value?.items) ? value.items : [];
+  const wanted = Math.min(4, Math.max(1, Number(args?.imageLimit) || 2));
+  const blocks = [];
+  for (const item of items) {
+    if (blocks.length >= wanted) break;
+    const url = item?.thumbnail || item?.previewUrl || item?.url;
+    if (!url) continue;
+    try {
+      const shot = await client.fetchImage(url);
+      blocks.push({type: 'image', data: shot.data, mimeType: shot.mimeType});
+    } catch { /* 图片读不到时文字结果仍然有效 */ }
+  }
+  return blocks;
+}
+
 async function callTool(name, args) {
   const handler = HANDLERS[name];
   if (!handler) throw new Error(`未知工具 ${name}`);
   const value = await handler(args || {});
-  return {content: [{type: 'text', text: JSON.stringify(value, null, 2)}]};
+  const content = [{type: 'text', text: JSON.stringify(value, null, 2)}];
+  if (args?.images === true) content.push(...await imageBlocks(value, args));
+  return {content};
 }
 
 // ---------------------------------------------------------------- 协议处理
@@ -558,7 +658,7 @@ async function handle(message) {
           protocolVersion,
           capabilities: {tools: {listChanged: false}, resources: {listChanged: false}, logging: {}},
           serverInfo: SERVER_INFO,
-          instructions: 'AssetVault 本地 3D 资产工作台。先调用 get_capabilities 确认服务已启动（其中 storage.engine 说明资产库内核是否在跑）；search_assets 找在线资产、handle 交给 enqueue_download、get_jobs 查进度；search_library 检索本地资产库，list_collections / manage_collection 管理合集，tag_assets 批量打标评分。下载不需要额外授权标志；写操作（合集、打标等）仍需传 confirm: true。',
+          instructions: 'AssetVault 本地资产工作台。先调用 get_capabilities 确认服务已启动（其中 storage.engine 说明资产库内核是否在跑）；search_assets 找在线 3D 资产、handle 交给 enqueue_download、get_jobs 查进度；search_library 按关键词/tag 检索本地库，semantic_search 按自然语言描述找图，search_images 在在线图片站（小红书 / 花瓣 / Pexels / Pixiv / Wallhaven / 站酷 / Pinterest 等）找图；检索类工具传 images: true 时会把命中的图片作为图片内容回传，用户说「找张图发给我」时用它。list_collections / manage_collection 管理合集，tag_assets 批量打标评分。下载不需要额外授权标志；写操作（合集、打标等）仍需传 confirm: true。',
         });
       }
       case 'ping':

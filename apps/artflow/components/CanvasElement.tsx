@@ -7,12 +7,12 @@ import { getElementBounds } from '../utils/canvasUtils';
 import { getMaterializedCardComponent, getMaterializedCardPluginId } from '../plugin-runtime/renderer-materialization';
 import { PluginErrorBoundary } from '../plugin-runtime/plugin-error-boundary';
 import { ExtensionNodeCard } from './ExtensionNodeCard';
-import { useImageLOD, resolveImageRenderRequirement, isSameImageRenderRequirement } from '../utils/imageProxy';
+import { useImageLOD, resolveImageRenderRequirement, isSameImageRenderRequirement, isImageLODGestureActive } from '../utils/imageProxy';
 import { usePreparedImageSource } from '../utils/usePreparedImageSource';
 import { isImageSourceReady, warmImageSources } from '../utils/imageWarmCache';
 import { recordProfilerRender } from '../utils/perfTelemetry';
 import type { CanvasViewportStore } from '../utils/viewport-store';
-import { detailBase, overviewSource } from '../utils/image-detail';
+import { detailBase, detailPreviewSource, overviewSource } from '../utils/image-detail';
 import { ImageDetailLayer } from './ImageDetailLayer';
 
 interface ImageCanvasElementProps {
@@ -35,13 +35,15 @@ const ImageCanvasElement: React.FC<ImageCanvasElementProps> = ({
   const clipPath = element.borderRadius && element.borderRadius > 0 ? `url(#clip-${element.id})` : undefined;
   const screenLongest=Math.max(element.width,element.height)*zoom*(typeof window==='undefined'?1:window.devicePixelRatio||1);
   const thumbnailHref=element.thumbnailHref?overviewSource(element.thumbnailHref,screenLongest):undefined;
+  // 放大到高清还没就绪的那段时间，用 2048 的过渡底图顶住清晰度（见 detailPreviewSource）。
+  const previewHref=detailPreviewSource(element.href,screenLongest)??element.href;
   const desiredImage = useImageLOD(element.id, {
     zoom,
     // 原图准入按"屏幕像素"判定，所以必须把世界尺寸交给 LOD 层。
     width: element.width,
     height: element.height,
     isInteracting,
-    href: element.href,
+    href: previewHref,
     thumbnailHref,
     mediumHref: element.mediumHref,
     originalHref: detailBase(element.originalHref || element.href) ? undefined : element.originalHref,
@@ -52,11 +54,11 @@ const ImageCanvasElement: React.FC<ImageCanvasElementProps> = ({
   // through a shared bounded queue, retaining the previous image until ready.
   const { src: imageSource, tier: imageLodTier, loadState } = usePreparedImageSource({
     elementId: element.id,
-    baseSrc: element.href,
+    baseSrc: previewHref,
     desired: desiredImage,
     fallback: thumbnailHref
       ? { src: thumbnailHref, tier: 'thumbnail' }
-      : { src: element.href, tier: 'standard' },
+      : { src: previewHref, tier: 'standard' },
   });
   // 采样模式来自与 memo 共用的判定（见 resolveImageRenderRequirement），
   // 不再就地写 zoom 比较 —— 否则 memo 漏掉这个变化时样式会永远停在旧值。
@@ -77,8 +79,9 @@ const ImageCanvasElement: React.FC<ImageCanvasElementProps> = ({
   useEffect(() => () => {
     // Only keep an actual thumbnail warm across cull/remount. Standard/full-size
     // sources are handled by the bounded preparation queue, not a second decoded cache.
+    // 手势中不预热：总览平移会不停卸载卡片，此时再发起解码只会和光栅抢 GPU。
     if (imageLodTier === 'thumbnail' && imageSource !== element.originalHref) {
-      warmImageSources([imageSource]);
+      warmImageSources([imageSource], { gestureActive: isImageLODGestureActive() });
     }
   }, [imageSource, imageLodTier, element.originalHref]);
 
@@ -386,6 +389,8 @@ export const CanvasElement = React.memo(CanvasElementBase, (prev, next) => {
     if(prev.element.type==='image'&&prev.element.thumbnailHref){
         const edge=Math.max(prev.element.width,prev.element.height)*(typeof window==='undefined'?1:window.devicePixelRatio||1);
         if(overviewSource(prev.element.thumbnailHref,edge*prev.zoom)!==overviewSource(prev.element.thumbnailHref,edge*next.zoom))return false;
+        // 过渡底图会在屏幕最长边越过阈值时换成 2048 版本，比较器必须认可这次换源。
+        if(detailPreviewSource(prev.element.href,edge*prev.zoom)!==detailPreviewSource(prev.element.href,edge*next.zoom))return false;
     }
     if(prev.element.type==='image' && detailBase(prev.element.originalHref||prev.element.href)){
         const dpr=typeof window==='undefined'?1:Math.min(2,window.devicePixelRatio||1);

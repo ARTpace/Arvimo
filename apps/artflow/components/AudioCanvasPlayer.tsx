@@ -142,43 +142,56 @@ export const AudioCanvasPlayer: React.FC<AudioCanvasPlayerProps> = ({ element, i
 
     return (
         <div data-audio-player data-selected={isSelected || undefined}
-            className="w-full h-full rounded-lg border p-3 flex items-center gap-3 select-none cursor-grab active:cursor-grabbing"
-            style={{ background: 'var(--bp-card-bg, #18181b)', color: 'var(--bp-text-primary, #fff)', borderColor: 'var(--bp-border, #444)' }}
+            className="w-full h-full rounded-2xl border px-3 py-2.5 flex items-center gap-3 select-none cursor-grab active:cursor-grabbing group"
+            style={{
+                background: 'var(--bp-card-bg, #18181b)',
+                color: 'var(--bp-text-primary, #fff)',
+                borderColor: isSelected ? accent : 'var(--bp-border, #444)',
+                boxShadow: '0 10px 30px rgba(0,0,0,0.38)',
+            }}
             draggable={false}>
             <audio ref={audioRef} src={element.href} preload="none" />
-            {/* No cover is supplied by AudioElement: use an honest, quiet music glyph. */}
-            <div aria-hidden="true" className="w-12 h-12 shrink-0 rounded-md flex items-center justify-center"
-                style={{ background: 'var(--bp-surface, rgba(127,127,127,0.08))', color: accent }}>
-<BpIcon name="element.audio" size={24} strokeWidth={1.5} />
-            </div>
-            <div className="flex-1 min-w-0 flex flex-col gap-1.5">
-                <div className="truncate text-xs font-medium" title={element.name || 'Audio Track'}>{element.name || 'Audio Track'}</div>
-                <div data-audio-controls className="flex flex-col gap-1 cursor-default" {...controlEvents}>
-                    <input ref={progressInputRef} aria-label="播放进度" type="range" min={0} max={duration || 100}
-                        step={0.1} defaultValue={0} onChange={handleSeek}
-                        className="w-full h-1 rounded-full cursor-pointer" style={{ accentColor: accent }} />
-                    <div className="flex items-center justify-between gap-2">
-                        <div className="flex items-center gap-1.5 shrink-0">
-                            <button type="button" onClick={togglePlay} aria-label={isPlaying ? '暂停' : '播放'}
-                                className="w-7 h-7 rounded-full flex items-center justify-center cursor-pointer" style={{ background: accent, color: 'var(--bp-card-bg, #18181b)' }}>
-                                {isPlaying ? <BpIcon name="ui.pause" size={12} />
-                                    : <BpIcon name="ui.play" size={12} />}
-                            </button>
-                            <span className="text-[10px] tabular-nums opacity-60"><span ref={currentTimeLabelRef}>0:00</span> / {formatTime(duration)}</span>
-                        </div>
-                        <div className="flex items-center gap-1 min-w-0">
-                            <button type="button" onClick={cyclePlaybackRate} aria-label="切换播放倍速" className="text-[10px] px-1 py-1 cursor-pointer">{playbackRate}x</button>
-                            <button type="button" onClick={toggleLoop} aria-label="循环播放" aria-pressed={isLooping}
-                                className="p-1 cursor-pointer" style={{ color: isLooping ? accent : 'inherit', opacity: isLooping ? 1 : 0.5 }}>
-                                <BpIcon name="ui.loop" size={13} strokeWidth={1.7} />
-                            </button>
-                            <button type="button" onClick={toggleMute} aria-label={isMuted ? '取消静音' : '静音'} aria-pressed={isMuted} className="p-1 cursor-pointer">
-                                <BpIcon name={isMuted || volume === 0 ? 'ui.volume-off' : 'ui.volume'} size={13} strokeWidth={1.7} />
-                            </button>
-                            <input aria-label="音量" type="range" min="0" max="1" step="0.05" value={isMuted ? 0 : volume}
-                                onChange={handleVolumeChange} className="w-12 min-w-0 h-1 cursor-pointer" style={{ accentColor: accent }} />
-                        </div>
-                    </div>
+            {/* 单一主控：播放键是这一张卡唯一的高饱和元素 */}
+            <button type="button" onClick={togglePlay} aria-label={isPlaying ? '暂停' : '播放'}
+                className="grid h-10 w-10 shrink-0 place-items-center rounded-full cursor-pointer transition-transform hover:scale-[1.03] active:scale-95"
+                style={{ background: accent, color: 'var(--bp-card-bg, #18181b)' }}>
+                {isPlaying ? <BpIcon name="ui.pause" size={15} />
+                    : <BpIcon name="ui.play" size={15} />}
+            </button>
+
+            <div className="flex-1 min-w-0 flex flex-col gap-1.5 cursor-default" data-audio-controls {...controlEvents}>
+                <div className="flex items-baseline justify-between gap-2 min-w-0">
+                    <span className="truncate text-xs font-medium" title={element.name || 'Audio Track'}>{element.name || 'Audio Track'}</span>
+                    <span className="shrink-0 text-[10px] tabular-nums" style={{ color: 'var(--bp-text-muted, rgba(255,255,255,0.55))' }}>
+                        <span ref={currentTimeLabelRef}>0:00</span> / {formatTime(duration)}
+                    </span>
+                </div>
+
+                <input ref={progressInputRef} aria-label="播放进度" type="range" min={0} max={duration || 100}
+                    step={0.1} defaultValue={0} onChange={handleSeek}
+                    className="w-full h-1 rounded-full cursor-pointer" style={{ accentColor: accent }} />
+
+                {/* 次要控制：hover / 选中才出现，平时只留一条干净的进度 */}
+                <div className={`flex items-center gap-1.5 transition-opacity duration-150 ${isSelected
+                    ? 'opacity-100'
+                    : 'opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto'}`}>
+                    <button type="button" onClick={cyclePlaybackRate} aria-label="切换播放倍速"
+                        className="h-5 rounded px-1 text-[10px] tabular-nums transition-colors hover:bg-white/10"
+                        style={{ color: playbackRate === 1 ? 'var(--bp-text-muted, rgba(255,255,255,0.55))' : accent }}>
+                        {playbackRate}x
+                    </button>
+                    <button type="button" onClick={toggleLoop} aria-label="循环播放" aria-pressed={isLooping}
+                        className="grid h-5 w-5 place-items-center rounded transition-colors hover:bg-white/10"
+                        style={{ color: isLooping ? accent : 'var(--bp-text-muted, rgba(255,255,255,0.55))' }}>
+                        <BpIcon name="ui.loop" size={13} strokeWidth={1.7} />
+                    </button>
+                    <button type="button" onClick={toggleMute} aria-label={isMuted ? '取消静音' : '静音'} aria-pressed={isMuted}
+                        className="grid h-5 w-5 place-items-center rounded transition-colors hover:bg-white/10"
+                        style={{ color: 'var(--bp-text-muted, rgba(255,255,255,0.55))' }}>
+                        <BpIcon name={isMuted || volume === 0 ? 'ui.volume-off' : 'ui.volume'} size={13} strokeWidth={1.7} />
+                    </button>
+                    <input aria-label="音量" type="range" min="0" max="1" step="0.05" value={isMuted ? 0 : volume}
+                        onChange={handleVolumeChange} className="w-16 min-w-0 h-1 cursor-pointer" style={{ accentColor: accent }} />
                 </div>
             </div>
         </div>

@@ -96,6 +96,7 @@ import {createSimilarAssets} from './similar-assets.js';
 import {createSettingsPanel} from './settings-panel.js';
 import {createAutostartCard} from './desktop-settings.js';
 import {createAppearanceCard, applyAppearance, readAppearance} from './appearance.js';
+import {createAccountSettingsCard} from './account-settings.js';
 import {createCloudSyncCard} from './cloud-sync.js';
 // 外观要在首帧之前落地：等设置面板构造完再应用，用户会先看到一眼默认底色再跳到自己的壁纸。
 applyAppearance(readAppearance(window.localStorage));
@@ -587,7 +588,7 @@ function discoveryIdentity(){
   const user=r.ok?(await r.json()).user:null;return user?.name&&user.createdAt?[user.name,user.createdAt]:null;
  }).finally(()=>{discoveryIdentityRequest=null;});
 }
-const feed=createDiscoveryFeed({refreshStatus:()=>renderStatus(),resultStorage:storage,resultScope:()=>[state.platform,state.mode,state.modelOnly,$("#asset-query").value.trim(),$("#online-sort").value,$("#unified-category").value,$("#online-category-group").value,mergedFilters?.kinds?.(),state.pageSize],resultIdentity:discoveryIdentity,$,toast,state,persist,renderGrid,refreshPictureStatus:()=>view.syncPictureMore(),mergeModels,describeArt:request=>artstation.describe(request),activeModes,showsFeed,feedEnabled,adoptPlatform,searchHistoryUI:()=>searchHistory,resolveArtworkLink:url=>resolveArtworkLink(url),routeTo:route,readRequest:mode=>readRequest(mode),clearSearchTimer:()=>clearTimeout(searchTimer),feedError:feedErrorMessage,markQueryActive:()=>{hadQuery=true;}});
+const feed=createDiscoveryFeed({refreshStatus:()=>renderStatus(),resultStorage:storage,resultScope:()=>[state.platform,state.mode,state.modelOnly,$("#asset-query").value.trim(),$("#online-sort").value,$("#unified-category").value,$("#online-category-group").value,mergedFilters?.kinds?.(),state.pageSize],resultIdentity:discoveryIdentity,$,toast,state,persist,renderGrid,refreshPictureStatus:()=>view.syncPictureMore(),schedulePictureMoreAfterSettle:()=>view.schedulePictureMoreAfterSettle(),scheduleOnlineMore:()=>requestOnlineMore(),mergeModels,describeArt:request=>artstation.describe(request),activeModes,showsFeed,feedEnabled,adoptPlatform,searchHistoryUI:()=>searchHistory,resolveArtworkLink:url=>resolveArtworkLink(url),routeTo:route,readRequest:mode=>readRequest(mode),clearSearchTimer:()=>clearTimeout(searchTimer),feedError:feedErrorMessage,markQueryActive:()=>{hadQuery=true;}});
 const {requestFeed,startSearch:runSearch,submitLink}=feed;
 let searchMotionToken=0;
 let localSearch,imageSearch,semanticSearch;
@@ -1177,8 +1178,12 @@ function refreshSearchRefinements(){
  const fields=groups.flatMap(group=>[...group.querySelectorAll('select[id],input[type="checkbox"][id]')]);
  if(discover&&state.platform===ALL)fields.push($('#unified-kind'),$('#unified-category'),$('#online-category-group'));
  if(discover&&state.platform==='fab')fields.push($('#fab-cat-tree').dataset.slug?$('#fab-cat-value'):null,$('#fab-seller-value'));
+ // 分类 / 类型只在筛选控件里显示，不再于结果区上方重复成标签：下拉各有「全部…」，
+ // Fab 分类树点同一项即可取消，标签只会变成第二套入口。非分类勾选项（精选、可下载…）保留。
+ const CATEGORY_FIELDS=new Set(['unified-kind','unified-category','online-category-group','fab-cat-value']);
  const chips=fields.filter(Boolean).flatMap(field=>{
   if(field.id.includes('sort')||field.id==='polyfork-class')return [];
+  if(field.tagName==='SELECT'||CATEGORY_FIELDS.has(field.id))return [];
   const check=field.type==='checkbox';
   const baseline=field.options?[...field.options].find(option=>option.defaultSelected)?.value??field.options[0]?.value??'':'';
   if(check?field.checked===field.defaultChecked:field.value===baseline)return [];
@@ -1186,8 +1191,6 @@ function refreshSearchRefinements(){
   const text=check?(field.checked?label:'不限价格'):(field.selectedOptions?.[0]?.textContent||field.value);
   return [{id:field.id,text,clear:()=>{
    if(field.id==='fab-seller-value')return clearFabSeller();
-   if(field.id==='fab-cat-value')return fabCategoryTree.clearCategory();
-   if(field.id==='fab-type')return fabCategoryTree.reset();
    if(check)field.checked=field.defaultChecked;else field.value=baseline;
    field.dispatchEvent(new Event('change',{bubbles:true}));
   }}];
@@ -2323,7 +2326,6 @@ syncSelectionUI=()=>{
 // 主题 / 相近词胶囊已经搬进检索浮层，统一走 createSearchHistory 的 onTerm 回调（见 pickTerm）。
  // 主题拆包助手（A3）：一句话主题 → AI 拆成一组搜索词，点一下即检索。
  const themeInput=$('#asset-query'),themeResults=$('#theme-results');
- themeInput.title='多个搜索词用逗号分隔，例如：house, tree, cart；AI 可将主题拆解成搜索词';
  let themeToken=0;
  themeInput.addEventListener('input',()=>{themeToken++;});
  const BREAK_KEY='av-ai-breakdown';
@@ -2694,14 +2696,29 @@ $('#load-more').onclick=()=>more({more:true});$('#load-all').onclick=()=>more({m
  // 分页行 hidden 时不产生交点，于是「没有下一页」也自动停，不会空转。
  // autoBusy 是必要的：一次加载可能新增上千像素内容，分页行在加载完成前会再次进入视口。
  let autoLoadBusy=false;
- const requestOnlineMore=scrollIdleTask(()=>{
-  if(autoLoadBusy)return;
+ // 没有下一页 / 已到上限：加载前后用同一条判断，结束复查也复用它。
+ const onlineMoreEnded=f=>f.rows.length>=1000||!(f.next||f.pending.length);
+ const onlineMorePossible=()=>{
   const f=composite();
-  if(state.route!=='discover'||f.busy||f.rows.length>=1000||!(f.next||f.pending.length))return;
+  return state.route==='discover'&&!f.busy&&!onlineMoreEnded(f);
+ };
+ const requestOnlineMore=scrollIdleTask(()=>{
+  if(autoLoadBusy||!onlineMorePossible())return;
   const pagination=$('#pagination');
   if(!pagination||pagination.hidden||pagination.getBoundingClientRect().top>window.innerHeight+320)return;
+  const before=composite(),rowsBefore=before.rows.length,cursorBefore=before.next||'',pendingBefore=before.pending.length;
   autoLoadBusy=true;
-  Promise.all([more({more:true})]).catch(()=>{}).finally(()=>{autoLoadBusy=false;});
+  const tasks=more({more:true});
+  // 多源平台 more() 返回 Promise 数组，链接解析只有一路、返回单个 Promise —— 原写法把数组
+  // 当成单个元素塞进 Promise.all，会立刻 resolve，autoLoadBusy 在请求真正结束前就放开了。
+  Promise.all(Array.isArray(tasks)?tasks:[tasks]).catch(()=>{}).finally(()=>{
+   autoLoadBusy=false;
+   // 哨兵只有 1px 且常驻底部，加载期间被 busy 挡掉的那次 isIntersecting 不会再来；
+   // 请求结束仍有下一页就主动复查。行数/游标都没变说明没有进展，停手避免空转。
+   const after=composite();
+   const progressed=after.rows.length>rowsBefore||(after.next||'')!==cursorBefore||after.pending.length!==pendingBefore;
+   if(progressed&&onlineMorePossible())requestOnlineMore();
+  });
  });
  const autoLoad=new IntersectionObserver(entries=>{
   if(entries.some(e=>e.isIntersecting))requestOnlineMore();
@@ -2785,9 +2802,11 @@ const team=visitor?null:createTeamSettings({toast,ask:message=>askConfirm(messag
 // 开机自启只在桌面版存在：浏览器里打开资产库拿不到原生桥，卡片直接不出现（返回 null）。
 const autostart=visitor?null:createAutostartCard({toast});
 const appearance=createAppearanceCard({toast});
+// 本机账号入口默认隐藏，开关在设置「通用」页；卡片同时兜住退出登录，避免藏了入口就退不出去。
+const account=visitor?null:createAccountSettingsCard({toast});
 // 云同步是主机级配置（凭据 + 整库快照），访客不该看到，也不该能触发同步。
 const cloudSync=visitor?null:createCloudSyncCard({toast});
-settingsPanel=createSettingsPanel({$,libraryShortcuts:{getBindings:()=>state.options.libraryShortcuts||{},setBindings:bindings=>{state.options.libraryShortcuts=bindings;persistNow();}},ensureCanvas:enterCanvas,loadAI:()=>aiSettings.load(),updateCard:appUpdates.card,sharing,team,migrate:backupPanel?.card,stores:storePanel?.card,desktop:autostart,appearance,sync:cloudSync,platformCard:createPlatformSettingsCard({settings:platformSettings,toast}),autoSave:commitSettings});
+settingsPanel=createSettingsPanel({$,libraryShortcuts:{getBindings:()=>state.options.libraryShortcuts||{},setBindings:bindings=>{state.options.libraryShortcuts=bindings;persistNow();}},ensureCanvas:enterCanvas,loadAI:()=>aiSettings.load(),updateCard:appUpdates.card,sharing,team,migrate:backupPanel?.card,stores:storePanel?.card,desktop:autostart,account,appearance,sync:cloudSync,platformCard:createPlatformSettingsCard({settings:platformSettings,toast}),autoSave:commitSettings});
  // 高级检索 / 合集：面板自建 DOM，只把命中集合注入 state.queryUids（见 filtered()）。
  // 局域网访客不挂本地库专用入口，避免出现点了却被服务端拒绝的死按钮。
  if(!visitor){

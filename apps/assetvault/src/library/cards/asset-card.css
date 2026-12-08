@@ -182,6 +182,7 @@ body:is([data-route="library"],[data-route="favorites"]) .card-select{opacity:1}
 /* 默认作用域 */
 /* @section part-148 */
 .picture-site-gallery .preview-hit{pointer-events:none}
+.picture-site-gallery .card-media{cursor:zoom-in}
 .picture-site-gallery:not(.gallery) .thumbnail{height:100%!important;object-fit:cover}
 .picture-site-gallery:not(.gallery) .model-card{margin:0!important}/* @endsection */
 /* 默认作用域 */

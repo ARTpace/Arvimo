@@ -274,5 +274,10 @@ export function setupPreviewSidebarToggle(dialog){
  button.innerHTML=dialog.id==='file-preview-dialog'?'<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="4"/><path d="M9 4v16"/></svg>':icon('list');
  // 顺序固定：ⓘ 在折叠键左边，关闭键永远最后。
  group.insertBefore(button,group.querySelector('[data-close]'));
- button.onclick=()=>{const hidden=dialog.classList.toggle('pv-sidebar-hidden');button.setAttribute('aria-expanded',String(!hidden));};
+ button.onclick=()=>{
+  const hidden=dialog.classList.toggle('pv-sidebar-hidden');
+  button.setAttribute('aria-expanded',String(!hidden));
+  // 折叠过渡期间侧栏内容仍有少量可见度；立即 inert，避免焦点 / 点击落进正在消失的面板。
+  for(const panel of dialog.querySelectorAll('.model-details, #file-preview-details'))panel.inert=hidden;
+ };
 }

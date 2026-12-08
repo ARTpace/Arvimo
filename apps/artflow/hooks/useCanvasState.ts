@@ -1,4 +1,4 @@
-import { useSyncExternalStore, useMemo, useCallback, useRef } from 'react';
+import { useSyncExternalStore, useMemo, useCallback, useRef, useState } from 'react';
 import { createCanvasDocumentState } from '../utils/canvas-document-state';
 import { DEFAULT_CANVAS_BACKGROUND } from '../plugin-runtime/ui-theme-settings';
 import type { Board, Element, FrameElement } from '../types';
@@ -24,6 +24,7 @@ export const useCanvasState = () => {
     /** 每次 interaction 的起点；mousemove 只改 elements，mouseup 才生成一条 operation。 */
     const pendingBaseElementsRef = useRef(new Map<string, Element[]>());
     const importHistoryGroupsRef = useRef(new Map<string, { boardId: string; group: CanvasOperationGroup }>());
+    const [documentRevision, setDocumentRevision] = useState(0);
 
     const activeBoard = useMemo(() => boards.find(b => b.id === activeBoardId), [boards, activeBoardId]);
 
@@ -150,6 +151,9 @@ export const useCanvasState = () => {
         pendingBaseElementsRef.current.clear();
         importHistoryGroupsRef.current.clear();
         documentState.replaceProject(normalizedBoards);
+        // 文档载入的唯一信号：渲染层靠它区分"打开/恢复文档"与"缩放回总览"，
+        // 只有前者才值得把首屏挂载摊到多帧。
+        setDocumentRevision(revision => revision + 1);
         return true;
     }, [documentState]);
 
@@ -180,6 +184,7 @@ export const useCanvasState = () => {
         handleUndo,
         handleRedo,
         loadBoardData,
+        documentRevision,
     };
 };
 

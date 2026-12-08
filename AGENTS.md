@@ -40,3 +40,7 @@
 | 画布工具 / 面板 | `apps/artflow/components/`（`DrawingToolbar`、`LayerPanel`、`SelectionToolbar` 等） |
 | 插件系统 | `apps/artflow/plugin-runtime/`、`builtin-plugins/`、`plugins/` |
 | 桌面壳 / IPC | `apps/artflow/main/`、`preload.cjs`、`src-tauri/` |
+
+## 开发版预览源
+
+桌面开发版验收前，在主工作区运行 `Set-Arvimo-DevSource.cmd <当前工作区绝对路径>`。快捷方式会直接启动该工作区的 Tauri、前端和后端，并继续使用主工作区的开发数据；不要再用复制 `app.js` / `app.css` 的方式做预览。

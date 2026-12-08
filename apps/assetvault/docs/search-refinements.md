@@ -11,3 +11,10 @@
 - 普通公开检索复用结果缓存：核验本地账号后，仅按当前平台、模式、关键词、筛选、排序和批量大小匹配；命中先展示摘要，再重新检索。无匹配只显示加载状态；刷新失败保留匹配的卡片，过期响应不覆盖新查询。
 - 本地快照最多 16 项、每项 96 张、总计不超过 1 MB，24 小时后不再恢复。只存散列键和公开展示字段，不存分页、令牌、私有地址或链接解析结果。独立图站缓存不变。
 - 验证：发现缓存、视图与链接用例通过；原有预览动效及安装版外链两条结构断言失败（未改对应实现）。Web 与桌面主包已同步，未启动应用做实机验收。
+
+## 发现页提示与分类标签
+
+- 状态行的警告压成一行摘要：`compactWarnings()` 把「本页 N 个…」按类型合并（成人/无标识 → 已跳过 N 个；无 Marmoset → N 个非 3D 作品仅图片），其它警告只留最新一条，过程提示（本轮跳过 / 没有对应分类 / 没有匹配）不再占行。服务端 warnings 语义未改，`discovery-feed.js` 仍按页累积。
+- 灵动岛布局下警告交给 `showIslandNotice()`，按「去掉数字后的文本」签名去重，续页让 N 变大不重复弹；此时结果区不再重复这一行（`discoveryFeedback({includeWarnings:false})`）。完整搜索布局保留 `#scan-status` 一行降级显示（沿用 role=status / aria-live=polite）。图站 warning 带 `reloadPictureSite` 重试按钮；错误、限流、登录失败仍走原错误分支，不被摘要吞掉。
+- 结果区不再显示分类 / 类型 chip：`refreshSearchRefinements()` 跳过所有 `select` 与 `#unified-kind`、`#unified-category`、`#online-category-group`、`#fab-cat-value`；非分类勾选项（精选 / 可下载 / 免费）和 Fab 卖家仍保留 chip。清除路径不变：各平台下拉的「全部…」、Fab 分类树点同一项取消、`#reset-search-filters` / `#art-reset-filters`。
+- 验证：`git diff --check` 与四个改动文件的 `node --check` 通过；`library-discovery-view`（含 3 条新增摘要用例）、`library-search-status-bubble` 共 20 项通过；`library-filter-rows` 4/4、`library-artstation-search` 11/11、`library-artstation-artist` 11/11 通过。既有失败（未改相关实现）：`library-search-island` 1 项（fixture 缺 `[role=dialog]`）、`library-layout-slim` 2 项（app.css 结构断言）、`library-discovery-followups` 2 项（预览缓存容量、安装版外链）。未做实机浏览器验证。

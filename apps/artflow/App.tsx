@@ -163,6 +163,7 @@ const App: React.FC = () => {
         loadBoardData,
         documentState,
         isDocumentInteractionPending,
+        documentRevision,
     } = useCanvasState();
 
     // —— P1-B'：相机瞬时通道 ——
@@ -2122,6 +2123,7 @@ const App: React.FC = () => {
                 rotateStartInfo={rotateStartInfo.current}
                 rotateDialPoint={rotateDialPoint}
                 isElementVisible={isElementVisible}
+                documentRevision={documentRevision}
                 onSetElementColor={handleSetElementColor}
                 setEditingElement={setEditingElement}
                 handleStopEditing={() => handleStopEditing(editingElement, setEditingElement)}

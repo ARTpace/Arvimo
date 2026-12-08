@@ -28,6 +28,19 @@ const JOB = {
   state: 'saved', stage: 'saved', message: '已完成', filePath: 'H:\\Models\\tree.zip',
   fileExists: true, sha256: 'abc123', logs: ['准备', '校验', '完成'],
 };
+const LIBRARY_ITEM = {
+  uid: MODEL.uid, name: '室内设计效果图', platform: 'local', kind: 'images',
+  thumbnail: '/api/local/thumb?w=512&root=H%3A%5CModels&rel=tree.png',
+  filePath: 'H:\\Models\\tree.png', width: 512, height: 512,
+};
+const IMAGE_ITEM = {
+  uid: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', platform: 'pexels', name: '森林小路',
+  author: '测试摄影师', thumbnail: '/api/local/thumb?w=512&root=H%3A%5CModels&rel=tree.png',
+  url: 'https://example.com/forest.jpg', pageUrl: 'https://www.pexels.com/photo/forest-1/',
+  assetType: 'image', width: 1920, height: 1080, tags: ['forest', 'path'],
+};
+// 1×1 透明 PNG：只验证「图片内容块真的带上了字节」，不关心画面。
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 
 let server;
 let port;
@@ -65,6 +78,17 @@ async function startMock() {
     if (pathname === '/api/downloads/actions' && req.method === 'POST') return send(200, {errors: [], jobs: [JOB]});
     if (pathname === '/api/library-state' && req.method === 'GET') return send(200, {models: [MODEL], favorites: [MODEL.uid], exportSettings: {format: 'glb'}});
     if (pathname === '/api/library/scan' && req.method === 'POST') return send(200, {roots: ['H:\\Models'], packages: [], files: [], truncated: false});
+    if (pathname === '/api/library/assets' && req.method === 'POST') return send(200, {total: 1, limit: 20, offset: 0, engine: 'sqlite', items: [LIBRARY_ITEM], uids: [LIBRARY_ITEM.uid]});
+    if (pathname === '/api/library/semantic/search' && req.method === 'GET') return send(200, {ok: true, q: '室内', model: 'test-embed', total: 1, uids: [LIBRARY_ITEM.uid], scores: [0.9], items: [LIBRARY_ITEM]});
+    if (pathname === '/api/collect/search' && req.method === 'POST') return send(200, {platform: body.platform || 'all', query: body.query, items: [IMAGE_ITEM], sources: [{platform: 'pexels', label: 'Pexels 摄影图库', count: 1}], warnings: []});
+    if (pathname === '/api/local/thumb' && req.method === 'GET') {
+      res.writeHead(200, {'Content-Type': 'image/png'});
+      return res.end(PNG);
+    }
+    // 令牌轮换专用：只认 second-token，用来验证「候选令牌被 401 后换下一个」。
+    if (pathname === '/api/rotation-probe') {
+      return req.headers['x-av-token'] === 'second-token' ? send(200, {ok: true}) : send(401, {error: '请先登录'});
+    }
     if (pathname === '/api/downloads/tasks/job-1/send-blender' && req.method === 'POST') return send(200, {ok: true, message: '已发送到 Blender'});
     return send(404, {error: '接口不存在'});
   });
@@ -129,6 +153,25 @@ test('任务、模型库与 Blender 发送映射到现有路由', async () => {
   assert.equal((await client.getAsset({uid: MODEL.uid})).models[0].uid, MODEL.uid);
 });
 
+test('机器令牌有多个候选时，401 后自动换下一个', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'assetvault-token-'));
+  try {
+    await fs.mkdir(path.join(dir, 'accounts'), {recursive: true});
+    await fs.writeFile(path.join(dir, 'accounts', 'auth-token'), 'stale-token');
+    await fs.writeFile(path.join(dir, 'auth-token'), 'second-token');
+    const client = createClient({env: {...process.env, SFX_DATA_DIR: dir, AV_BASE_URL: `http://127.0.0.1:${port}`}});
+    // 并发请求同时 401 时也只能换一次令牌，不能把候选一路跳空。
+    const results = await Promise.all([
+      client.request('/api/rotation-probe'),
+      client.request('/api/rotation-probe'),
+      client.request('/api/rotation-probe'),
+    ]);
+    assert.deepEqual(results, [{ok: true}, {ok: true}, {ok: true}]);
+  } finally {
+    await fs.rm(dir, {recursive: true, force: true});
+  }
+});
+
 // ---------------------------------------------------------------- MCP stdio
 
 class MCPChild {
@@ -180,6 +223,7 @@ test('MCP 握手、工具列表、搜索 handle 入队与资源读取', async ()
     assert.deepEqual(tools.result.tools.map(tool => tool.name), [
       'get_capabilities', 'search_assets', 'get_asset', 'enqueue_download',
       'get_jobs', 'manage_job', 'list_library', 'search_library',
+      'semantic_search', 'search_images',
       'list_collections', 'manage_collection', 'tag_assets', 'send_to_blender',
     ]);
 
@@ -210,6 +254,40 @@ test('MCP 握手、工具列表、搜索 handle 入队与资源读取', async ()
 
     const templates = await mcp.send('resources/templates/list');
     assert.equal(templates.result.resourceTemplates.length, 2);
+  } finally {
+    mcp.stop();
+  }
+});
+
+test('semantic_search 传 images 时回传图片内容块', async () => {
+  const mcp = new MCPChild();
+  try {
+    const result = await mcp.send('tools/call', {name: 'semantic_search', arguments: {q: '室内', images: true, imageLimit: 1}});
+    assert.equal(result.result.isError, undefined);
+    const [text, image] = result.result.content;
+    const value = JSON.parse(text.text);
+    assert.equal(value.items[0].filePath, LIBRARY_ITEM.filePath);
+    assert.equal(value.uids[0], LIBRARY_ITEM.uid);
+    assert.equal(image.type, 'image');
+    assert.equal(image.mimeType, 'image/png');
+    assert.deepEqual(Buffer.from(image.data, 'base64'), PNG);
+  } finally {
+    mcp.stop();
+  }
+});
+
+test('search_images 走采集搜索并回传图片内容块', async () => {
+  const mcp = new MCPChild();
+  try {
+    const result = await mcp.send('tools/call', {name: 'search_images', arguments: {q: '森林', images: true, imageLimit: 1}});
+    assert.equal(result.result.isError, undefined);
+    const [text, image] = result.result.content;
+    const value = JSON.parse(text.text);
+    assert.equal(value.platform, 'all');
+    assert.equal(value.items[0].pageUrl, IMAGE_ITEM.pageUrl);
+    assert.equal(value.sources[0].platform, 'pexels');
+    assert.equal(image.type, 'image');
+    assert.deepEqual(Buffer.from(image.data, 'base64'), PNG);
   } finally {
     mcp.stop();
   }

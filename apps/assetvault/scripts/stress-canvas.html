@@ -30,6 +30,24 @@ async function sample(name,action){
 function wheel(deltaY,ctrlKey=true,deltaX=0){lastWheelAt=performance.now();const w=frame.contentWindow,s=doc().querySelector('svg.relative');const r=s.getBoundingClientRect();s.dispatchEvent(new w.WheelEvent('wheel',{deltaY,deltaX,ctrlKey,bubbles:true,cancelable:true,clientX:r.x+r.width/2,clientY:r.y+r.height/2}));}
 async function sweep(steps,delta,ctrl=true){for(let i=0;i<steps;i++){wheel(delta,ctrl);await wait(40);}await wait(300);}
 async function restore(document){const offset=messages.length;post('restore-document',{document});await until(()=>messages.slice(offset).some(m=>m.type==='assetvault:restore-result'));const reply=messages.slice(offset).find(m=>m.type==='assetvault:restore-result');if(!reply.ok)throw Error('文档恢复失败');}
+/** 构建 1000 张图的压力文档；可被 start 流程复用，也可被外部脚本单独调用（做 A/B 实验）。 */
+async function buildDocument(){
+ const dims=await(await fetch('/fixture')).json();
+ const fixtureRun=Date.now();
+ const cols=40,rows=25,gap=30,width=400,height=300;
+ const z=Math.min(innerWidth/(cols*(width+gap)),(innerHeight-52)/(rows*(height+gap)))*.94;
+ // Anchor inside a card, never inside the grid gap (a blank-viewport benchmark is invalid).
+ const center={x:20*(width+gap)+width/2,y:12*(height+gap)+height/2};
+ const board={id:'stress',name:'独立压力测试',panOffset:{x:innerWidth/2-center.x*z,y:(innerHeight-52)/2-center.y*z},zoom:z,canvasBackgroundColor:'#111827',operationHistory:[],operationHistoryIndex:-1};
+ const zoomSteps=Math.ceil(Math.log(8/z)/Math.log(1.25));
+ const document_={format:'artflow-project',version:2,activeBoardId:'stress',boards:[board],assets:[],nodes:[]};
+ for(let i=0;i<1000;i++){
+  const natural=dims[i%2],query=`root=fixture&rel=${i}.jpg&run=${fixtureRun}`;
+  document_.assets.push({id:`a${i}`,kind:'image',sourceKind:'external-reference',locator:{previewRef:`/api/local/thumb?${query}&pw=1024`,thumbnailRef:`/api/local/thumb?${query}&pw=256`,mediumRef:`/api/local/thumb?${query}&pw=512`,originalRef:`/api/local/file?${query}`,mimeType:'image/jpeg'}});
+  document_.nodes.push({id:`image${i}`,boardId:'stress',assetId:`a${i}`,nodeType:'image',x:i%cols*(width+gap),y:Math.floor(i/cols)*(height+gap),width,height,zIndex:i,properties:{name:`巨图 ${i}`,originalPixelWidth:natural.width,originalPixelHeight:natural.height}});
+ }
+ return {document:document_,zoomSteps,dims};
+}
 start.onclick=async()=>{
  start.disabled=true;
  try{
@@ -90,19 +108,7 @@ start.onclick=async()=>{
   d.addEventListener('load',e=>{if(e.target.tagName?.toLowerCase()==='image')loaded.add(e.target.getAttribute('href'));},true);
   d.addEventListener('error',e=>{if(e.target.tagName?.toLowerCase()==='image')result.errors.push('image:'+e.target.getAttribute('href'));},true);
   const dims=await(await fetch('/fixture')).json();result.fixture.sources=dims;result.environment={userAgent:navigator.userAgent,viewport:[innerWidth,innerHeight-52],dpr:devicePixelRatio,visibility:document.visibilityState};
-  const fixtureRun=Date.now();
-  const cols=40,rows=25,gap=30,width=400,height=300;
-  const z=Math.min(innerWidth/(cols*(width+gap)),(innerHeight-52)/(rows*(height+gap)))*.94;
-  // Anchor inside a card, never inside the grid gap (a blank-viewport benchmark is invalid).
-  const center={x:20*(width+gap)+width/2,y:12*(height+gap)+height/2};
-  const board={id:'stress',name:'独立压力测试',panOffset:{x:innerWidth/2-center.x*z,y:(innerHeight-52)/2-center.y*z},zoom:z,canvasBackgroundColor:'#111827',operationHistory:[],operationHistoryIndex:-1};
-  const zoomSteps=Math.ceil(Math.log(8/z)/Math.log(1.25));
-  const document_={format:'artflow-project',version:2,activeBoardId:'stress',boards:[board],assets:[],nodes:[]};
-  for(let i=0;i<1000;i++){
-   const natural=dims[i%2],query=`root=fixture&rel=${i}.jpg&run=${fixtureRun}`;
-   document_.assets.push({id:`a${i}`,kind:'image',sourceKind:'external-reference',locator:{previewRef:`/api/local/thumb?${query}&pw=1024`,thumbnailRef:`/api/local/thumb?${query}&pw=256`,mediumRef:`/api/local/thumb?${query}&pw=512`,originalRef:`/api/local/file?${query}`,mimeType:'image/jpeg'}});
-   document_.nodes.push({id:`image${i}`,boardId:'stress',assetId:`a${i}`,nodeType:'image',x:i%cols*(width+gap),y:Math.floor(i/cols)*(height+gap),width,height,zIndex:i,properties:{name:`巨图 ${i}`,originalPixelWidth:natural.width,originalPixelHeight:natural.height}});
-  }
+  const {document:document_,zoomSteps}=await buildDocument();
   const cold=performance.now();await restore(document_);await until(()=>images().length>=990);await until(()=>inspect().pending===0,120000);
   result.coldLoad={ms:Math.round(performance.now()-cold),...inspect()};show();
   await sample('1000 张同屏静止',()=>wait(2500));
@@ -132,6 +138,9 @@ start.onclick=async()=>{
   await fetch('/result',{method:'POST',body:JSON.stringify(result)});status.textContent='完成 · 结果已保存';show();
  }catch(error){result.errors.push(String(error.stack||error));status.textContent='测试中断';show();await fetch('/result',{method:'POST',body:JSON.stringify(result)});}
 };
+
+/** 给外部驱动脚本（Playwright）用的实验入口，便于做单变量 A/B。 */
+window.__stress={buildDocument,restore,wheel,sweep,until,wait,inspect,images,doc,frame,loaded};
 </script>
 
 

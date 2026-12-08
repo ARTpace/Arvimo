@@ -13,7 +13,7 @@
  * 4. Pure offline, zero-backend processing.
  */
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 
 export const IMAGE_LOD_CONSTANTS = {
   THUMBNAIL_MAX_DIMENSION: 256,
@@ -80,6 +80,53 @@ export interface ImageLODResult {
   src: string;
   tier: ImageLODTier;
 }
+
+/**
+ * 换档闸门：手势中禁止升档。
+ *
+ * 实测背景：千图档缩放一轮，`pending` 会堆到 345 张 —— 一帧里集中换一批 href，
+ * 等于同一帧里叠加"N 次解码 + N 次纹理上传 + 整层重光栅"，正是长帧的来源之一。
+ * 降档永远放行（更省资源，也不会让画面变糊）。
+ *
+ * 刻意**不做**每帧配额：那需要"每帧通知所有元素重算"，等于每帧把上千个组件重渲一遍，
+ * 亏损比省下的换档还大；而手势结束那一刻，元素缩放本来就变了、本来就要重渲一次，
+ * 升档顺路完成即可。
+ *
+ * 用模块级标志而不是逐组件传参：1000 个元素没必要各自订阅一次相机状态。
+ */
+const TIER_RANK: Record<ImageLODTier, number> = { thumbnail: 0, medium: 1, standard: 2, original: 3 };
+
+let gestureActive = false;
+
+/** 手势开始/结束时调用。不需要通知订阅者：结束时的相机变化本身就会驱动元素重渲。 */
+export const setImageLODGestureActive = (active: boolean): void => {
+  gestureActive = active;
+};
+
+export const isImageLODGestureActive = (): boolean => gestureActive;
+
+/** 仅供自检脚本使用：把闸门复位到初始状态。 */
+export const resetImageLODGateForTesting = (): void => {
+  gestureActive = false;
+};
+
+/**
+ * 闸门判定（纯函数，便于自检）：返回这一帧真正应该生效的档位。
+ * - 没有历史档位 / 源没变 → 采用计算结果；
+ * - 降档或同级 → 立刻生效；
+ * - 升档且手势中 → 保持原档。
+ */
+export const resolveGatedImageLOD = (
+  next: ImageLODResult,
+  held: ImageLODResult | null,
+  { gestureActive: active }: { gestureActive?: boolean } = {},
+): ImageLODResult => {
+  if (!held || held.src === next.src) return next;
+  if (TIER_RANK[next.tier] <= TIER_RANK[held.tier]) return next;
+  const inGesture = active === undefined ? gestureActive : active;
+  return inGesture ? held : next;
+};
+
 
 /**
  * Computes proportionally scaled dimensions clamped to maxDimension without upscaling.
@@ -672,17 +719,33 @@ export function useImageLOD(
     };
   }, [elementId, eligibleForHighRes, originalHref, originalPixelWidth, originalPixelHeight]);
 
-  return useMemo(() => resolveImageLODSource({
-    zoom,
-    isInteracting,
-    href,
-    thumbnailHref,
-    mediumHref,
-    originalHref,
-    isHighResAdmitted: isAdmitted,
-    width,
-    height,
-  }), [zoom, isInteracting, href, thumbnailHref, mediumHref, originalHref, isAdmitted, width, height]);
+  // 用闸门压住"手势中升档"：被压住的元素保持原 src，手势结束后的自然重渲里补齐。
+  const heldRef = useRef<ImageLODResult | null>(null);
+  const heldKeyRef = useRef(href);
+
+  return useMemo(() => {
+    const next = resolveImageLODSource({
+      zoom,
+      isInteracting,
+      href,
+      thumbnailHref,
+      mediumHref,
+      originalHref,
+      isHighResAdmitted: isAdmitted,
+      width,
+      height,
+    });
+    const held = heldRef.current;
+    // 换资产时不继承上一份的档位判断（组件实例可能被复用给另一个元素）。
+    if (heldKeyRef.current !== href) {
+      heldKeyRef.current = href;
+      heldRef.current = next;
+      return next;
+    }
+    const gated = resolveGatedImageLOD(next, held);
+    heldRef.current = gated;
+    return gated;
+  }, [zoom, isInteracting, href, thumbnailHref, mediumHref, originalHref, isAdmitted, width, height]);
 }
 
 /**

@@ -10,7 +10,7 @@ AssetVault 不是「一个命令」，是**有状态的长驻服务**：本地 H
 输出」追进度；MCP server 本身常驻，天然维持连接、缓存搜索结果、把任务列表作为资源提供。
 
 但这不等于要把 103 个 `/api` 路由 1:1 映射成工具。工具列表越长，上下文越贵、选错工具的概率越高。
-所以这里只收敛出 **8 个语义化工具**，其余端点继续留在 HTTP 层给工作台 UI 用。
+所以这里只收敛出**语义化工具**，其余端点继续留在 HTTP 层给工作台 UI 用。
 
 ## 结构
 
@@ -62,6 +62,17 @@ MCP server 启动时读它，并用 `/api/health` 确认对面确实是 AssetVau
 | `manage_job` | cancel / retry / hold / resume / remove | `remove` 只删记录，不删磁盘文件 |
 | `list_library` | 模型库 / 收藏 / 导出设置 | `scan: true` 同时索引磁盘素材包 |
 | `send_to_blender` | 把已保存任务送进当前场景 | 桥接未装或 Blender 未开时明确报错 |
+| `semantic_search` | 按自然语言描述找图（ADR-15 语义检索） | 返回名称 / 本地绝对路径；`images: true` 回传图片内容 |
+| `search_images` | 在线图片站关键词找图 | 省略 `platform` 时并行搜全部可用站；`media: video` 改搜视频素材站 |
+
+检索类工具（`search_library`、`semantic_search`、`search_images`）支持 `images: true` + `imageLimit`（默认 2 张）：
+命中的缩略图会作为 MCP `image` 内容块返回，客户端可以直接展示或转发，不必自己按 `filePath` 读盘。
+单张读取失败只少一张图，不影响文字结果；单张上限 1.5 MB。
+
+`search_images` 的站点清单来自 `COLLECT_PLATFORMS` 里 `media: 'image'` 的条目（小红书、花瓣、Pexels、
+Flickr、Wallhaven、Pixiv、站酷、Pinterest、Konachan 等）。音乐 / 短视频站与图站共用同一条解析链路，
+但按 `media` 过滤，不会混进找图结果。单站失败只写进 `warnings`，不拖垮整批；全部站点并行上限 12 个，
+单站 20 秒超时。
 
 三个必须遵守的约束：
 
@@ -71,6 +82,10 @@ MCP server 启动时读它，并用 `/api/health` 确认对面确实是 AssetVau
    同步等待任务完成——客户端工具调用会超时。
 3. **handle 只在本次会话有效。** `search_assets` 的原始结果缓存在 MCP 进程里，`handle`（如 `s3:0`）
    是它的引用。进程重启后旧 handle 失效，会明确提示重新搜索。
+4. **机器令牌要跟着运行中的实例走。** MCP 由 AI 客户端拉起，不继承开发版启动器设置的
+   `APPDATA` / `SFX_DATA_DIR`。客户端会按「`SFX_ACCOUNTS_DIR` → 注册表里的 accountsDir / dataDir →
+   `<repo>/_local/*/accounts`（按最近写入排序）」收集候选令牌，遇到 401 自动换下一个，
+   所以开发版和安装版并存时都能连上。
 
 ## 资源
 

@@ -27,7 +27,8 @@ import {ORGANIZE_TITLE, collectionNoun} from './organize-copy.js';
 // that another module owns. Splitting them out keeps app.js responsible for *deciding* what is true
 // (which feed answered, what is selected, what is queued) and this file for *drawing* it.
 // Collaborators that only exist once the app has finished wiring itself arrive as getters.
-import {discoveryFeedback,subtitleText,pageInfoNote} from './discovery-view.js';
+import {discoveryFeedback,discoveryWarningSummary,subtitleText,pageInfoNote} from './discovery-view.js';
+import {showIslandNotice} from './search-island.js';
 import {aspectRatioStyle,displayGridClass,galleryAvailable} from './gallery-view.js';
 import {platformById,isPictureSite,pictureSiteLoginable,pictureSiteSearchable,platformLabel,THREEJS_CATEGORIES,THREEJS_GAME_CATEGORIES} from './platforms.js';
 import {bindSiteLogin} from './site-login.js';
@@ -105,10 +106,29 @@ function counts(){
  $('#nav-count').textContent=state.models.length+localExtra;$('#queue-count').textContent=queue;$('#queue-count').classList.toggle('has-queue',queue>0);
  $('#selected-count').textContent=state.selected.size;$('#selection-bar').hidden=!state.selected.size||state.route==='downloads';
 }
+// 同一条警告在灵动岛只播一次：续页让「N 个」变大不算新提示，只有换类或换措辞才重新弹。
+let warningSignature='';
+const islandReady=()=>{
+ const panel=$('#search-panel');
+ return !!panel&&!panel.hidden&&panel.closest('.search-sticky')?.dataset.searchLayout==='island';
+};
+/** 普通警告走灵动岛；返回 true 表示结果区不必再写这一行（岛布局本来也看不到）。 */
+function announceWarning(summary){
+ if(!summary||!islandReady()){warningSignature='';return false;}
+ const signature=summary.replace(/\d+/g,'#');
+ if(signature===warningSignature)return true;
+ const retry=state.pictureSite?.warning?()=>reloadPictureSite():null;
+ const shown=showIslandNotice(summary,retry);
+ warningSignature=shown?signature:'';
+ return shown;
+}
 function renderStatus(){
  const el=$("#scan-status");
  const online=state.route==="discover",f=composite();
- const lines=online?discoveryFeedback({picture:state.pictureSite,sources:f.sources,feeds:state.feeds,starting:state.discoveryStarting&&f.sources.length}):[];
+ const warning=online?discoveryWarningSummary({picture:state.pictureSite,sources:f.sources,feeds:state.feeds}):'';
+ // 警告只留一行摘要：灵动岛可见时交给岛上的短提示，完整搜索布局保留这一行降级显示。
+ const inIsland=announceWarning(warning);
+ const lines=online?discoveryFeedback({picture:state.pictureSite,sources:f.sources,feeds:state.feeds,starting:state.discoveryStarting&&f.sources.length,includeWarnings:!inIsland}):[];
  el.hidden=!lines.length;
  el.classList.toggle("idle",!lines.length);
  if(JSON.stringify(lines)===(el.dataset.lines||""))return;
@@ -1106,7 +1126,7 @@ function preview(uid,returnToList){
   const isXhs=ps?.platform==='xiaohongshu';
   const topicButton=(term,label=term)=>`<button type="button" class="picture-topic" data-picture-topic="${esc(term)}" data-pv-copy="${esc(term)}" data-pv-label="关键词" title="左键搜索话题 · 右键复制">${esc(label)}</button>`;
   const tagLine=(Array.isArray(it.tags)&&it.tags.length)
-   ?`<div class="picture-tags">${(isXhs?it.tags:it.tags.slice(0,10)).map(t=>isXhs?topicButton(t):`<button type="button" class="picture-topic" data-tag="${esc(t)}" data-pv-copy="${esc(t)}" data-pv-label="关键词" title="左键按关键词搜索 · 右键复制">${esc(t)}</button>`).join('')}</div>`:'';
+   ?`<div class="picture-tags"${isXhs?' role="group" aria-label="话题"':''}>${(isXhs?it.tags:it.tags.slice(0,10)).map(t=>isXhs?topicButton(t):`<button type="button" class="picture-topic" data-tag="${esc(t)}" data-pv-copy="${esc(t)}" data-pv-label="关键词" title="左键按关键词搜索 · 右键复制">${esc(t)}</button>`).join('')}</div>`:'';
   const rawDescription=it.description||'';
   const renderDescriptionText=part=>{
    if(!isXhs)return linkifyDescription(part);
@@ -1129,7 +1149,7 @@ function preview(uid,returnToList){
   const publishedDate=publishedAt&&Number.isFinite(publishedAt.getTime())
    ?publishedAt.toLocaleDateString('zh-CN',{timeZone:'Asia/Shanghai',year:'numeric',month:'long',day:'numeric'}) : '';
   aside.innerHTML=`${previewHeader(infoModel,{width:it.width,height:it.height,index:currentIndex,count})}
-   ${model?tagPanel(state,model,esc):isXhs&&tagLine?`<section aria-label="话题">${tagLine}</section>`:tagLine}
+   ${model?tagPanel(state,model,esc):tagLine}
    ${it.description?`<section class="pv-description"${rawLabel==='xiaohongshu'?' aria-label="内容"':''}>${rawLabel==='xiaohongshu'?'':'<span class="pv-desc-label">内容</span>'}<div class="picture-description">${description}</div></section>`:''}
    ${model?artworkActions(model):rawLabel==='xiaohongshu'?'':`<div class="preview-actions">${caseLinks}${nonImage?`<a class="primary" title="打开原图" aria-label="打开原图" href="${esc(it.embedUrl||it.url)}" target="_blank" rel="noopener noreferrer">${icon('image')}</a>`:''}${it.pid?`<button title="找相似" aria-label="找相似" data-pin-similar="${esc(it.pid)}">${icon('search')}</button>`:''}</div>`}`;
   // 来源行本来就印着「Fab · 作者名」，卖家可点时就地把名字换成按钮，免得同一个名字出现两次。
@@ -1492,6 +1512,20 @@ function bindPictureCards(root,ps,gallery=root?.classList?.contains('gallery')){
    node.closest('.model-card')?.querySelector('img[data-url],video[data-url]')?.click();
   });
  });
+ // 图站封面整片都能点开：把媒体自身的点击处理器接到卡片根节点，
+ // 保留收藏、作者、下载和标题/底栏按钮各自的行为，不依赖透明热区命中。
+ root.querySelectorAll('.model-card').forEach(card=>{
+  if(card.dataset.picCardBound)return;
+  const media=card.querySelector('img[data-url],video[data-url]');
+  if(!media)return;
+  card.dataset.picCardBound='1';
+  card.addEventListener('click',event=>{
+   if(event.defaultPrevented||event.button!==0)return;
+   if(event.target!==card&&event.target!==media&&!event.target.closest('.card-media'))return;
+   if(event.target.closest('button,a,input,select,textarea,label,audio,video,[data-no-drag]'))return;
+   media.click();
+  });
+ });
  // 「找相似」只对 Pinterest 有用，但按钮现在在底栏里（以前压在封面上），
  // 追加进来的卡片没有它的事件绑定 —— 这里统一挂，避免只有第一屏能点。
  root.querySelectorAll('[data-pin-similar]').forEach(btn=>{
@@ -1690,6 +1724,15 @@ function maybeLoadMorePicture(){
  // 哨兵进入「视口下方 600px」就预取，滚到底时新卡片已经在了，不会空等。
  if(host.getBoundingClientRect().top>window.innerHeight+600)return;
  loadMorePicture();
+}
+/** 缓存回填 / 后台刷新落定后的补查：刷新期间自动续页被 controller 挡掉，同一批图原地更新
+ *  不重绘时观察器也不会再触发，忙碌解除后主动排一次；刷新失败（updateError）时不再打站方。 */
+function schedulePictureMoreAfterSettle(){
+ if(document.hidden||state.route!=='discover')return;
+ const ps=state.pictureSite;
+ if(!ps||ps.busy||ps.controller||ps.loadingMore||ps.updateError||ps.warning||ps.lastError||!ps.truncated)return;
+ if(!(ps.mode==='boards'?ps.boards:ps.items)?.length)return;
+ requestPictureMore();
 }
 async function loadMorePicture(){
  const ps=state.pictureSite,current=Number(ps?.limit)||PICTURE_PAGE;
@@ -2257,5 +2300,5 @@ async function bookmarkCurrentPicture(){
  toast?.(data.skipped?`资产库里已经有这个包：${data.title}`:`已记入资产库：${data.title}${data.imageCount?`（${data.imageCount} 张）`:''}`);
  await refreshAssets?.();
 }
-return {refreshCategories:renderLocalFilters,counts,renderStatus,renderGrid,placeFilters,preview,syncStickyOffset,refreshArtworkActions,setBoardDeck,bookmarkCurrentPicture,xhsCollectionMenu,syncPictureMore:()=>{syncPictureMore();requestPictureMore();}};
+return {refreshCategories:renderLocalFilters,counts,renderStatus,renderGrid,placeFilters,preview,syncStickyOffset,refreshArtworkActions,setBoardDeck,bookmarkCurrentPicture,xhsCollectionMenu,syncPictureMore:()=>{syncPictureMore();requestPictureMore();},schedulePictureMoreAfterSettle};
 }

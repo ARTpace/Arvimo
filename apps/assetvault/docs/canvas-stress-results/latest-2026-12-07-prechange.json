@@ -1,0 +1,221 @@
+{
+  "fixture": {
+    "count": 1000,
+    "uniqueUrls": true,
+    "uniquePixels": "每张图叠加唯一编号，底图来自两张实际巨图；并非1000张不同题材原图",
+    "sources": [
+      {
+        "width": 12580,
+        "height": 12000
+      },
+      {
+        "width": 16000,
+        "height": 12000
+      }
+    ]
+  },
+  "scenarios": [
+    {
+      "name": "1000 张同屏静止",
+      "startedAt": 3024.10000000149,
+      "endedAt": 5877.70000000298,
+      "elapsedMs": 2854,
+      "frames": 469,
+      "averageFps": 164.3,
+      "p95Ms": 6.2,
+      "maxMs": 18.2,
+      "over50ms": 0,
+      "mounted": 1000,
+      "tiers": {
+        "thumbnail": 1000
+      },
+      "pending": 0,
+      "heapMiB": 36
+    },
+    {
+      "name": "1000 张总览连续放大",
+      "startedAt": 5878.80000000447,
+      "endedAt": 7495.9000000059605,
+      "elapsedMs": 1617,
+      "frames": 212,
+      "averageFps": 131.5,
+      "p95Ms": 18.1,
+      "maxMs": 90.8,
+      "over50ms": 2,
+      "mounted": 1,
+      "tiers": {
+        "standard": 1
+      },
+      "pending": 0,
+      "heapMiB": 38
+    },
+    {
+      "name": "细节视图连续平移",
+      "startedAt": 12605,
+      "endedAt": 16855.90000000596,
+      "elapsedMs": 4251,
+      "frames": 426,
+      "averageFps": 100.4,
+      "p95Ms": 24.3,
+      "maxMs": 66.8,
+      "over50ms": 4,
+      "mounted": 1,
+      "tiers": {
+        "standard": 1
+      },
+      "pending": 0,
+      "heapMiB": 55
+    },
+    {
+      "name": "细节缩回千图总览",
+      "startedAt": 16857.40000000596,
+      "endedAt": 18524.10000000149,
+      "elapsedMs": 1667,
+      "frames": 195,
+      "averageFps": 117.4,
+      "p95Ms": 24.2,
+      "maxMs": 72.8,
+      "over50ms": 1,
+      "mounted": 1000,
+      "tiers": {
+        "thumbnail": 942,
+        "standard": 58
+      },
+      "pending": 345,
+      "heapMiB": 59
+    },
+    {
+      "name": "暖缓存往返缩放",
+      "startedAt": 18525.5,
+      "endedAt": 21505.70000000298,
+      "elapsedMs": 2980,
+      "frames": 375,
+      "averageFps": 126,
+      "p95Ms": 18.2,
+      "maxMs": 54.5,
+      "over50ms": 1,
+      "mounted": 1000,
+      "tiers": {
+        "thumbnail": 922,
+        "standard": 78
+      },
+      "pending": 255,
+      "heapMiB": 61
+    },
+    {
+      "name": "16000×12000 PNG 首次补高清（不含整份文档切换）",
+      "startedAt": 24162.40000000596,
+      "endedAt": 25356.60000000149,
+      "elapsedMs": 1194,
+      "frames": 178,
+      "averageFps": 145.4,
+      "p95Ms": 6.3,
+      "maxMs": 54.6,
+      "over50ms": 1,
+      "mounted": 1,
+      "tiers": {
+        "standard": 1
+      },
+      "pending": 0,
+      "heapMiB": 26
+    }
+  ],
+  "errors": [],
+  "detailSafety": {
+    "previewReplacements": 0,
+    "blankSurfaces": 0,
+    "replacedIds": []
+  },
+  "detailReady": {
+    "image500": {
+      "at": 11068.40000000596,
+      "afterLastWheelMs": 4268
+    },
+    "image499": {
+      "at": 19397.5,
+      "afterLastWheelMs": 10
+    },
+    "image501": {
+      "at": 19442.60000000149,
+      "afterLastWheelMs": 0
+    }
+  },
+  "culling": {
+    "onscreenMounts": 0,
+    "onscreenRemovals": 0
+  },
+  "environment": {
+    "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36",
+    "viewport": [
+      1600,
+      896
+    ],
+    "dpr": 1.0000000298023224,
+    "visibility": "visible"
+  },
+  "coldLoad": {
+    "ms": 2603,
+    "mounted": 1000,
+    "tiers": {
+      "thumbnail": 1000
+    },
+    "pending": 0,
+    "heapMiB": 32
+  },
+  "firstDetailMs": 3603,
+  "detail": {
+    "mounted": 1,
+    "tiers": {
+      "standard": 1
+    },
+    "pending": 0,
+    "heapMiB": 55,
+    "tileCount": 8,
+    "tileSamples": [
+      {
+        "key": "b41003f0658d7b2bf00fb2a8bd73089c6086560c/12/3/2|b41003f0658d7b2bf00fb2a8bd73089c6086560c/12/2/2|b41003f0658d7b2bf00fb2a8bd73089c6086560c/12/3/3|b41003f0658d7b2bf00fb2a8bd73089c6086560c/12/2/3|b41003f0658d7b2bf00fb2a8bd73089c6086560c/12/4/2|b41003f0658d7b2bf00fb2a8bd73089c6086560c/12/4/3|b41003f0658d7b2bf00fb2a8bd73089c6086560c/12/1/2|b41003f0658d7b2bf00fb2a8bd73089c6086560c/12/1/3",
+        "screenWidth": 1942
+      }
+    ],
+    "samples": [
+      {
+        "id": "image500",
+        "tier": "standard",
+        "screenLongest": 3792,
+        "src": "/api/local/thumb?root=fixture&rel=500.jpg&run=1796629858887&pw=1024"
+      }
+    ]
+  },
+  "warmReload": {
+    "ms": 2496,
+    "mounted": 1000,
+    "tiers": {
+      "thumbnail": 999,
+      "standard": 1
+    },
+    "pending": 0,
+    "heapMiB": 61
+  },
+  "pngRestoreMs": 156,
+  "pngDetail": {
+    "tileCount": 20,
+    "mounted": 1,
+    "tiers": {
+      "standard": 1
+    },
+    "pending": 0,
+    "heapMiB": 26,
+    "hitTargetId": "image501"
+  },
+  "finishedAt": "2026-12-07T07:51:23.937Z",
+  "server": {
+    "requests": 3108,
+    "generated": 2092,
+    "bytes": 65979096,
+    "originalRequests": 0,
+    "maxActive": 2,
+    "detailRequests": 63,
+    "detailBytes": 13101764,
+    "rssMiB": 258
+  }
+}

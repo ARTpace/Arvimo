@@ -8,6 +8,8 @@
  * 否则它会像另一个控件跑进工具组里。
  */
 
+import {ACCOUNT_ENTRY_EVENT, ACCOUNT_ENTRY_KEY, accountEntryVisible} from './account-settings.js';
+
 const style = `
 .av-account{display:flex;align-items:center;height:48px;min-height:48px;flex-shrink:0;margin:1px 0;
   border-radius:7px;color:#94a0b0;transition:background .18s ease,color .18s ease,transform .18s cubic-bezier(.22,.61,.36,1)}
@@ -155,8 +157,11 @@ function buildDialog(name) {
   return {dialog, current};
 }
 
+let booted = false;
+
 async function boot() {
-  if (document.getElementById('av-account')) return;
+  if (booted) return;
+  booted = true;
   const sidebar = document.getElementById('sidebar');
   if (!sidebar) return;
 
@@ -171,51 +176,75 @@ async function boot() {
   if (!data?.user?.name) return;
   const name = data.user.name;
 
-  addStyle();
-  const {dialog, current} = buildDialog(name);
+  let chip = null;
+  let dialog = null;
+  let current = null;
 
-  const chip = document.createElement('div');
-  chip.className = 'av-account';
-  chip.id = 'av-account';
+  // 默认不建入口，等开关打开再建；这样关闭时侧栏完全不会出现账号条，
+  // 也就没有可被误点的登录 / 退出区域。改密码弹窗跟随账号条一起懒建。
+  function build() {
+    if (chip) return;
+    addStyle();
+    ({dialog, current} = buildDialog(name));
 
-  const main = document.createElement('button');
-  main.type = 'button';
-  main.className = 'av-account-main';
-  main.title = `当前账号：${name} · 点开修改密码`;
-  main.setAttribute('aria-label', `账号 ${name}，修改密码`);
+    chip = document.createElement('div');
+    chip.className = 'av-account';
+    chip.id = 'av-account';
 
-  const avatar = document.createElement('span');
-  avatar.className = 'av-account-avatar';
-  avatar.textContent = name.slice(0, 1).toUpperCase();
+    const main = document.createElement('button');
+    main.type = 'button';
+    main.className = 'av-account-main';
+    main.title = `当前账号：${name} · 点开修改密码`;
+    main.setAttribute('aria-label', `账号 ${name}，修改密码`);
 
-  const label = document.createElement('span');
-  label.className = 'av-account-name';
-  label.textContent = name;
+    const avatar = document.createElement('span');
+    avatar.className = 'av-account-avatar';
+    avatar.textContent = name.slice(0, 1).toUpperCase();
 
-  main.append(avatar, label);
-  main.addEventListener('click', () => {
-    dialog.showModal();
-    current.focus();
+    const label = document.createElement('span');
+    label.className = 'av-account-name';
+    label.textContent = name;
+
+    main.append(avatar, label);
+    main.addEventListener('click', () => {
+      dialog.showModal();
+      current.focus();
+    });
+
+    const out = document.createElement('button');
+    out.type = 'button';
+    out.className = 'av-account-out';
+    out.title = '退出登录';
+    out.setAttribute('aria-label', '退出登录');
+    out.innerHTML = LOGOUT_ICON;
+    out.addEventListener('click', async () => {
+      out.disabled = true;
+      try {
+        await fetch('/api/auth/logout', {method: 'POST'});
+      } catch {/* 断网也照跳，反正 cookie 清不掉时后台会再拦一次 */}
+      location.replace('/login.html');
+    });
+
+    chip.append(main, out);
+  }
+
+  function apply(show) {
+    if (show) {
+      build();
+      const footer = sidebar.querySelector('.side-footer');
+      if (footer) sidebar.insertBefore(chip, footer);
+      else sidebar.append(chip);
+    } else if (chip?.isConnected) {
+      chip.remove();
+    }
+  }
+
+  apply(accountEntryVisible());
+  window.addEventListener(ACCOUNT_ENTRY_EVENT, event => apply(!!event.detail?.show));
+  // 另一个窗口改了开关时也跟上（storage 事件只在其他标签页触发）。
+  window.addEventListener('storage', event => {
+    if (event.key === ACCOUNT_ENTRY_KEY) apply(accountEntryVisible());
   });
-
-  const out = document.createElement('button');
-  out.type = 'button';
-  out.className = 'av-account-out';
-  out.title = '退出登录';
-  out.setAttribute('aria-label', '退出登录');
-  out.innerHTML = LOGOUT_ICON;
-  out.addEventListener('click', async () => {
-    out.disabled = true;
-    try {
-      await fetch('/api/auth/logout', {method: 'POST'});
-    } catch {/* 断网也照跳，反正 cookie 清不掉时后台会再拦一次 */}
-    location.replace('/login.html');
-  });
-
-  chip.append(main, out);
-  const footer = sidebar.querySelector('.side-footer');
-  if (footer) sidebar.insertBefore(chip, footer);
-  else sidebar.append(chip);
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot, {once: true});

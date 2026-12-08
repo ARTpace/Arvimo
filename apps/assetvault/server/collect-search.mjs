@@ -47,6 +47,8 @@ export const COLLECT_PLATFORMS = Object.freeze([
   })),
   ...Object.values(PICTURE_SITES).map(site => Object.freeze({
     id: site.id, label: site.label, kind: 'picture',
+    // 站点自己的 media 类型：音乐 / 短视频与图站共用同一条解析链路，但「找图」只该搜图片站。
+    media: site.kind === 'video' ? 'video' : site.kind === 'audio' ? 'audio' : 'image',
     searchable: SEARCHABLE_PICTURES.includes(site.id), hint: site.hint || '',
   })),
   // UI 元素平台（Uiverse）：产出的是代码而不是图片，走独立的 kind。

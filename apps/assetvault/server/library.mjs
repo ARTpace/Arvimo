@@ -8,6 +8,7 @@ import {FORMATS} from '../src/library/format-registry.js';
 import {inspectAssetFormat} from './image-sniff.mjs';
 import {classifyAsset} from '../src/library/asset-classification.js';
 import {createPlatformSettings,platformForPath} from './platform-settings.mjs';
+import {createDetailSettings} from './detail-settings.mjs';
 import {createAuth} from './auth.mjs';
 import {isExportWorkerRequest} from './export-worker.mjs';
 import http from 'node:http';
@@ -34,6 +35,7 @@ import {browseFolders,nativeFolderPicker} from './folder-dialog.mjs';
 import {createImportRoots} from './import-roots.mjs';
 import {preflightLocalFiles} from './local-import-preflight.mjs';
 import {createLocalFileImporter} from './local-file-import.mjs';
+import {scheduleDetailPrewarm} from './image-detail-prewarm.mjs';
 import {createFileOrganizePreflight} from './file-organize-preflight.mjs';
 import {createFileOrganizer} from './file-organizer.mjs';
 import {createTagBackfill} from './tag-backfill.mjs';
@@ -61,7 +63,7 @@ import {registerPackage,patchPackageMeta} from './asset-meta.mjs';
 import {findFfmpeg,probeMedia,transcodePlan,streamMp4} from './video-transcode.mjs';
 import {docStatus,convertToPdf,canConvertDoc} from './doc-convert.mjs';
 import {thumbFor,saveModelThumb,LIST_THUMB_SIZE,cacheStats,trimCache,clearCache,setCacheBudget,pruneExpiredCache,modelThumbVersion,dropThumbCache} from './thumb-cache.mjs';
-import {imageDetailInfo,imageDetailTile} from './image-detail.mjs';
+import {imageDetailInfo,imageDetailTile,setDetailEncoding,detailEncoding} from './image-detail.mjs';
 import {localLocator} from './file-locations.mjs';
 import {ensureServerCover,isServerCoverName} from './model-cover.mjs';
 import {streamFolderZip} from './zip-stream.mjs';
@@ -630,7 +632,16 @@ export function createLibraryServer({scan=scanPage,search=searchPage,open=openPu
     assetsEventTimer=setTimeout(()=>{assetsEventTimer=0;try{libraryApi.events.emit({kind:'assets'});}catch{}},400);
     if(assetsEventTimer.unref)assetsEventTimer.unref();
   };
-  const localImporter=createLocalFileImporter({storage:libraryStorage,importRoots,dataDir:collectDir,archiveRoot:userPaths.archiveRoot,allowLocalRoot,onImported:notifyAssets});
+  // 预建入口统一在这里收口：导入 / 拖入的返回形状不一（单条 / 批量 / 图集），
+  // 这里只负责把资产记录挑出来，去重与限速交给预建队列自己。
+  const schedulePrewarmFrom=result=>{
+    if(!result)return;
+    if(Array.isArray(result.assets))for(const item of result.assets)scheduleDetailPrewarm(item);
+    if(result.asset)scheduleDetailPrewarm(result.asset);
+  };
+  // 入库后顺手排一次高清金字塔预建：把「首次放大到巨图要等几秒」挪到用户不看的时候。
+  // 只排队、不做同步 IO；队列自带大小上限与静默间隔，失败静默跳过。
+  const localImporter=createLocalFileImporter({storage:libraryStorage,importRoots,dataDir:collectDir,archiveRoot:userPaths.archiveRoot,allowLocalRoot,onImported:asset=>{notifyAssets();scheduleDetailPrewarm(asset);}});
   const fileOrganizer=createFileOrganizer({storage:libraryStorage,importRoots,
     beforeEnable:()=>libraryBackups.runNow({cleanup:false}),
     onChanged:()=>{invalidateScanCache();notifyAssets();}});
@@ -659,10 +670,12 @@ export function createLibraryServer({scan=scanPage,search=searchPage,open=openPu
   const collectPendingStore=createCollectPending({file:path.join(collectDir,'collect-pending.json')});
   const collectGuard=createCollectGuard();
   const platforms=createPlatformSettings(platformSettingsFile||path.join(downloads?.dataDir||resolveDataDir(root).dir,'platform-settings.json'));
+  // 高清金字塔的编码取向：无损 / 有损（设置面板可切）。启动即生效，切换后旧缓存自然失效。
+  const detailSettings=createDetailSettings(path.join(downloads?.dataDir||resolveDataDir(root).dir,'detail-settings.json'),{onChange:setDetailEncoding});
   const collectSearch=createCollectSearch({open,civitaiKey:platforms.civitaiKey()});
   const collectRunner=createCollectRunner({rules:collectRules,pending:collectPendingStore,guard:collectGuard,storage:libraryStorage,search:collectSearch.search,platformEnabled:id=>platforms.enabled(id),onWarn:message=>console.warn(`[AssetVault] ${message}`)});
   const collectScheduler=createCollectScheduler({rules:collectRules,runner:collectRunner,onWarn:message=>console.warn(`[AssetVault] ${message}`)});
-  const collectApi=createCollectApi({rules:collectRules,runner:collectRunner,pending:collectPendingStore,scheduler:collectScheduler,storage:libraryStorage,platformEnabled:id=>platforms.enabled(id)});
+  const collectApi=createCollectApi({rules:collectRules,runner:collectRunner,pending:collectPendingStore,scheduler:collectScheduler,storage:libraryStorage,search:collectSearch.search,platformEnabled:id=>platforms.enabled(id)});
   // WebDAV 云同步：整库快照推到用户自己的网盘，多设备之间按 rev 收敛。
   // 定时器自己 unref，且「没配地址」时根本不起，不会给纯本地用户留后台空转。
   const webdavSync=createWebdavSync({storage:libraryStorage,dataDir:collectDir,onSynced:()=>libraryApi.events.emit({kind:'assets'}),onWarn:message=>console.warn(`[AssetVault] ${message}`)});
@@ -1479,6 +1492,7 @@ fetch('/api/threejs/demo-shot?case=${safeCase}')
             // 图集在盘上新建了带 info.json 的目录：扫描缓存还持着旧签名，不显式失效的话
             // 紧跟着的前端重扫可能拿旧结果，图集卡就不出现。
             if(result?.albums?.length)invalidateScanCache();
+            schedulePrewarmFrom(result);
             return json(res,200,result);
           }
           const name=decodeURIComponent(String(req.headers['x-av-drop-name']||''));
@@ -1486,7 +1500,9 @@ fetch('/api/threejs/demo-shot?case=${safeCase}')
           const album=decodeURIComponent(String(req.headers['x-av-album']||''));
           const batch=String(req.headers['x-av-batch']||'');
           const canvasBoard=decodeURIComponent(String(req.headers['x-av-canvas-board']||'')).slice(0,200);
-          return json(res,200,await dropImporter.save({name,stream:req,size:Number(req.headers['content-length']||0),batch:validBatch(batch)?batch:'',album,canvasBoard}));
+          const dropped=await dropImporter.save({name,stream:req,size:Number(req.headers['content-length']||0),batch:validBatch(batch)?batch:'',album,canvasBoard});
+          schedulePrewarmFrom(dropped);
+          return json(res,200,dropped);
         }catch(error){return json(res,error.status||400,{error:error.message});}
       }
       // 显式只读检查已登记根：仅批内比较，不与全库索引比较，不做导入提交。
@@ -1958,6 +1974,18 @@ fetch('/api/threejs/demo-shot?case=${safeCase}')
       // 编码也不认才重编码。没有 ffmpeg 就明确回 501，让前端能说出「装个 ffmpeg」而不是空屏。
       // 浏览器显示不了的图片格式（PSD）在这里转成 PNG 再发：素材包里常是几十张 2048 的
       // .psd，让前端逐张下载再解码等于搬几百 MB，缩略图这一层就转了才合理。其它格式原样透传。
+      // 高清画质取向：设置面板读它显示当前档位，切换后新生成的库按新档编码。
+      if(u.pathname==='/api/local/detail-settings'){
+        if(req.method==='GET')return json(res,200,{...detailSettings.get(),encoding:detailEncoding()});
+        if(req.method==='POST'){
+          try{
+            const payload=await body(req);
+            const saved=await detailSettings.save({lossy:Boolean(payload?.lossy)});
+            return json(res,200,{...saved,encoding:detailEncoding()});
+          }catch(error){return json(res,400,{error:error.message});}
+        }
+        return json(res,405,{error:'不支持的方法'});
+      }
       if((u.pathname==='/api/local/detail-info'||u.pathname==='/api/local/detail-tile')&&req.method==='GET'){
         const root=u.searchParams.get('root');
         if(!isLocalRootAllowed(root))return json(res,403,{error:'请先索引这个文件夹'});

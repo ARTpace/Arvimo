@@ -462,7 +462,9 @@ fn main() {
             #[cfg(not(debug_assertions))]
             let app_data = data_path::resolve(&app.path().app_data_dir()?)?;
             #[cfg(debug_assertions)]
-            let app_data = library_project.join("../../_local/desktop-dev");
+            let app_data = std::env::var_os("ARVIMO_DEV_APP_DATA")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| library_project.join("../../_local/desktop-dev"));
 
             let data_dir = app_data.join("data");
             let download_dir = app_data.join("downloads");
@@ -481,9 +483,13 @@ fn main() {
             let _ = std::fs::create_dir_all(&browser_root);
 
             app.manage(Backend {
-                node_exe: resource_dir
-                    .join("binaries")
-                    .join("node-x86_64-pc-windows-msvc.exe"),
+                node_exe: std::env::var_os("ARVIMO_DEV_NODE_EXE")
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| {
+                        resource_dir
+                            .join("binaries")
+                            .join("node-x86_64-pc-windows-msvc.exe")
+                    }),
                 entry: {
                     #[cfg(debug_assertions)]
                     { library_project.join("server/library.mjs") }

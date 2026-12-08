@@ -86,6 +86,17 @@ export function ImageDetailLayer({element,imageRef,viewportStore,zoom,enabled=tr
   return()=>{controller.abort();clearTimeout(timer);};
  },[base,tiles,viewportStore]);
  const ready=enabled&&!disabled&&surface?.base===base;
+ /** 淡入完成前不挖底图：让高清层盖在完整预览上渐显，避免"糊→清"硬切产生的跳变。 */
+ const [visible,setVisible]=useState(false);
+ /** 淡入结束后把预览在瓦片覆盖区挖空，避免半透明边二次混色。 */
+ const [settled,setSettled]=useState(false);
+ useEffect(()=>{
+  if(!ready){setVisible(false);setSettled(false);return;}
+  // 先以 opacity:0 挂上，下一帧再翻到 1，CSS 过渡才有起点。
+  let frame=window.requestAnimationFrame(()=>{frame=0;setVisible(true);});
+  const timer=window.setTimeout(()=>setSettled(true),220);
+  return()=>{if(frame)window.cancelAnimationFrame(frame);window.clearTimeout(timer);};
+ },[ready]);
  useLayoutEffect(()=>{
   const host=surfaceHostRef.current;if(!host||!surface||!ready)return;
   // Swap an already-filled canvas; never resize/clear the one currently on screen.
@@ -95,7 +106,7 @@ export function ImageDetailLayer({element,imageRef,viewportStore,zoom,enabled=tr
  const rect=(tile:DetailTile)=>({x:fitted.x+tile.left*fitted.width,y:fitted.y+tile.top*fitted.height,width:tile.width*fitted.width,height:tile.height*fitted.height});
  return <g>
   {/* This preview path stays mounted across threshold crossings and tile commits. */}
-  <g key="preview" clipPath={ready?`url(#${maskId})`:undefined}>{children}</g>
+  <g key="preview" clipPath={settled?`url(#${maskId})`:undefined}>{children}</g>
   {ready&&surface&&<>
   {/* Knock out covered base pixels to preserve translucent edges; no alpha double blending. */}
   <defs><clipPath id={maskId} clipPathUnits="userSpaceOnUse">
@@ -105,7 +116,9 @@ export function ImageDetailLayer({element,imageRef,viewportStore,zoom,enabled=tr
     ...surface.tiles.map(tile=>{const r=rect(tile);return `M${r.x} ${r.y}h${r.width}v${r.height}h${-r.width}Z`;})
    ].join(' ')}/>
   </clipPath></defs>
-  <g opacity={element.opacity??1} clipPath={element.borderRadius?`url(#clip-${element.id})`:undefined} pointerEvents="none">
+  {/* 几何完全继承预览：替换时零位移，只做 200ms 透明度过渡。 */}
+  <g opacity={element.opacity??1} clipPath={element.borderRadius?`url(#clip-${element.id})`:undefined} pointerEvents="none"
+    style={{opacity:visible?1:0,transition:'opacity 200ms ease-out'}} data-detail-fade={settled?'settled':(visible?'in':'pending')}>
    <foreignObject x={fitted.x+surface.left*fitted.width} y={fitted.y+surface.top*fitted.height} width={surface.width*fitted.width} height={surface.height*fitted.height}>
     <div ref={surfaceHostRef} data-detail-tile={surface.tiles.map(tile=>tile.key).join('|')} style={{width:'100%',height:'100%'}}/>
    </foreignObject>

@@ -11,6 +11,9 @@ const desktop=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const library=path.resolve(desktop,'..');
 const canvas=path.resolve(library,'../artflow');
 const env={...process.env,PATH:path.join(os.homedir(),'.cargo/bin')+path.delimiter+process.env.PATH};
+const toolsRoot=path.resolve(env.ARVIMO_DEV_TOOLS_ROOT||path.resolve(library,'../..'));
+const toolsDesktop=path.join(toolsRoot,'apps/assetvault/sketchfab-exporter-tauri');
+const toolsCanvas=path.join(toolsRoot,'apps/artflow');
 const bootState=path.join(os.tmpdir(),`arvimo-dev-start-${process.pid}.json`);
 const restartFile=path.join(os.tmpdir(),`arvimo-dev-restart-${process.pid}`);
 env.ARVIMO_DEV_RESTART_FILE=restartFile;
@@ -52,7 +55,7 @@ async function rebuild(){
   do{
    pending=false;
    const canvasBefore=canvasStamp();
-   if(canvasDirty||needsBuild(canvasBefore,cache.canvas,canvasOutputs)){bootStatus('正在准备画布资源…');canvasDirty=false;await run(path.join(canvas,'node_modules/vite/bin/vite.js'),['build'],canvas);}
+   if(canvasDirty||needsBuild(canvasBefore,cache.canvas,canvasOutputs)){bootStatus('正在准备画布资源…');canvasDirty=false;await run(path.join(toolsCanvas,'node_modules/vite/bin/vite.js'),['build'],canvas);}
    cache.canvas=canvasBefore.key;
    const libraryBefore=libraryStamp();
    if(needsBuild(libraryBefore,cache.library,libraryOutputs)||cache.copiedCanvas!==cache.canvas){
@@ -83,7 +86,7 @@ try{
  console.log('[dev] starting Tauri development server (incremental native build)');
  do{
  fs.rmSync(restartFile,{force:true});
- const app=spawn(process.execPath,[path.join(desktop,'node_modules/@tauri-apps/cli/tauri.js'),'dev','--no-watch','--config','src-tauri/tauri.dev.conf.json'],{cwd:desktop,env,stdio:['ignore','pipe','pipe'],windowsHide:true});
+ const app=spawn(process.execPath,[path.join(toolsDesktop,'node_modules/@tauri-apps/cli/tauri.js'),'dev','--no-watch','--config','src-tauri/tauri.dev.conf.json'],{cwd:desktop,env,stdio:['ignore','pipe','pipe'],windowsHide:true});
  app.stdout.on('data',chunk=>{process.stdout.write(chunk);if(chunk.toString().includes('ASSETVAULT_READY_PORT=')){console.log(`[dev] backend ready after ${Date.now()-startedAt}ms`);}});
  app.stderr.pipe(process.stderr);
  await new Promise((resolve,reject)=>{app.once('error',reject);app.once('exit',code=>code===0?resolve():reject(Error(`Desktop exited (${code})`)));});

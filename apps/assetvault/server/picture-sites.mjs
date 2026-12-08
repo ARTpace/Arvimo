@@ -1681,6 +1681,9 @@ const resolvePixabayVideo = {
 // 直接现抓最稳；写死任何一个迟早过期（素材下载器里那个 c0c34b... 现在返回 "Key has expired"）。
 // 作品列表、相册、关键词搜索、单图都能走 REST，比抠页面稳。
 let flickrKeyCache = { at: 0, key: '' };
+// 本机实测 api.flickr.com 的 /services/rest 整段被网关 502，但搜索页本身正常；
+// 一旦接口 5xx 就短时改走网页解析，避免每次搜索都先等一次 502。
+let flickrApiDownUntil = 0;
 async function flickrApiKey(signal) {
   if (flickrKeyCache.key && Date.now() - flickrKeyCache.at < 30 * 60 * 1000) return flickrKeyCache.key;
   // 首页没有这个字段（随便抓一个 32 位 hex 会得到 "Key not found"），搜索页和用户页才有，所以固定拿搜索页。
@@ -1692,11 +1695,73 @@ async function flickrApiKey(signal) {
   return key;
 }
 async function flickrCall(method, params, signal) {
+  if (Date.now() < flickrApiDownUntil) throw new Error('Flickr 接口暂不可用（已切换到网页搜索）');
   const key = await flickrApiKey(signal);
   const qs = new URLSearchParams({ method, api_key: key, format: 'json', nojsoncallback: '1', ...params });
   const j = await fetchJson(`https://api.flickr.com/services/rest/?${qs}`, { headers: { 'User-Agent': UA, Accept: 'application/json' }, signal });
   if (j && j.stat === 'fail') throw new Error(`Flickr 接口返回错误：${j.message || '未知原因'}`);
   return j;
+}
+/** 从搜索页的 modelExport 脚本里取出 JSON（按括号配对，字符串里的括号不算）。 */
+function flickrModel(html) {
+  const marker = html.indexOf('modelExport:');
+  if (marker < 0) throw new Error('Flickr 搜索页缺少 modelExport 数据');
+  const start = html.indexOf('{', marker);
+  if (start < 0) throw new Error('Flickr 搜索页数据格式异常');
+  let depth = 0, inString = false, escaped = false;
+  for (let i = start; i < html.length; i++) {
+    const ch = html[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') { inString = true; continue; }
+    if (ch === '{') depth++;
+    else if (ch === '}' && --depth === 0) return JSON.parse(html.slice(start, i + 1));
+  }
+  throw new Error('Flickr 搜索页数据不完整');
+}
+/** 接口被网关拦截时的搜索回退：直接解析搜索页内嵌的 25 条/页数据。 */
+async function flickrWebSearch(keyword, { signal, maxItems = Infinity } = {}) {
+  const items = [], seen = new Set(), perPage = 25;
+  for (let page = 1; page <= MAX_PAGES && items.length < maxItems; page++) {
+    const url = `https://www.flickr.com/search/?text=${encodeURIComponent(keyword)}&page=${page}`;
+    const r = await readPublic(url, { headers: { 'User-Agent': UA, Accept: 'text/html' }, signal, maxBytes: 6 * 1024 * 1024 });
+    const rows = flickrModel(r.body.toString('utf8'))?.main?.['search-photos-lite-models']?.[0]?.data?.photos?.data?._data || [];
+    if (!rows.length) break;
+    for (const row of rows) {
+      const p = row?.data || {};
+      if (!p.id || seen.has(p.id)) continue;
+      seen.add(p.id);
+      const sizes = p.sizes?.data || {};
+      const pick = ['l', 'c', 'z', 'm', 'w'].map(k => sizes[k]?.data).find(Boolean) || {};
+      const imageUrl = String(pick.url || pick.displayUrl || '').replace(/^\/\//, 'https://');
+      if (!imageUrl) continue;
+      const thumb = String(sizes.z?.data?.url || sizes.c?.data?.url || imageUrl).replace(/^\/\//, 'https://');
+      items.push({
+        url: imageUrl, thumb,
+        title: p.title || `Flickr ${p.id}`,
+        width: Number(pick.width) || 0,
+        height: Number(pick.height) || 0,
+        author: p.realname || p.username || '',
+        authorUrl: p.pathAlias ? `https://www.flickr.com/photos/${p.pathAlias}/` : (p.ownerNsid ? `https://www.flickr.com/people/${p.ownerNsid}/` : ''),
+        pageUrl: p.pathAlias ? `https://www.flickr.com/photos/${p.pathAlias}/${p.id}` : `https://www.flickr.com/photo.gne?id=${p.id}`,
+        tags: [],
+      });
+      if (items.length >= maxItems) break;
+    }
+    if (rows.length < perPage) break;
+  }
+  if (!items.length) throw new Error(`Flickr 没有搜到「${keyword}」的图片`);
+  return {
+    items, skipped: [],
+    title: `Flickr · ${keyword}`, author: 'Flickr',
+    cover: items[0].thumb || items[0].url,
+    source: `https://www.flickr.com/search/?text=${encodeURIComponent(keyword)}`,
+    rendition: 'original',
+  };
 }
 /** url_o 是原图（常 5–10MB），列表页一律用 url_z / url_c 当缩略图。 */
 function flickrItem(p, fallbackOwner = '') {
@@ -1838,48 +1903,56 @@ const resolveFlickr = {
     const items = [];
     const seen = new Set();
     const perPage = 100;
-    if (items.length < maxItems) await listPager({
-      initialState: 1, maxPages: Infinity, partialOnError: true,
-      async fetchPage(page) {
-        const params = { per_page: String(perPage), page: String(page), extras: FLICKR_EXTRAS, safe_search: '1' };
-        let method;
-        if (mode === 'search') { method = 'flickr.photos.search'; params.text = keyword; params.sort = 'relevance'; }
-        else if (mode === 'tagsearch') { method = 'flickr.photos.search'; params.tags = tagFilter; params.tag_mode = 'any'; params.sort = 'interestingness-desc'; }
-        else if (mode === 'explore') {
-          // 首页推荐：Flickr 的「有趣照片」公开流（无需用户身份），sort 就是站方算法。
-          // 它不认 safe_search 参数，带上会被接口判成非法参数，所以这里删掉。
-          method = 'flickr.interestingness.getList';
-          delete params.safe_search;
-        }
-        else if (mode === 'set') { method = 'flickr.photosets.getPhotos'; params.photoset_id = setId; }
-        else { method = 'flickr.people.getPhotos'; params.user_id = nsid; }
-        try {
-          return await callApi(method, params, signal);
-        } catch (e) {
-          if (page === 1 && mode === 'set') throw new Error(`这个相册取不到图（${setId}）：${e.message}；确认相册 id 正确且是公开相册`);
-          throw e;
-        }
-      },
-      consume(j) {
-        const box = j.photos || j.photoset || {};
-        const list = box.photo || [];
-        if (!list.length) return;
-        for (const p of list) {
-          if (!p.id || seen.has(p.id)) continue;
-          seen.add(p.id);
-          items.push(flickrItem(p, user));
-          if (items.length >= maxItems) break;
-        }
-      },
-      onPage: () => onProgress?.(plan()),
-      isLimitReached: () => items.length >= maxItems,
-      nextState(j, page) {
-        const box = j.photos || j.photoset || {};
-        const list = box.photo || [];
-        const pages = Number(box.pages) || 1;
-        return !list.length || page >= pages || list.length < perPage ? null : page + 1;
-      },
-    });
+    if (items.length < maxItems) {
+      try {
+        await listPager({
+          initialState: 1, maxPages: Infinity, partialOnError: true,
+          async fetchPage(page) {
+            const params = { per_page: String(perPage), page: String(page), extras: FLICKR_EXTRAS, safe_search: '1' };
+            let method;
+            if (mode === 'search') { method = 'flickr.photos.search'; params.text = keyword; params.sort = 'relevance'; }
+            else if (mode === 'tagsearch') { method = 'flickr.photos.search'; params.tags = tagFilter; params.tag_mode = 'any'; params.sort = 'interestingness-desc'; }
+            else if (mode === 'explore') {
+              // 首页推荐：Flickr 的「有趣照片」公开流（无需用户身份），sort 就是站方算法。
+              // 它不认 safe_search 参数，带上会被接口判成非法参数，所以这里删掉。
+              method = 'flickr.interestingness.getList';
+              delete params.safe_search;
+            }
+            else if (mode === 'set') { method = 'flickr.photosets.getPhotos'; params.photoset_id = setId; }
+            else { method = 'flickr.people.getPhotos'; params.user_id = nsid; }
+            try {
+              return await callApi(method, params, signal);
+            } catch (e) {
+              if (page === 1 && mode === 'set') throw new Error(`这个相册取不到图（${setId}）：${e.message}；确认相册 id 正确且是公开相册`);
+              throw e;
+            }
+          },
+          consume(j) {
+            const box = j.photos || j.photoset || {};
+            const list = box.photo || [];
+            if (!list.length) return;
+            for (const p of list) {
+              if (!p.id || seen.has(p.id)) continue;
+              seen.add(p.id);
+              items.push(flickrItem(p, user));
+              if (items.length >= maxItems) break;
+            }
+          },
+          onPage: () => onProgress?.(plan()),
+          isLimitReached: () => items.length >= maxItems,
+          nextState(j, page) {
+            const box = j.photos || j.photoset || {};
+            const list = box.photo || [];
+            const pages = Number(box.pages) || 1;
+            return !list.length || page >= pages || list.length < perPage ? null : page + 1;
+          },
+        });
+      } catch (e) {
+        if (mode !== 'search') throw e;
+        if (Number(e?.status) >= 500 || /HTTP 5\d\d/.test(String(e?.message || ''))) flickrApiDownUntil = Date.now() + 10 * 60 * 1000;
+        return flickrWebSearch(keyword, { signal, maxItems });
+      }
+    }
     if (!items.length) throw new Error(mode === 'search' ? `Flickr 没有搜到「${keyword}」的图片` : mode === 'tagsearch' ? `Flickr 没有找到「${tagFilter}」分类的作品` : mode === 'explore' ? 'Flickr 首页推荐流暂时取不到（接口可能限流），稍后再试或直接粘作品页链接' : '这个 Flickr 页面没有公开作品');
     function plan() { return {
       items, skipped: [],
@@ -2843,7 +2916,7 @@ export const PICTURE_SITES = Object.freeze({
         try { return await primary.resolve(ctx, opts); }
         catch (e) {
           const msg = String((e && e.message) || '');
-          if (!/站点返回了网页而非数据|HTTP 000|ECONNRESET|ECONNREFUSED|超时|ENOTFOUND|没有返回任何图片/i.test(msg)) throw e;
+          if (!/站点返回了网页而非数据|HTTP 000|ECONNRESET|ECONNREFUSED|超时|ENOTFOUND|没有返回任何图片|unable to verify|CERT_|certificate|self-signed/i.test(msg)) throw e;
           const fallback = await mirror.resolve(ctx, opts);
           return { ...fallback, title: `${fallback.title} · Konachan 同源（Yande.re 被网络拦截）`, author: 'Konachan 同源', client: 'konachan' };
         }

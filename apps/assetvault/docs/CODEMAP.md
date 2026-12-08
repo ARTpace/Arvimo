@@ -293,7 +293,8 @@
 > 原表仍是主索引，本段只补缺口。新增 / 移动文件后继续同步原表。
 
 ### 账号、登录与团队
-- `account-chip.js` — account chip
+- `account-chip.js` — 侧栏账号条：显示当前本机账号、点开改密码、右侧退出。入口默认隐藏（由 `account-settings.js` 的开关控制），脚本自身仍独立于 app.js 启动。
+- `account-settings.js` — 本机账号入口开关：localStorage 偏好 + 设置「通用」页卡片，卡片同时提供退出登录，保证入口隐藏后仍能退出。
 - `login-peek.js` — 密码框的「显示 / 隐藏」按钮 —— 本机登录页和局域网入口页共用这一份。
 - `login.js` — 登录页的交互：登录 / 创建账号、密码长度提示、错误提示与回跳。 * * 只做体验层的事：真正的规则（账号名格式、密码长度、口令校验、会话签发）都在 server/auth.mjs
 - `personal-content.js` — personal content

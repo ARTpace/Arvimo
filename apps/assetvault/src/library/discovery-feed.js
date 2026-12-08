@@ -302,7 +302,14 @@ async function requestFeed(mode,request,{more=false,all=false,record=false}={}){
   if(f!==live)Object.assign(live,f);
   saveResult(key,live.rows);
  }catch(e){if(!current())return;live.error=!controller.signal.aborted;live.aborted=controller.signal.aborted;live.status=controller.signal.aborted?'已停止检索，已获取的结果保留。':`${e.message}${live.rows.length?'；上一次成功结果已保留。':''}`;}
- finally{if(current()){live.busy=false;live.controller=null;persist();paint();}}
+ finally{
+  if(current()){
+   live.busy=false;live.controller=null;persist();paint();
+   // 检索期间（首屏、手动「加载更多」）哨兵进入过视口的那次交点已被 busy 挡掉，
+   // 落定后补查一次：仍满足条件就接着自动续页，不满足则由 requestOnlineMore 自行退出。
+   ctx.scheduleOnlineMore?.();
+  }
+ }
 }
 /** 发起一次检索。record 只管「要不要写进最近检索」，默认 false ——
  *  分类 / 排序变更、历史回放、标签点选、页面初始化都会调这里，它们都不该往历史里塞记录。 */
@@ -544,7 +551,12 @@ async function showPictureSite(raw,platform,opts={}){
   state.pictureSite={...base,items:[],boards:[],mode:'images',title:'',author:'',cover:null,busy:false,error:true,status:e.message};
   renderGrid();
  }finally{
-  if(token===pictureToken&&state.pictureSite?.controller===controller){state.pictureSite.controller=null;ctx.refreshPictureStatus?.();}
+  if(token===pictureToken&&state.pictureSite?.controller===controller){
+   state.pictureSite.controller=null;ctx.refreshPictureStatus?.();
+   // 后台刷新 / 缓存校验期间，自动续页会被 controller 挡住；同一批图原地更新不重绘时，
+   // 观察器也不会再触发。忙碌解除后再排一次检查：底部哨兵还在视口附近就接着加载。
+   ctx.schedulePictureMoreAfterSettle?.();
+  }
  }
 }
 /** 原句和拆出来的词各搜一次，结果合到同一屏。原句永远是第一项。 */
