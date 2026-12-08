@@ -5,6 +5,7 @@ import type { Element } from '../types';
 import type { Kernel } from '../plugin-runtime/kernel';
 import { listContextMenuContributions, type ContextMenuContext, type ContextMenuItem } from '../plugin-runtime/menu-contributions';
 import { PluginErrorBoundary, reportPluginFailure } from '../plugin-runtime/plugin-error-boundary';
+import { HOST_PLATFORM_SERVICE, type HostPlatformService } from '../plugin-runtime/host-platform';
 import { MENU_BACK, MENU_CARET, MENU_ITEM, MENU_ITEM_DANGER, MENU_MIN_WIDTH, MENU_SEPARATOR, MENU_SHORTCUT, MENU_SURFACE, MENU_VIEWPORT_MARGIN } from './menu-ui';
 
 /**
@@ -87,6 +88,14 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
 
     const ctx: ContextMenuContext = { element, selectedElements, isMultiSelection, actions };
 
+    // 宿主壳能不能控窗口：画布被素材库 iframe 嵌入时为 false（bridge 上没有 windowControl）。
+    let windowControllable = false;
+    try {
+        const platform = kernel.has(HOST_PLATFORM_SERVICE)
+            ? kernel.use(HOST_PLATFORM_SERVICE) as HostPlatformService | undefined : undefined;
+        windowControllable = platform?.canWindowControls === true;
+    } catch { windowControllable = false; }
+
     // 组序按 GROUP_ORDER，未知名组排最后（保持字母序），组内注册表已按 priority DESC。
     // ponytail: project existing commands; keep one implementation for menu/palette/shortcuts.
     const commandGroups: Record<string, string> = {View:'view', Arrange:'arrange', 'Window Tools':'window', Window:'window', Export:'export', Presentation:'presentation', Workspace:'canvas'};
@@ -105,6 +114,10 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             try { return item.visible(ctx); } catch { return false; }
         })
         .map(entry => ({ ...entry, item: GROUP_ALIAS[entry.item.group] ? { ...entry.item, group: GROUP_ALIAS[entry.item.group] } : entry.item }))
+        // 窗口类项（最小化/最大化/关闭/置顶/不透明度/穿透）只有宿主壳能控制窗口时才有意义。
+        // 画布被素材库以 iframe 嵌入时 canWindowControls 为 false，这里留一串永远灰着的项
+        // 只会让人以为菜单坏了 —— 整组直接不出现。
+        .filter(entry => windowControllable || entry.item.group !== 'window')
         .sort((a, b) => {
             const ga = GROUP_ORDER.indexOf(a.item.group);
             const gb = GROUP_ORDER.indexOf(b.item.group);
@@ -134,8 +147,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
         }
     };
 
-    const enabled = (item: ContextMenuItem) => {
-        // 注意别把 selection 列进来：锁定所选/解锁所选自己就在这一组，列进来就永远解不开。
+    const enabled = (item: ContextMenuItem) => {        // 注意别把 selection 列进来：锁定所选/解锁所选自己就在这一组，列进来就永远解不开。
         if (['layer','group','destructive','arrange','image-tools','image'].includes(item.group) && selectedElements.some(element=>element.isLocked)) return false;
         try { return item.enabled?.(ctx) ?? true; } catch { return false; }
     };
