@@ -1,13 +1,13 @@
 import React, { useState } from 'react';
 import type { FontElement } from '../../types';
 import { formatBytes } from '../../utils/docUtils';
-import { CardBadge, CardStepper, CARD_TEXT_BTN, cardActionsClass } from './card-ui';
+import { CardBadge, CardFontSlider, CARD_TEXT_BTN, cardActionsClass } from './card-ui';
 
 interface FontCanvasCardProps {
     element: FontElement;
 }
 
-/** 字号档位：与阅读卡同一套步进控件，保留"预览字体大小"的连续感。 */
+/** 字号档位：与阅读卡同一根滑杆，保留"预览字体大小"的连续感。 */
 const FONT_SIZE_MIN = 14;
 const FONT_SIZE_MAX = 42;
 const FONT_SIZE_STEP = 2;
@@ -92,17 +92,15 @@ export const FontCanvasCard: React.FC<FontCanvasCardProps> = ({ element }) => {
                     <span>{element.fileSize ? formatBytes(element.fileSize) : 'Vector Glyph'}</span>
                 </div>
 
-                {/* Font Size Adjuster — 与阅读卡共用 CardStepper */}
+                {/* Font Size Adjuster — 与阅读卡共用 CardFontSlider */}
                 <div className="flex items-center" {...stopEvents}>
-                    <CardStepper
+                    <CardFontSlider
                         label="字号"
-                        decreaseTitle="更小的字"
-                        increaseTitle="更大的字"
-                        canDecrease={fontSize > FONT_SIZE_MIN}
-                        canIncrease={fontSize < FONT_SIZE_MAX}
-                        value={`${fontSize}`}
-                        onDecrease={() => setFontSize(size => Math.max(FONT_SIZE_MIN, size - FONT_SIZE_STEP))}
-                        onIncrease={() => setFontSize(size => Math.min(FONT_SIZE_MAX, size + FONT_SIZE_STEP))}
+                        value={fontSize}
+                        min={FONT_SIZE_MIN}
+                        max={FONT_SIZE_MAX}
+                        step={FONT_SIZE_STEP}
+                        onChange={setFontSize}
                     />
                 </div>
             </div>

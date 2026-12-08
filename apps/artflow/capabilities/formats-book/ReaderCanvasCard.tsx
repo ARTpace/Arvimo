@@ -4,7 +4,7 @@ import { tryKernel } from '../../plugin-runtime/instance';
 import { CANVAS_MUTATION_SERVICE, type CanvasMutationService } from '../../plugin-runtime/canvas-mutation';
 import { readerChapters } from './readerOutline';
 import { useUiText } from '../../utils/language-store';
-import { CardBadge, CardFooter, CardStepper, CARD_TEXT_BTN, cardActionsClass } from '../../components/cards/card-ui';
+import { CardBadge, CardFontSlider, CardFooter, CARD_TEXT_BTN, cardActionsClass } from '../../components/cards/card-ui';
 
 interface ReaderCanvasCardProps {
   element: ReaderElement;
@@ -41,8 +41,6 @@ export const ReaderCanvasCard: React.FC<ReaderCanvasCardProps> = ({ element, isS
     onPointerDown: (event: React.PointerEvent) => event.stopPropagation(),
   };
   const accent = 'var(--bp-card-accent-reader, var(--bp-accent))';
-  const canShrink = fontIndex > 0;
-  const canGrow = fontIndex < FONT_SIZES.length - 1;
   const chapters = useMemo(
     () => readerChapters(element.content, element.chapters),
     [element.content, element.chapters],
@@ -130,22 +128,16 @@ export const ReaderCanvasCard: React.FC<ReaderCanvasCardProps> = ({ element, isS
               title={t('目录', 'Contents')}
             >{t('目录', 'Contents')}</button>
           )}
-          <CardStepper
+          <CardFontSlider
             label={t('阅读器字号', 'Reader font size')}
-            decreaseTitle={t('更小的字', 'Smaller text')}
-            increaseTitle={t('更大的字', 'Larger text')}
-            canDecrease={canShrink}
-            canIncrease={canGrow}
-            value={`${FONT_SIZES[fontIndex]}`}
-            onDecrease={() => {
-              const next = Math.max(0, fontIndex - 1);
-              setFontIndex(next);
-              remember({ fontIndex: next });
-            }}
-            onIncrease={() => {
-              const next = Math.min(FONT_SIZES.length - 1, fontIndex + 1);
-              setFontIndex(next);
-              remember({ fontIndex: next });
+            value={fontIndex}
+            min={0}
+            max={FONT_SIZES.length - 1}
+            display={`${FONT_SIZES[fontIndex]}`}
+            onChange={(next) => {
+              const clamped = clampFontIndex(next);
+              setFontIndex(clamped);
+              remember({ fontIndex: clamped });
             }}
           />
         </div>
