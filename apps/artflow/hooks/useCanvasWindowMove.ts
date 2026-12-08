@@ -34,8 +34,10 @@ const inDesktopShell = (): boolean => {
 /**
  * 请宿主原生壳接管窗口拖动。返回 true 表示「已交给系统」，调用方必须立刻结束手势：
  * HTCAPTION 拖动是阻塞式 modal loop，期间鼠标事件被系统吞掉，继续跟踪只会残留状态。
+ *
+ * 导出给画布上沿的拖拽条（CanvasTopPanBar）复用：两条入口共用一套壳判定。
  */
-const requestShellWindowDrag = (): boolean => {
+export const requestShellWindowDrag = (): boolean => {
     if (!inDesktopShell()) return false;
     try {
         const invoke = (window.parent as unknown as { __TAURI__?: { core?: { invoke?: (command: string, args?: Record<string, unknown>) => Promise<unknown> } } })

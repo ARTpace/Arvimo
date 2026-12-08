@@ -1,6 +1,7 @@
 import React, { useCallback, useRef } from 'react';
 import type { CanvasViewportStore } from '../utils/viewport-store';
 import type { HostPlatformService } from '../plugin-runtime/host-platform';
+import { requestShellWindowDrag } from '../hooks/useCanvasWindowMove';
 
 /**
  * 画布上沿的隐藏拖拽条：平时透明，鼠标贴顶才浮出一条半透明色带。
@@ -38,6 +39,13 @@ export const CanvasTopPanBar: React.FC<{
     const downClientX = event.clientX;
     const downClientY = event.clientY;
     const moveWindow = platform?.isFramelessWindow === true;
+
+    // 优先级与右键拖动窗口一致：宿主原生壳（artflow 被 assetvault 嵌进 iframe）
+    // 用 HTCAPTION 系统拖动；自有壳逐帧 windowMove；浏览器里退化成平移画布。
+    if (requestShellWindowDrag()) {
+      stop();
+      return;
+    }
 
     let frame: number | null = null;
     let lastScreenX = downScreenX;
