@@ -5,10 +5,14 @@ import type { Element } from '../types';
 import type { Kernel } from '../plugin-runtime/kernel';
 import { listContextMenuContributions, type ContextMenuContext, type ContextMenuItem } from '../plugin-runtime/menu-contributions';
 import { PluginErrorBoundary, reportPluginFailure } from '../plugin-runtime/plugin-error-boundary';
+import { MENU_BACK, MENU_CARET, MENU_ITEM, MENU_ITEM_DANGER, MENU_MIN_WIDTH, MENU_SEPARATOR, MENU_SHORTCUT, MENU_SURFACE, MENU_VIEWPORT_MARGIN } from './menu-ui';
 
 /**
  * 右键菜单通用宿主：只负责弹出定位、按 ui_menus 贡献项渲染、分组分隔线与关闭时机。
  * 菜单项内容全部来自 `ui_menus` 贡献（builtin.canvas-menus 提供原内置项，第三方可追加）。
+ *
+ * 视觉规格与尺寸常量在 `menu-ui.ts` + index.css 的 `.bp-menu*`：以前用 px-3 py-2 拼，
+ * 每加一项菜单就高一截，现在行高固定 28、宽 236。
  */
 interface ContextMenuProps {
     kernel: Kernel;
@@ -23,8 +27,11 @@ interface ContextMenuProps {
     onClose: () => void;
 }
 
-const GROUP_ORDER = ['history', 'clipboard', 'create', 'workspace', 'canvas', 'arrange', 'image', 'image-tools', 'layer', 'group', 'view', 'presentation', 'window', 'export', 'file', 'destructive'];
-const CATEGORIES: Record<string, [string, string]> = {canvas:['画布','Canvas'],arrange:['排列与对齐','Arrange & align'],image:['图像','Images'], 'image-tools':['图像工具','Image tools'], layer:['图层顺序','Layer order'],view:['显示模式','View mode'],presentation:['放映','Presentation'],window:['窗口','Window'],export:['导出','Export']};
+const GROUP_ORDER = ['history', 'clipboard', 'create', 'selection', 'workspace', 'canvas', 'arrange', 'image', 'image-tools', 'layer', 'group', 'view', 'presentation', 'window', 'export', 'file', 'destructive'];
+// 顶层把「低频、成组」的项收进子菜单：默认一屏 15 行左右，不再一列到底要滚动。
+const CATEGORIES: Record<string, [string, string]> = {workspace:['工作区','Workspace'],canvas:['画布','Canvas'],arrange:['排列与对齐','Arrange & align'],image:['图像','Images'], 'image-tools':['图像','Images'], layer:['图层顺序','Layer order'],view:['显示模式','View mode'],presentation:['放映','Presentation'],window:['窗口','Window'],export:['导出','Export'],file:['项目','Project']};
+// 图像与图像工具同一个子菜单，避免顶层出现两个近义入口。
+const GROUP_ALIAS: Record<string, string> = {'image-tools':'image'};
 
 export const ContextMenu: React.FC<ContextMenuProps> = ({
     kernel,
@@ -42,15 +49,19 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     const subRef = useRef<HTMLDivElement>(null);
     const [category, setCategory] = useState<string | null>(null);
     const [anchor, setAnchor] = useState({left: 0, top: 0});
-    const menuBackground = 'linear-gradient(var(--ui-bg-color,#20242c),var(--ui-bg-color,#20242c)),var(--bp-ui-surface-strong,#20242c)';
+    // 子菜单向右放不下时翻到左侧；两边都贴边就回落到父菜单左侧 5px。
+    // 主菜单与子菜单共用这一套夹取，别各写一份。
+    const placeMenu = (node: HTMLElement, left: number, top: number) => {
+        const rect = node.getBoundingClientRect();
+        const maxLeft = window.innerWidth - rect.width - MENU_VIEWPORT_MARGIN;
+        const maxTop = window.innerHeight - rect.height - MENU_VIEWPORT_MARGIN;
+        node.style.left = `${Math.max(MENU_VIEWPORT_MARGIN, Math.min(left, maxLeft))}px`;
+        node.style.top = `${Math.max(MENU_VIEWPORT_MARGIN, Math.min(top, maxTop))}px`;
+    };
     useLayoutEffect(() => {
         const node = menuRef.current;
         if (!node) return;
-        const place = () => {
-            const rect = node.getBoundingClientRect();
-            node.style.left = `${Math.max(8, Math.min(x, window.innerWidth - rect.width - 8))}px`;
-            node.style.top = `${Math.max(8, Math.min(y, window.innerHeight - rect.height - 8))}px`;
-        };
+        const place = () => placeMenu(node, x, y);
         place();
         const outside = (event: PointerEvent) => { if (!node.contains(event.target as Node) && !subRef.current?.contains(event.target as Node)) onClose(); };
         const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); onClose(); } };
@@ -62,11 +73,13 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     useLayoutEffect(() => {
         const node = subRef.current;
         if (!node) return;
-        const rect = node.getBoundingClientRect();
-        const parentLeft = menuRef.current?.getBoundingClientRect().left ?? 8;
-        const left = anchor.left + rect.width + 8 <= window.innerWidth ? anchor.left : parentLeft - rect.width - 5;
-        node.style.left = `${Math.max(8, Math.min(left < 8 ? parentLeft : left, window.innerWidth - rect.width - 8))}px`;
-        node.style.top = `${Math.max(8, Math.min(anchor.top, window.innerHeight - rect.height - 8))}px`;
+        const width = node.getBoundingClientRect().width || MENU_MIN_WIDTH;
+        const parentLeft = menuRef.current?.getBoundingClientRect().left ?? MENU_VIEWPORT_MARGIN;
+        const right = anchor.left + width + MENU_VIEWPORT_MARGIN;
+        const left = right <= window.innerWidth ? anchor.left : Math.max(MENU_VIEWPORT_MARGIN, parentLeft - width - 5);
+        placeMenu(node, left, anchor.top);
+        // 打开子菜单后焦点落进第一项：键盘 ArrowRight 进来不再「看不见焦点在哪」。
+        node.querySelector<HTMLButtonElement>('[role=menuitem]:not([disabled]):not(.bp-menu-back)')?.focus();
     }, [category, anchor]);
     const element = elementId ? elements.find(el => el.id === elementId) : null;
     const selectedElements = elements.filter(el => selectedElementIds.includes(el.id));
@@ -81,7 +94,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
         entry: {id: `command:${entry.id}`, priority: entry.priority, pluginId: entry.pluginId},
         item: {group:commandGroups[entry.value.group!], label:() => resolveCommandText(entry.value, language).title,
             visible:() => true, enabled:() => isCommandEnabled(kernel, entry),
-            run:() => invokeCommandContribution(kernel, entry),
+            run: () => invokeCommandContribution(kernel, entry),
             shortcut: entry.value.shortcut ? [entry.value.shortcut.mod && 'Ctrl', entry.value.shortcut.alt && 'Alt', entry.value.shortcut.shift && 'Shift', entry.value.shortcut.key.toUpperCase()].filter(Boolean).join('+') : undefined,
         } as ContextMenuItem,
     }));
@@ -91,6 +104,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
         .filter(({ item }) => {
             try { return item.visible(ctx); } catch { return false; }
         })
+        .map(entry => ({ ...entry, item: GROUP_ALIAS[entry.item.group] ? { ...entry.item, group: GROUP_ALIAS[entry.item.group] } : entry.item }))
         .sort((a, b) => {
             const ga = GROUP_ORDER.indexOf(a.item.group);
             const gb = GROUP_ORDER.indexOf(b.item.group);
@@ -121,7 +135,8 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     };
 
     const enabled = (item: ContextMenuItem) => {
-        if (['layer','group','destructive','arrange','image-tools'].includes(item.group) && selectedElements.some(element=>element.isLocked)) return false;
+        // 注意别把 selection 列进来：锁定所选/解锁所选自己就在这一组，列进来就永远解不开。
+        if (['layer','group','destructive','arrange','image-tools','image'].includes(item.group) && selectedElements.some(element=>element.isLocked)) return false;
         try { return item.enabled?.(ctx) ?? true; } catch { return false; }
     };
     const navigateMenu = (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -136,32 +151,37 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
         <PluginErrorBoundary key={entry.id} slot="ui_menus" pluginId={entry.pluginId} label={entry.id}>
             <button type="button" role="menuitem" disabled={!enabled(item)}
                 onClick={() => { runItem(item, entry.pluginId); onClose(); }}
-                className={`w-full flex items-center justify-between gap-8 text-left px-3 py-2 rounded-md hover:bg-white/10 disabled:opacity-35 disabled:cursor-default disabled:hover:bg-transparent ${item.danger ? 'text-red-300' : ''}`}>
+                className={`${MENU_ITEM}${item.danger ? ' ' + MENU_ITEM_DANGER : ''}`}>
                 <span>{readItemLabel(item, entry.pluginId, entry.id)}</span>
-                {item.shortcut && <span className="text-xs opacity-45 whitespace-nowrap">{item.shortcut}</span>}
+                {item.shortcut && <span className={MENU_SHORTCUT}>{item.shortcut}</span>}
             </button>
         </PluginErrorBoundary>
     );
-    const surface = 'fixed z-[90] min-w-[250px] max-w-[calc(100vw-16px)] max-h-[calc(100vh-16px)] overflow-y-auto overscroll-contain p-1 bg-[var(--ui-bg-color)] border border-white/15 rounded-lg shadow-2xl text-sm text-[var(--ui-text-color,#eee)]';
+    const surface = MENU_SURFACE;
     const groups = [...new Set(visibleItems.map(({item}) => item.group))];
+    const openCategory = (button: HTMLElement, group: string) => {
+        const rect = button.getBoundingClientRect();
+        setAnchor({left:rect.right+5,top:rect.top});
+        setCategory(group);
+    };
     return <>
         <div ref={menuRef} data-bp-ui-surface="" role="menu" aria-label={language === 'zho' ? '画布菜单' : 'Canvas menu'} className={surface}
-            style={{top:y,left:x,background:menuBackground}} onContextMenu={e=>e.preventDefault()} onClick={e=>e.stopPropagation()} onKeyDown={navigateMenu}>
+            style={{top:y,left:x}} onContextMenu={e=>e.preventDefault()} onClick={e=>e.stopPropagation()} onKeyDown={navigateMenu}>
             {groups.map((group,index) => <React.Fragment key={group}>
-                {index > 0 && <div role="separator" className="border-t border-white/10 my-1"/>}
+                {index > 0 && <div role="separator" className={MENU_SEPARATOR}/>}
                 {CATEGORIES[group] ? <button type="button" role="menuitem" aria-haspopup="menu" aria-expanded={category===group}
-                    className="w-full flex justify-between gap-8 text-left px-3 py-2 rounded-md hover:bg-white/10"
-                    onMouseEnter={event=>{if(window.innerWidth < 600) return; const rect=event.currentTarget.getBoundingClientRect();setAnchor({left:rect.right+5,top:rect.top});setCategory(group);}}
-                    onClick={event=>{const rect=event.currentTarget.getBoundingClientRect();setAnchor({left:rect.right+5,top:rect.top});setCategory(group);}}
+                    className={MENU_ITEM}
+                    onMouseEnter={event=>{if(window.innerWidth < 600) return; openCategory(event.currentTarget, group);}}
+                    onClick={event=>openCategory(event.currentTarget, group)}
                     onKeyDown={event=>{if(event.key==='ArrowRight'){event.preventDefault();event.currentTarget.click();}}}>
-                    {CATEGORIES[group][language==='zho'?0:1]}<span aria-hidden="true">›</span>
+                    {CATEGORIES[group][language==='zho'?0:1]}<span aria-hidden="true" className={MENU_CARET}>›</span>
                 </button> : visibleItems.filter(({item})=>item.group===group).map(renderItem)}
             </React.Fragment>)}
         </div>
         {category && <div ref={subRef} data-bp-ui-surface="" role="menu" aria-label={CATEGORIES[category]?.[language==='zho'?0:1]} className={surface}
-            style={{left:anchor.left,top:anchor.top,background:menuBackground}} onContextMenu={e=>e.preventDefault()} onClick={e=>e.stopPropagation()}
+            style={{left:anchor.left,top:anchor.top}} onContextMenu={e=>e.preventDefault()} onClick={e=>e.stopPropagation()}
             onKeyDown={e=>{if(e.key==='ArrowLeft'){e.preventDefault();setCategory(null);} else navigateMenu(e);}}>
-            <button type="button" role="menuitem" className="w-full text-left px-3 py-2 border-b border-white/10" onClick={()=>setCategory(null)}>← {CATEGORIES[category]?.[language==='zho'?0:1]}</button>
+            <button type="button" role="menuitem" className={`${MENU_ITEM} ${MENU_BACK}`} onClick={()=>setCategory(null)}>← {CATEGORIES[category]?.[language==='zho'?0:1]}</button>
             {visibleItems.filter(({item})=>item.group===category).map(renderItem)}
         </div>}
     </>;
