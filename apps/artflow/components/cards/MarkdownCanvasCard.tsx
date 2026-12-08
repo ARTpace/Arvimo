@@ -132,11 +132,11 @@ export const MarkdownCanvasCard: React.FC<MarkdownCanvasCardProps> = ({ element 
 
             {/* Content Body */}
             <div
-                className="flex-1 min-h-0 my-2 overflow-y-auto px-1 select-text scrollbar-thin relative z-10"
+                data-canvas-scroll className="flex-1 min-h-0 my-2 overflow-y-auto px-1 select-text scrollbar-thin relative z-10"
                 {...(isEditing ? stopEvents : {})}
             >
                 {isEditing ? (
-                    <textarea
+                    <textarea data-canvas-scroll
                         value={content}
                         onChange={(e) => {
                             setContent(e.target.value);

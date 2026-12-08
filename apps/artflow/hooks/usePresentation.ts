@@ -19,6 +19,7 @@ export const usePresentation = (
 
     const animationFrameId = useRef<number | null>(null);
     const svgRef = useRef<SVGSVGElement>(null);
+    const imageFocusRef = useRef(new Map<string, { id: string; zoom: number; panOffset: Point }>());
     const elementsRef = useRef(elements);
     elementsRef.current = elements;
 
@@ -102,6 +103,33 @@ export const usePresentation = (
         animationFrameId.current = requestAnimationFrame(animate);
     }, [zoom, panOffset, updateActiveBoard, viewportStore]);
 
+    // Settle camera motion before saving the first viewport; focus changes are immediate.
+    const toggleImageFocus = useCallback((id: string, bounds: Rect, scope: string) => {
+        if (!svgRef.current || bounds.width <= 0 || bounds.height <= 0) return;
+        if (animationFrameId.current !== null) {
+            cancelAnimationFrame(animationFrameId.current);
+            animationFrameId.current = null;
+        }
+        viewportStore?.endInteraction();
+        const previous = imageFocusRef.current.get(scope);
+        if (previous?.id === id) {
+            const restored = { zoom: previous.zoom, panOffset: { ...previous.panOffset } };
+            if (viewportStore) {
+                viewportStore.setTransient(restored);
+                viewportStore.endInteraction();
+            } else {
+                updateActiveBoard(board => ({ ...board, ...restored }));
+            }
+            imageFocusRef.current.delete(scope);
+            return;
+        }
+        const camera = viewportStore?.getLive() ?? { zoom, panOffset };
+        imageFocusRef.current.set(scope, {
+            ...(previous ?? { zoom: camera.zoom, panOffset: { ...camera.panOffset } }), id,
+        });
+        zoomToBounds(bounds, { animated: false, minZoom: 0.02 });
+    }, [zoom, panOffset, viewportStore, updateActiveBoard, zoomToBounds]);
+
     const zoomToFrame = useCallback((frameId: string, options: { animated?: boolean } = {}) => {
         const frame = elementsRef.current.find(el => el.id === frameId && el.type === 'frame') as FrameElement;
         if (!frame) return;
@@ -150,6 +178,7 @@ export const usePresentation = (
         frames,
         zoomToFrame,
         zoomToBounds,
+        toggleImageFocus,
         handleNavigateWithTransition,
         handleExitPresentation,
         handleStartPresentation,

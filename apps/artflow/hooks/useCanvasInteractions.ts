@@ -33,8 +33,8 @@ import {
 } from '../utils/marquee-selection';
 import type { SelectionModifiers } from '../utils/marquee-selection';
 import { applyDragCommit } from '../utils/drag-commit';
-import { normalizeWheelDelta, resolveWheelZoomFactor } from '../utils/wheel-input';
-import { isCardContentEvent } from '../utils/canvas-event-boundary';
+import { normalizeWheelDelta, resolveWheelZoomFactor, WHEEL_NOTCH_DELTA_PX, WHEEL_ZOOM_RATIO_PER_NOTCH } from '../utils/wheel-input';
+import { isCardContentEvent, findCanvasScroller, scrollCanvasScroller } from '../utils/canvas-event-boundary';
 
 /** 滚轮手势静默多久算结束（结束后提交一次相机到文档状态）。 */
 const WHEEL_GESTURE_IDLE_MS = 200;
@@ -524,7 +524,9 @@ export const useCanvasInteractions = ({
         setIsViewportGesture(true);
     };
 
-    const startCanvasGesture = (e: React.MouseEvent<SVGSVGElement>) => {
+    const selectionPressPendingRef = useRef(false);
+    const startCanvasGesture = (e: React.MouseEvent<SVGSVGElement>, selectionPressId: string | null = null) => {
+        selectionPressPendingRef.current = selectionPressId !== null;
         // A new gesture must never inherit queued motion or static guides from a prior drag.
         if (pointerMoveFrameRef.current !== null) cancelAnimationFrame(pointerMoveFrameRef.current);
         // 拖动开始前必须**结清悬着的滚轮手势**：滚轮靠 200ms 空闲定时器收尾，
@@ -746,7 +748,7 @@ export const useCanvasInteractions = ({
             resolveMarqueeModifiers(e);
             publishSelectionPreview();
         } else if (activeTool === 'select') {
-            const clickedElementId = target.closest('[data-id]')?.getAttribute('data-id');
+            const clickedElementId = selectionPressId ?? target.closest('[data-id]')?.getAttribute('data-id');
             const selectableElement = clickedElementId ? getSelectableElement(clickedElementId, elements) : null;
             const selectableElementId = selectableElement?.id;
 
@@ -757,16 +759,17 @@ export const useCanvasInteractions = ({
                      setEditingElement({ id: el.id, text: el.type === 'text' ? el.text : el.name || 'Frame' });
                      return;
                 }
-                if (!e.shiftKey && !selectedElementIds.includes(selectableElementId)) {
+                // The hit-layer press already selected once, before React rendered.
+                if (!selectionPressId && !e.shiftKey && !selectedElementIds.includes(selectableElementId)) {
                      setSelectedElementIds([selectableElementId]);
-                } else if (e.shiftKey) {
+                } else if (!selectionPressId && e.shiftKey) {
                     setSelectedElementIds(prev => 
                         prev.includes(selectableElementId) ? prev.filter(id => id !== selectableElementId) : [...prev, selectableElementId]
                     );
                 }
                 interactionMode.current = 'dragElements';
                 const idsToDrag = new Set<string>();
-                 if (selectedElementIds.includes(selectableElementId)) {
+                 if (!selectionPressId && selectedElementIds.includes(selectableElementId)) {
                     selectedElementIds.forEach(id => {
                         const el = elements.find(e => e.id === id);
                         if (el) {
@@ -833,12 +836,17 @@ export const useCanvasInteractions = ({
             return;
         }
         const selectionHit = (e.target as globalThis.Element).closest('[data-card-selection-hit]');
-        if (e.button === 0 && selectionHit) {
+        let selectionPressId: string | null = null;
+        if (e.button === 0 && selectionHit && selectionHit.closest('[data-card-event-owner]')?.getAttribute('data-card-selected') !== 'true') {
             const id = selectionHit.closest('[data-id]')?.getAttribute('data-id');
             if (id) setSelectedElementIds([id]);
             e.preventDefault();
             e.stopPropagation();
-            return;
+            // Continue this exact down through the shared state machine, even
+            // when selection removes the transparent hit rect on the next render.
+            // Other tools retain the hit layer's selection-only behavior.
+            if (!id || activeTool !== 'select' || croppingState) return;
+            selectionPressId = id;
         }
         // A right-click must not cancel an in-flight image drag or start an edit tool.
         if (e.button === 2) return;
@@ -851,7 +859,7 @@ export const useCanvasInteractions = ({
         // 先把通道里的几何结账落盘，避免"屏幕上已经改完的样子"静默回退。
         flushOrphanTransformSession();
         windowDragCleanupRef.current?.();
-        startCanvasGesture(e);
+        startCanvasGesture(e, selectionPressId);
         // Touch uses the hook's existing touch shim. Only a real left-button
         // mouse gesture with the transient drag store needs window listeners.
         if (e.button === 0 && e.nativeEvent?.type === 'mousedown' && dragSessionStore?.isActive()) {
@@ -1161,6 +1169,10 @@ export const useCanvasInteractions = ({
             case 'dragElements': {
                 const dx = point.x - startCanvasPoint.x;
                 const dy = point.y - startCanvasPoint.y;
+                if (selectionPressPendingRef.current) {
+                    if (Math.hypot(dx, dy) * zoom < DRAG_MOVED_MIN_SCREEN_PX) return;
+                    selectionPressPendingRef.current = false;
+                }
                 // P0-1：只有位移在**屏幕上真的看得见**，这批元素才需要降档渲染。
                 // 单纯按下（手抖一两个像素）不降档 —— 否则每次普通点选都会让整屏图片闪一次档位。
                 // 阈值与"元素是否真的被拖起来了"共用同一个常量，两处判据不会漂移。
@@ -1411,7 +1423,11 @@ export const useCanvasInteractions = ({
                 // 拖动会话结束：拿最终位移，一次性写文档状态（一条撤销记录、一次父级解析）。
                 const dragSession = dragSessionStore ? dragSessionStore.end() : null;
 
-                if (dragSession) {
+                if (selectionPressPendingRef.current) {
+                    // A selection click (including sub-threshold jitter) must
+                    // not create undo history or recompute frame ownership.
+                    selectionPressPendingRef.current = false;
+                } else if (dragSession) {
                     // 快路径：整段位移 + 它引起的父级归属变化一次提交。
                     // 候选索引传 null —— 拖动期间位置没写回文档，R14 快照指向拖动前的位置，
                     // 用它窄化候选会漏掉新位置附近的 Frame（跨 Frame 拖入失效）。
@@ -1808,7 +1824,7 @@ export const useCanvasInteractions = ({
     };
 
     const handleWheel = (e: React.WheelEvent<SVGSVGElement>) => {
-        if (isCardContentEvent(e, true)) { e.stopPropagation(); return; }
+        if (findCanvasScroller(e, e.deltaY)) return;
         // 只标记相机手势，**不置 isInteracting**：
         // isInteracting 会让每张图片降级到 standard proxy 并 release 掉高清原图，
         // 滚轮停下 200ms 又重新加载解码。缩放本身只是 GPU 变换，
@@ -1850,41 +1866,68 @@ export const useCanvasInteractions = ({
         }
     };
 
+    const touchSessionRef = useRef<{ y: number; distance: number; content: boolean; dragging: boolean } | null>(null);
+    const touchDistance = (touches: React.TouchList) => Math.hypot(
+        touches[0].clientX - touches[1].clientX, touches[0].clientY - touches[1].clientY);
     const handleTouchStart = (e: React.TouchEvent<SVGSVGElement>) => {
-        if (isCardContentEvent(e)) return;
-        if (e.touches.length === 1) {
-            const touch = e.touches[0];
-            handleMouseDown({
-                clientX: touch.clientX,
-                clientY: touch.clientY,
-                button: 0,
-                target: e.target,
-                stopPropagation: () => e.stopPropagation(),
-                preventDefault: () => e.preventDefault(),
-                detail: 1,
-                shiftKey: false,
-                // P0-2：触摸没有修饰键，显式补 false，别让 undefined 流进选区合并逻辑。
-                ctrlKey: false,
-                altKey: false,
-            } as any);
+        const touch = e.touches[0];
+        if (!touch) return;
+        if (e.touches.length >= 2) {
+            if (touchSessionRef.current?.dragging) handleMouseUp();
+            touchSessionRef.current = { y: touch.clientY, distance: touchDistance(e.touches), content: false, dragging: false };
+            e.preventDefault(); e.stopPropagation();
+            return;
         }
+        const target = (e.target as HTMLElement).ownerDocument?.elementFromPoint?.(touch.clientX, touch.clientY) ?? e.target;
+        const point = { target, clientX: touch.clientX, clientY: touch.clientY };
+        const content = !!findCanvasScroller(point);
+        touchSessionRef.current = { y: touch.clientY, distance: 0, content, dragging: false };
+        if (content) { e.preventDefault(); e.stopPropagation(); return; }
+        if (isCardContentEvent({ target })) return;
+        touchSessionRef.current.dragging = true;
+        e.preventDefault(); e.stopPropagation();
+        handleMouseDown({
+            clientX: touch.clientX, clientY: touch.clientY, button: 0, target,
+            stopPropagation: () => e.stopPropagation(), preventDefault: () => e.preventDefault(),
+            detail: 1, shiftKey: false, ctrlKey: false, altKey: false,
+        } as any);
     };
 
     const handleTouchMove = (e: React.TouchEvent<SVGSVGElement>) => {
-        if (e.touches.length === 1) {
-            const touch = e.touches[0];
-            handleMouseMove({
-                clientX: touch.clientX,
-                clientY: touch.clientY,
-                shiftKey: false,
-                ctrlKey: false,
-                altKey: false,
-            } as any);
+        const session = touchSessionRef.current;
+        const touch = e.touches[0];
+        if (!session || !touch) return;
+        if (e.touches.length >= 2) {
+            e.preventDefault(); e.stopPropagation();
+            const distance = touchDistance(e.touches);
+            if (session.distance > 0 && distance > 0) {
+                handleWheel({ target: e.target, ctrlKey: true, deltaMode: 0, deltaX: 0,
+                    deltaY: -Math.log(distance / session.distance) * WHEEL_NOTCH_DELTA_PX / Math.log(WHEEL_ZOOM_RATIO_PER_NOTCH),
+                    clientX: (touch.clientX + e.touches[1].clientX) / 2,
+                    clientY: (touch.clientY + e.touches[1].clientY) / 2 } as React.WheelEvent<SVGSVGElement>);
+            }
+            session.distance = distance;
+            return;
         }
+        if (session.distance) return;
+        const scroller = findCanvasScroller({ target: e.target, clientX: touch.clientX, clientY: touch.clientY });
+        if (scroller && !session.dragging) {
+            session.content = true;
+            e.preventDefault(); e.stopPropagation();
+            scrollCanvasScroller(scroller, session.y - touch.clientY);
+        } else if (session.content) {
+            // Reuse the ordinary card/canvas drag entry after leaving the region.
+            handleTouchStart(e);
+        } else if (session.dragging) {
+            e.preventDefault(); e.stopPropagation();
+            handleMouseMove({ clientX: touch.clientX, clientY: touch.clientY, shiftKey: false, ctrlKey: false, altKey: false } as any);
+        }
+        session.y = touch.clientY;
     };
 
     const handleTouchEnd = (e: React.TouchEvent<SVGSVGElement>) => {
-        handleMouseUp();
+        if (touchSessionRef.current?.dragging) handleMouseUp();
+        if (!e.touches.length) touchSessionRef.current = null;
     };
 
     return {
@@ -1896,6 +1939,14 @@ export const useCanvasInteractions = ({
         handleTouchMove,
         handleTouchEnd,
         handleWheel,
+        settleViewportGesture: () => {
+            if (wheelFrameRef.current !== null) {
+                cancelAnimationFrame(wheelFrameRef.current);
+                wheelFrameRef.current = null;
+            }
+            applyPendingWheel();
+            endWheelGesture();
+        },
         cursor,
         smartToolbarState,
         interactionMode,

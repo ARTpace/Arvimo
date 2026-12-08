@@ -43,7 +43,7 @@ import { applyDragPreview } from '../utils/drag-offset';
 import { applyGesturePreview } from '../utils/gesture-transform';
 import { recordProfilerRender } from '../utils/perfTelemetry';
 import { captureViewportCullEntries, cullViewportEntries, CULL_HIDE_SCREEN, viewportQueryRect } from '../utils/viewport-culling';
-import { isCardContentEvent } from '../utils/canvas-event-boundary';
+import { isCardContentEvent, isCardFocusTarget, resolveCardFocusTarget, routeCanvasWheel } from '../utils/canvas-event-boundary';
 import { paintScreenLayer, paintScreenLayerFixedDensity } from '../utils/canvas-screen-layer';
 import { createImportRevealController, type ImportRevealRequest } from '../utils/importReveal';
 import { useProgressiveMount } from '../hooks/useProgressiveMount';
@@ -80,6 +80,9 @@ interface MainCanvasProps {
     handleMouseUp: () => void;
     /** 指针离开画布：只在手势确实依赖 SVG 内事件时才收尾（拖动/平移/框选不算）。 */
     handleMouseLeave: () => void;
+    handleTouchStart: (e: React.TouchEvent<SVGSVGElement>) => void;
+    handleTouchMove: (e: React.TouchEvent<SVGSVGElement>) => void;
+    handleTouchEnd: (e: React.TouchEvent<SVGSVGElement>) => void;
     handleWheel: (e: React.WheelEvent) => void;
     handleContextMenu: (e: React.MouseEvent<SVGSVGElement>) => void;
     showCanvasMenu: (x: number, y: number, elementId: string | null) => void;
@@ -177,6 +180,7 @@ const MainCanvasBase: React.FC<MainCanvasProps> = ({
     handleMouseUp,
     handleMouseLeave,
     handleWheel,
+    handleTouchStart, handleTouchMove, handleTouchEnd,
     handleContextMenu,
     showCanvasMenu,
     dismissCanvasMenu,
@@ -688,59 +692,79 @@ const MainCanvasBase: React.FC<MainCanvasProps> = ({
         svgRef, platform: windowPlatform, showMenu: showCanvasMenu, dismissMenu: dismissCanvasMenu,
         viewportStore,
     });
-    const imageAtEvent = (target: EventTarget): ImageElement | null => {
-        const id = target instanceof globalThis.Element
-            ? target.closest('g[data-id]')?.getAttribute('data-id') : null;
-        return (elements.find((element): element is ImageElement => element.id === id && element.type === 'image') ?? null);
-    };
     const focusHitRef = useRef<string | null>(null);
+    const focusCardAtEvent = (event: React.MouseEvent) => {
+        // Removing the selection rect between clicks can retarget dblclick to
+        // the common SVG ancestor. Recover only the original owner's hit.
+        const eventNode = event.target as globalThis.Element;
+        const originalOwner = !eventNode.closest('[data-card-event-owner]') && focusHitRef.current && svgRef.current
+            ? (Array.from(svgRef.current.querySelectorAll('[data-card-event-owner]')) as globalThis.Element[])
+                .find(owner => owner.getAttribute('data-id') === focusHitRef.current)
+            : null;
+        if (originalOwner) {
+            const rect = originalOwner.getBoundingClientRect();
+            if (event.clientX < rect.left || event.clientX > rect.right
+                || event.clientY < rect.top || event.clientY > rect.bottom) return null;
+        }
+        const target = resolveCardFocusTarget(originalOwner ?? event.target, event.clientX, event.clientY);
+        const node = target as globalThis.Element;
+        const id = node?.closest?.('[data-card-event-owner]')?.getAttribute('data-id');
+        const card = elements.find(element => element.id === id);
+        return card && isCardFocusTarget(target, card) ? card : null;
+    };
     const handleCanvasDownCapture = (event: React.MouseEvent<SVGSVGElement>) => {
         const target = event.target as globalThis.Element;
         if (event.button === 0 && event.detail === 1) {
             focusHitRef.current = target.closest('[data-card-selection-hit]')
                 ?.closest('[data-card-event-owner]')?.getAttribute('data-id') ?? null;
         }
-        if (isCardContentEvent(event)) { handleMouseDown(event); return; }
-        if (event.button === 2) { windowMove.onMouseDownCapture(event); return; }
-        // The second mousedown in a double-click must not start a new image
+        // The second mousedown in a double-click must not start a new card
         // drag/resize; the subsequent dblclick will commit the camera once.
         if (event.button === 0 && event.detail >= 2 && activeTool === 'select'
             && !event.altKey && !croppingState && !editingElement && !isActivePresentation
-            && (imageAtEvent(event.target) || (event.target as globalThis.Element).closest('[data-card-selection-hit]'))) {
+            && focusCardAtEvent(event)) {
             event.preventDefault();
             event.stopPropagation();
             return;
         }
+        if (isCardContentEvent(event)) { handleMouseDown(event); return; }
+        if (event.button === 2) { windowMove.onMouseDownCapture(event); return; }
         handleAltDragOutCapture(event);
     };
-    // React wheel listeners are passive. Cancel browser page pinch zoom without
-    // cancelling ordinary wheel scrolling or the player's own target listeners.
+    const inputHandlersRef = useRef({ handleWheel, handleTouchStart, handleTouchMove, handleTouchEnd });
+    inputHandlersRef.current = { handleWheel, handleTouchStart, handleTouchMove, handleTouchEnd };
     useEffect(() => {
         const svg = svgRef.current;
         if (!svg) return;
-        const wheel = (event: WheelEvent) => {
-            if (event.ctrlKey && isCardContentEvent(event, true)) event.preventDefault();
-        };
+        const wheel = (event: WheelEvent) => routeCanvasWheel(event,
+            input => inputHandlersRef.current.handleWheel(input as unknown as React.WheelEvent));
+        const start = (event: TouchEvent) => inputHandlersRef.current.handleTouchStart(event as unknown as React.TouchEvent<SVGSVGElement>);
+        const move = (event: TouchEvent) => inputHandlersRef.current.handleTouchMove(event as unknown as React.TouchEvent<SVGSVGElement>);
+        const end = (event: TouchEvent) => inputHandlersRef.current.handleTouchEnd(event as unknown as React.TouchEvent<SVGSVGElement>);
         svg.addEventListener('wheel', wheel, { passive: false, capture: true });
-        return () => svg.removeEventListener('wheel', wheel, true);
+        svg.addEventListener('touchstart', start, { passive: false, capture: true });
+        svg.addEventListener('touchmove', move, { passive: false, capture: true });
+        svg.addEventListener('touchend', end, { passive: false, capture: true });
+        svg.addEventListener('touchcancel', end, { passive: false, capture: true });
+        return () => {
+            svg.removeEventListener('wheel', wheel, true);
+            svg.removeEventListener('touchstart', start, true);
+            svg.removeEventListener('touchmove', move, true);
+            svg.removeEventListener('touchend', end, true);
+            svg.removeEventListener('touchcancel', end, true);
+        };
     }, [svgRef]);
     const handleCanvasDoubleClick = (event: React.MouseEvent<SVGSVGElement>) => {
         const target = event.target as globalThis.Element;
         const ownerId = target.closest('[data-card-event-owner]')?.getAttribute('data-id');
         // The first click can remove the hit layer when selection renders.
         const startedOnHit = !!ownerId && focusHitRef.current === ownerId;
-        focusHitRef.current = null;
-        if (!startedOnHit && target.closest('input, textarea, select, button, a, [contenteditable="true"], [data-card-actions]')) return;
-        const selectionHit = target.closest('[data-card-selection-hit]');
-        if (!startedOnHit && !selectionHit && isCardContentEvent(event)) return;
         if (event.button !== 0 || event.altKey || activeTool !== 'select'
             || croppingState || editingElement || isActivePresentation) return;
-        // Only the transparent selection surface claims card double-clicks.
-        // Selected content keeps its own editing/player handlers.
-        const id = (startedOnHit ? ownerId : null)
-            ?? selectionHit?.closest('[data-card-event-owner]')?.getAttribute('data-id')
-            ?? imageAtEvent(event.target)?.id;
-        if (!id) return;
+        const card = focusCardAtEvent(event);
+        focusHitRef.current = null;
+        if (!card) return;
+        const id = startedOnHit ? ownerId! : card.id;
         event.preventDefault();
         event.stopPropagation();
         focusCard(id);
@@ -798,13 +822,6 @@ const MainCanvasBase: React.FC<MainCanvasProps> = ({
                 onMouseMove={handleMouseMove}
                 onMouseUp={handleMouseUp}
                 onMouseLeave={handleMouseLeave}
-                onWheelCapture={event => {
-                    if ((event.target as globalThis.Element).closest('[data-card-event-owner]') && !isCardContentEvent(event, true)) {
-                        handleWheel(event);
-                        event.stopPropagation();
-                    }
-                }}
-                onWheel={handleWheel}
                 onContextMenu={handleContextMenu}
                 style={{ cursor, touchAction: 'none' }}
             >

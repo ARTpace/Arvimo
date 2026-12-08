@@ -14,7 +14,7 @@ import { recordProfilerRender } from '../utils/perfTelemetry';
 import type { CanvasViewportStore } from '../utils/viewport-store';
 import { detailBase, detailPreviewSource, overviewSource } from '../utils/image-detail';
 import { ImageDetailLayer } from './ImageDetailLayer';
-import { isCompactCard } from '../utils/canvas-event-boundary';
+import { isCompactCard, isFocusableCard } from '../utils/canvas-event-boundary';
 
 interface ImageCanvasElementProps {
   viewportStore?: CanvasViewportStore;
@@ -384,7 +384,7 @@ const CanvasElementBase: React.FC<CanvasElementProps> = ({
       <g
         ref={cardRef}
         data-id={element.id}
-        data-card-event-owner={['image', 'video', 'audio', 'model3d', 'font', 'file', 'code', 'markdown', 'reader', 'bookmark', 'text'].includes(element.type) || undefined}
+        data-card-event-owner={isFocusableCard(element) || undefined}
         data-canvas-image={element.type === 'image' || undefined}
         data-card-selected={isSelected || undefined}
         onMouseEnter={hasColorMarker && !isSelected && !hovered ? () => setHovered(true) : undefined}
@@ -400,7 +400,7 @@ const CanvasElementBase: React.FC<CanvasElementProps> = ({
       >
         <rect data-card-size x={bounds.x} y={bounds.y} width={bounds.width} height={bounds.height} fill="none" pointerEvents="none" />
         {renderContent()}
-        {['image', 'video', 'audio', 'model3d', 'font', 'file', 'code', 'markdown', 'reader', 'bookmark', 'text'].includes(element.type) && (!isSelected || compactCard) && (
+        {isFocusableCard(element) && (!isSelected || compactCard) && (
           <rect data-card-selection-hit x={bounds.x} y={bounds.y} width={bounds.width} height={bounds.height} fill="transparent" />
         )}
         {(isSelected || hovered) && hasColorMarker && (

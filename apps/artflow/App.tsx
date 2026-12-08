@@ -92,6 +92,7 @@ import {
 } from './utils/elementTags';
 import { useCanvasState } from './hooks/useCanvasState';
 import { useSettings } from './hooks/useSettings';
+import { isFocusableCard } from './utils/canvas-event-boundary';
 import { usePresentation } from './hooks/usePresentation';
 import { useKeyboardShortcuts } from './hooks/useKeyboardShortcuts';
 import { useCanvasInteractions } from './hooks/useCanvasInteractions';
@@ -383,6 +384,7 @@ const App: React.FC = () => {
         frames,
         zoomToFrame,
         zoomToBounds,
+        toggleImageFocus,
         handleNavigateWithTransition,
         handleExitPresentation,
         handleStartPresentation,
@@ -529,6 +531,7 @@ const App: React.FC = () => {
         handleTouchMove,
         handleTouchEnd,
         handleWheel,
+        settleViewportGesture,
         cursor,
         smartToolbarState,
         interactionMode,
@@ -622,13 +625,14 @@ const App: React.FC = () => {
 
     const handleFocusCard = useCallback((id: string) => {
         const card = elements.find(element => element.id === id);
-        if (!card || card.isVisible === false) return;
+        if (!card || !isFocusableCard(card) || card.isVisible === false) return;
         const bounds = getSelectionBounds([card], elements); // rotation-aware bounding box
         if (bounds.width > 0 && bounds.height > 0) {
-            setSelectedElementIds([id]);
-            zoomToBounds(bounds, { animated: true, minZoom: 0.02 });
+            settleViewportGesture();
+            if (selectedElementIds.length !== 1 || selectedElementIds[0] !== id) setSelectedElementIds([id]);
+            toggleImageFocus(id, bounds, documentState.getSnapshot().sessionId + ':' + activeBoardId);
         }
-    }, [elements, zoomToBounds]);
+    }, [elements, selectedElementIds, settleViewportGesture, toggleImageFocus, documentState, activeBoardId]);
 
     const handleFocusSelection = useCallback(() => {
         if (selectedElementIds.length > 0) {
@@ -864,7 +868,7 @@ const App: React.FC = () => {
                 return Math.max(0, (board?.elements.length ?? before) - before);
             },
             // 引用导入：图片、视频和音频都存真实媒体 URL；节点落点跟随当前视口并自动选中。
-            importReferences: async (refs: AssetReference[], dropPoint?: { x: number; y: number }) => {
+            importReferences: async (refs: AssetReference[], dropPoint?: { x: number; y: number }, layout?: import('./embed/embed-host').ImportLayout) => {
                 if (!refs || refs.length === 0) {
                     return {count: 0, attempted: 0, skipped: 0};
                 }
@@ -885,13 +889,14 @@ const App: React.FC = () => {
                 const defaultDropPoint = viewport
                     ? getCanvasPoint(viewport.left + viewport.width / 2, viewport.top + viewport.height / 2)
                     : {x: 0, y: 0};
-                const baseX = dropPoint?.x ?? defaultDropPoint.x;
-                const baseY = dropPoint?.y ?? defaultDropPoint.y;
+                const baseX = layout?.baseX ?? dropPoint?.x ?? defaultDropPoint.x;
+                const baseY = layout?.baseY ?? dropPoint?.y ?? defaultDropPoint.y;
                 const gap = 32;
                 const maxRowWidth = 1600;
-                let cursorX = baseX;
-                let cursorY = baseY;
-                let rowHeight = 0;
+                let cursorX = layout?.cursorX ?? baseX;
+                let cursorY = layout?.cursorY ?? baseY;
+                let rowHeight = layout?.rowHeight ?? 0;
+                if (layout?.boardId && layout.boardId !== before.activeBoardId) throw Error('导入画板已切换，请返回原画板重试');
                 for (const ref of refs) {
                     if (!ref?.src) continue;
                     try {
@@ -903,7 +908,12 @@ const App: React.FC = () => {
                             size = {w: 420, h: 112};
                             duration = await probeAudioDuration(ref.src);
                         } else {
-                            size = await probeImageSize(ref.src);
+                            // References already carry source dimensions. Do not block node
+                            // creation on a second full image request/decode when they exist.
+                            size = Number.isFinite(ref.pixelWidth) && Number.isFinite(ref.pixelHeight)
+                                && ref.pixelWidth! > 0 && ref.pixelHeight! > 0
+                                ? { w: ref.pixelWidth!, h: ref.pixelHeight! }
+                                : await probeImageSize(ref.thumbnailSrc || ref.mediumSrc || ref.src);
                         }
                         const maxSide = 640;
                         const scale = kind === 'audio'
@@ -917,6 +927,14 @@ const App: React.FC = () => {
                             cursorY += rowHeight + gap;
                             rowHeight = 0;
                         }
+                        // 保留已摆放卡片及用户导入期间的操作；只把新节点向下避让。
+                        const occupied = [...(documentState.getSnapshot().boards.find(item => item.id === before.activeBoardId)?.elements || []), ...placed];
+                        let collision;
+                        do {
+                            collision = occupied.find(item => cursorX < item.x + item.width + gap && cursorX + width + gap > item.x
+                                && cursorY < item.y + item.height + gap && cursorY + height + gap > item.y);
+                            if (collision) cursorY = collision.y + collision.height + gap;
+                        } while (collision);
                         const common = {
                             id: generateId(),
                             name: ref.name || ref.uid || (kind === 'video' ? '引用视频' : kind === 'audio' ? '引用音频' : '引用图'),
@@ -983,6 +1001,7 @@ const App: React.FC = () => {
                     setSelectedElementIds(placed.map(element => element.id));
                 }
                 return {
+                    layout: {baseX, baseY, cursorX, cursorY, rowHeight, boardId: before.activeBoardId},
                     count: placed.length,
                     attempted: refs.length,
                     skipped: refs.length - placed.length,
@@ -1481,7 +1500,7 @@ const App: React.FC = () => {
         referenceMenuItem('向右旋转 90°','Rotate right 90°','image',() => patchMenuSelection(element => ({rotation:((('rotation' in element ? element.rotation : 0) || 0)+90)%360})),editableForMenu.length > 0),
         referenceMenuItem('重置旋转','Reset rotation','image',() => patchMenuSelection(() => ({rotation:0})),editableForMenu.length > 0),
         referenceMenuItem('恢复图像原始尺寸','Original image size','image',() => patchMenuSelection(element => element.type === 'image' && element.originalPixelWidth > 0 && element.originalPixelHeight > 0 ? {width:element.originalPixelWidth,height:element.originalPixelHeight} : {}),imageSelection.some(element=>element.originalPixelWidth > 0 && element.originalPixelHeight > 0)),
-        referenceMenuItem(selectedForMenu.length > 0 && selectedForMenu.every(element=>element.isLocked)?'解锁所选':'锁定所选','Toggle selection lock','workspace',() => {
+        referenceMenuItem(selectedForMenu.length > 0 && selectedForMenu.every(element=>element.isLocked)?'解锁所选':'锁定所选','Toggle selection lock','selection',() => {
             const ids = new Set(selectedElementIds);const locked = !selectedForMenu.every(element=>element.isLocked);
             commitAction(previous=>previous.map(element=>ids.has(element.id)?{...element,isLocked:locked}:element));
         },selectedForMenu.length > 0),
@@ -2203,6 +2222,9 @@ const App: React.FC = () => {
                 handleMouseUp={handleMouseUp}
                 handleMouseLeave={handleCanvasMouseLeave}
                 handleWheel={handleWheel}
+                handleTouchStart={handleTouchStart}
+                handleTouchMove={handleTouchMove}
+                handleTouchEnd={handleTouchEnd}
                 handleContextMenu={handleContextMenu}
                 showCanvasMenu={(x, y, elementId) => { mousePosRef.current={x,y}; if(elementId && !selectedElementIds.includes(elementId)) setSelectedElementIds([elementId]); setContextMenu({ x, y, elementId }); }}
                 dismissCanvasMenu={() => setContextMenu(null)}

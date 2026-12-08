@@ -63,7 +63,10 @@ export interface AssetReference {
     mimeType?: string;
 }
 
+export interface ImportLayout { baseX: number; baseY: number; cursorX: number; cursorY: number; rowHeight: number; boardId?: string; }
+
 export interface EmbedImportResult {
+    layout?: ImportLayout;
     ok?: boolean;
     count: number;
     attempted: number;
@@ -81,7 +84,7 @@ export interface EmbedHostCallbacks {
     /** 通过外部引用（URL）放置图片：href 直接等于 src，不解码、不内嵌，存档只存 URL。
      *  dropPoint 与 importFiles 同义：宿主给落点就以它为原点，不给则落在画布原点。 */
     clientToCanvas?: (point: {x: number; y: number}) => {x: number; y: number};
-    importReferences?: (refs: AssetReference[], dropPoint?: { x: number; y: number }) => Promise<EmbedImportResult>;
+    importReferences?: (refs: AssetReference[], dropPoint?: { x: number; y: number }, layout?: ImportLayout) => Promise<EmbedImportResult>;
     /** 当前画布元素快照（只读）。 */
     snapshot: () => EmbedSnapshotElement[];
     /** 缩放到刚好装下全部内容（复用本体导航器的适应算法）。 */
@@ -154,6 +157,7 @@ export const installEmbedHost = (next: EmbedHostCallbacks): void => {
             refs?: AssetReference[];
             dropPoint?: { x: number; y: number };
             dropClientPoint?: { x: number; y: number };
+            layout?: ImportLayout;
             command?: string;
         } | null;
         if (!data || typeof data.type !== 'string') return;
@@ -198,7 +202,7 @@ export const installEmbedHost = (next: EmbedHostCallbacks): void => {
                 result({ ok: false, count: 0, attempted: refs.length, message: '宿主不支持引用导入' });
                 return;
             }
-            api.importReferences(refs, data.dropClientPoint && api.clientToCanvas ? api.clientToCanvas(data.dropClientPoint) : data.dropPoint)
+            api.importReferences(refs, data.dropClientPoint && api.clientToCanvas ? api.clientToCanvas(data.dropClientPoint) : data.dropPoint, data.layout)
                 .then(imported => result({ ok: true, ...imported, attempted: imported.attempted || refs.length }))
                 .catch(error => result({
                     ok: false,

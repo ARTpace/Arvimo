@@ -1,3 +1,4 @@
+import { bindCanvasFrameInput } from '../../utils/canvas-event-boundary';
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -671,6 +672,10 @@ export const Model3DCanvasCard: React.FC<Model3DCanvasCardProps> = React.memo(pr
         const filename = name.toLowerCase().endsWith('.' + fileExtension.toLowerCase()) ? name : name + '.' + fileExtension;
         frame.current?.contentWindow?.postMessage({type:'assetvault:model-preview',url:new URL(fileUrl, location.href).href,name:filename}, location.origin);
     }, [ready, props.element.fileUrl, props.element.name, props.element.fileExtension]);
+    useEffect(() => {
+        if (!embedded || !ready || !frame.current) return;
+        return bindCanvasFrameInput(frame.current);
+    }, [embedded, ready]);
     if (!embedded) return <StandaloneModel3DCanvasCard {...props} />;
     // The iframe load event also activates cached viewers whose one-shot ready
     // message can arrive before the parent effect subscribes after remount.

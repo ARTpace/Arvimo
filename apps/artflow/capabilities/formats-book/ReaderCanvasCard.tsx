@@ -146,7 +146,7 @@ export const ReaderCanvasCard: React.FC<ReaderCanvasCardProps> = ({ element, isS
       <div className="relative z-10 flex-1 min-h-0 px-1 py-1">
         <div
           ref={scrollerRef}
-          className="h-full overflow-y-auto select-text scrollbar-thin"
+          data-canvas-scroll className="h-full overflow-y-auto select-text scrollbar-thin"
           onScroll={onScroll}
           {...stopEvents}
         >
@@ -163,7 +163,7 @@ export const ReaderCanvasCard: React.FC<ReaderCanvasCardProps> = ({ element, isS
         </div>
         {showContents && contentsOpen && (
           <aside
-            className="absolute inset-y-0 left-0 w-[46%] max-w-[220px] overflow-y-auto rounded-l-xl border-r shadow-xl"
+            data-canvas-scroll className="absolute inset-y-0 left-0 w-[46%] max-w-[220px] overflow-y-auto rounded-l-xl border-r shadow-xl"
             style={{ background: 'var(--bp-card-bg)', borderColor: 'var(--bp-border)' }}
             {...stopEvents}
             aria-label={t('目录', 'Contents')}

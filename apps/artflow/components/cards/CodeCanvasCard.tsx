@@ -86,7 +86,7 @@ export const CodeCanvasCard: React.FC<CodeCanvasCardProps> = ({ element }) => {
 
             {/* Code Body with Line Numbers */}
             <div
-                className="flex-1 min-h-0 my-2 mx-3 overflow-auto rounded-lg p-2.5 select-text text-xs leading-5 relative z-10 scrollbar-thin"
+                data-canvas-scroll className="flex-1 min-h-0 my-2 mx-3 overflow-auto rounded-lg p-2.5 select-text text-xs leading-5 relative z-10 scrollbar-thin"
                 style={{ background: 'rgba(0,0,0,0.22)' }}
                 {...stopEvents}
             >
