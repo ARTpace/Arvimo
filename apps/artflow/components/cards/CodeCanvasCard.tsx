@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import type { CodeElement } from '../../types';
+import { CardBadge, CardFooter, CARD_TEXT_BTN, cardActionsClass } from './card-ui';
 
 interface CodeCanvasCardProps {
     element: CodeElement;
@@ -51,58 +52,42 @@ export const CodeCanvasCard: React.FC<CodeCanvasCardProps> = ({ element }) => {
 
     return (
         <div
-            className="bp-canvas-card bp-card-code w-full h-full rounded-2xl border shadow-[0_12px_36px_rgba(0,0,0,0.6)] flex flex-col justify-between select-none backdrop-blur-xl relative overflow-hidden group cursor-grab active:cursor-grabbing transition-all p-3 font-mono"
-            style={{ background: 'var(--bp-card-bg)', borderColor: 'var(--bp-border)', borderRadius: 'var(--bp-radius-card)', color: 'var(--bp-text-primary)' }}
+            className="bp-canvas-card bp-card-code w-full h-full rounded-2xl border flex flex-col select-none relative overflow-hidden group cursor-grab active:cursor-grabbing font-mono"
+            style={{
+                background: 'var(--bp-card-bg)',
+                borderColor: 'var(--bp-border)',
+                borderRadius: 'var(--bp-radius-card)',
+                color: 'var(--bp-text-primary)',
+                boxShadow: '0 10px 30px rgba(0,0,0,0.38)',
+            }}
             draggable={false}
         >
-            {/* Ambient Background Glow */}
-            <div className="absolute -top-10 -right-10 w-32 h-32 rounded-full blur-2xl pointer-events-none" style={{ background: 'var(--bp-accent-soft)' }} />
-            <div className="absolute -bottom-10 -left-10 w-32 h-32 rounded-full blur-2xl pointer-events-none" style={{ background: 'var(--bp-accent-soft)' }} />
-
             {/* Top Bar */}
-            <div className="bp-card-header flex items-center justify-between gap-2 pb-2 border-b relative z-10 font-sans" style={{ borderColor: 'var(--bp-border)' }}>
-                {/* Traffic dots + Lang pill + Name */}
-                <div className="flex items-center gap-2 pointer-events-none">
-                    <div className="flex items-center gap-1">
-                        <div className="w-2.5 h-2.5 rounded-full bg-red-500/80 shadow-sm" />
-                        <div className="w-2.5 h-2.5 rounded-full bg-yellow-500/80 shadow-sm" />
-                        <div className="w-2.5 h-2.5 rounded-full bg-emerald-500/80 shadow-sm" />
-                    </div>
-
-                    <span className={`px-2 py-0.5 rounded-full bg-gradient-to-r ${langStyle.bg} border ${langStyle.border} text-[10px] font-bold ${langStyle.text} uppercase tracking-wider`}>
-                        {element.language || 'CODE'}
-                    </span>
-
-                    <span className="text-xs font-semibold truncate max-w-[160px]" style={{ color: 'var(--bp-text-primary)' }}>
+            <div className="bp-card-header flex h-9 shrink-0 items-center justify-between gap-2 px-3 border-b relative z-10 font-sans" style={{ borderColor: 'var(--bp-border)' }}>
+                <div className="min-w-0 flex items-center gap-2 pointer-events-none">
+                    <CardBadge label={(element.language || 'CODE').slice(0, 12)} />
+                    <span className="truncate text-[13px] font-semibold leading-none" style={{ color: 'var(--bp-text-primary)' }}>
                         {element.name || 'snippet'}
                     </span>
                 </div>
 
                 {/* Copy Button */}
-                <div className="flex items-center gap-1.5" {...stopEvents}>
+                <div className={cardActionsClass(copied)} {...stopEvents}>
                     <button
                         onClick={handleCopy}
-                        className={`px-2 py-0.5 rounded-md text-[10px] font-medium transition-all flex items-center gap-1 cursor-pointer border ${copied ? 'bg-emerald-500/30 border-emerald-400/40' : 'bg-white/10 hover:bg-white/20 border-transparent'}`}
-                        style={{ color: copied ? 'var(--bp-success)' : 'var(--bp-text-primary)' }}
+                        className={CARD_TEXT_BTN}
+                        style={{ color: copied ? 'var(--bp-success)' : 'var(--bp-text-muted)' }}
                         title="复制代码"
                     >
-                        {copied ? (
-                            <>
-                                <span>✓</span> 已复制
-                            </>
-                        ) : (
-                            <>
-                                <span>📋</span> 复制
-                            </>
-                        )}
+                        {copied ? '已复制' : '复制'}
                     </button>
                 </div>
             </div>
 
             {/* Code Body with Line Numbers */}
             <div
-                className="flex-1 my-2 overflow-auto bg-[#07090e]/80 rounded-xl p-2.5 border select-text text-xs leading-5 relative z-10 scrollbar-thin"
-                style={{ borderColor: 'var(--bp-border)' }}
+                className="flex-1 min-h-0 my-2 mx-3 overflow-auto rounded-lg p-2.5 select-text text-xs leading-5 relative z-10 scrollbar-thin"
+                style={{ background: 'rgba(0,0,0,0.22)' }}
                 {...stopEvents}
             >
                 <div className="flex">
@@ -124,14 +109,10 @@ export const CodeCanvasCard: React.FC<CodeCanvasCardProps> = ({ element }) => {
                 </div>
             </div>
 
-            {/* Bottom Footer Stats */}
-            <div className="bp-card-footer flex items-center justify-between text-[9px] pt-1.5 border-t relative z-10 pointer-events-none font-sans" style={{ borderColor: 'var(--bp-border)', color: 'var(--bp-text-muted)' }}>
-                <span>{lines.length} 行 · {code.length} 字符</span>
-                <span className="flex items-center gap-1 font-mono" style={{ color: accent }}>
-                    <span className="w-1.5 h-1.5 rounded-full animate-pulse" style={{ background: accent }} />
-                    SYNTAX SNIPPET
-                </span>
-            </div>
+            {/* Bottom Footer Stats — 惰性信息，hover 才出现 */}
+            <CardFooter>
+                <span className="bp-card-footer font-sans">{lines.length} 行 · {code.length} 字符</span>
+            </CardFooter>
         </div>
     );
 };

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import type { FontElement } from '../../types';
 import { formatBytes } from '../../utils/docUtils';
+import { CardBadge, CARD_TEXT_BTN, cardActionsClass } from './card-ui';
 
 interface FontCanvasCardProps {
     element: FontElement;
@@ -36,43 +37,42 @@ export const FontCanvasCard: React.FC<FontCanvasCardProps> = ({ element }) => {
 
     return (
         <div
-            className="bp-canvas-card bp-card-font w-full h-full rounded-2xl border shadow-[0_12px_36px_rgba(0,0,0,0.6)] flex flex-col justify-between select-none backdrop-blur-xl relative overflow-hidden group cursor-grab active:cursor-grabbing transition-all p-3"
-            style={{ background: 'var(--bp-card-bg)', borderColor: 'var(--bp-border)', borderRadius: 'var(--bp-radius-card)', color: 'var(--bp-text-primary)' }}
+            className="bp-canvas-card bp-card-font w-full h-full rounded-2xl border flex flex-col select-none relative overflow-hidden group cursor-grab active:cursor-grabbing"
+            style={{
+                background: 'var(--bp-card-bg)',
+                borderColor: 'var(--bp-border)',
+                borderRadius: 'var(--bp-radius-card)',
+                color: 'var(--bp-text-primary)',
+                boxShadow: '0 10px 30px rgba(0,0,0,0.38)',
+            }}
             draggable={false}
         >
-            {/* Ambient Background Glow */}
-            <div className="absolute -top-8 -right-8 w-28 h-28 rounded-full blur-2xl pointer-events-none" style={{ background: 'var(--bp-accent-soft)' }} />
-            <div className="absolute -bottom-8 -left-8 w-28 h-28 rounded-full blur-2xl pointer-events-none" style={{ background: 'var(--bp-accent-soft)' }} />
-
             {/* Top Bar */}
-            <div className="bp-card-header flex items-center justify-between gap-2 pb-2 border-b relative z-10" style={{ borderColor: 'var(--bp-border)' }}>
-                <div className="flex items-center gap-2 pointer-events-none">
-                    <span className="px-2 py-0.5 rounded-full border text-[10px] font-bold uppercase tracking-wide"
-                        style={{ background: 'var(--bp-accent-soft)', borderColor: accent, color: accent }}>
-                        {element.format || 'FONT'}
-                    </span>
-                    <span className="text-xs font-semibold truncate max-w-[160px]" style={{ color: 'var(--bp-text-primary)' }}>
+            <div className="bp-card-header flex h-9 shrink-0 items-center justify-between gap-2 px-3 border-b relative z-10" style={{ borderColor: 'var(--bp-border)' }}>
+                <div className="min-w-0 flex items-center gap-2 pointer-events-none">
+                    <CardBadge label={(element.format || 'FONT').slice(0, 12)} />
+                    <span className="truncate text-[13px] font-semibold leading-none" style={{ color: 'var(--bp-text-primary)' }}>
                         {element.name || 'Custom Font'}
                     </span>
                 </div>
 
                 {/* Controls */}
-                <div className="flex items-center gap-1.5" {...stopEvents}>
+                <div className={cardActionsClass()} {...stopEvents}>
                     <button
                         onClick={cyclePreset}
-                        className="px-2 py-0.5 rounded-md bg-white/10 hover:bg-white/20 text-[10px] font-medium transition-colors cursor-pointer flex items-center gap-1"
-                        style={{ color: 'var(--bp-text-primary)' }}
+                        className={CARD_TEXT_BTN}
+                        style={{ color: 'var(--bp-text-muted)' }}
                         title="切换样章文案"
                     >
-                        <span>🔄</span> 样例文案
+                        样例文案
                     </button>
                 </div>
             </div>
 
             {/* Font Specimen Preview Area */}
             <div
-                className="flex-1 my-2 flex flex-col justify-center items-center text-center p-2 rounded-xl bg-black/25 border border-white/5 relative z-10 overflow-hidden"
-                style={{ fontFamily: element.fontFamily }}
+                className="flex-1 min-h-0 mx-3 my-2 flex flex-col justify-center items-center text-center p-2 rounded-lg overflow-hidden"
+                style={{ fontFamily: element.fontFamily, background: 'rgba(0,0,0,0.22)' }}
             >
                 <div
                     className="transition-all select-text font-normal leading-tight break-words max-w-full"
@@ -82,9 +82,9 @@ export const FontCanvasCard: React.FC<FontCanvasCardProps> = ({ element }) => {
                 </div>
             </div>
 
-            {/* Bottom Footer Controls */}
-            <div className="bp-card-footer flex items-center justify-between text-[9px] pt-1.5 border-t relative z-10" style={{ borderColor: 'var(--bp-border)', color: 'var(--bp-text-muted)' }}>
-                <div className="flex items-center gap-2 pointer-events-none">
+            {/* Bottom Footer Controls — 字号是核心操作，常驻；文件信息 hover 才出 */}
+            <div className="bp-card-footer flex items-center justify-between gap-2 px-3 pb-2 pt-1 text-[9px]" style={{ color: 'var(--bp-text-muted)' }}>
+                <div className="flex items-center gap-2 pointer-events-none transition-opacity duration-150 opacity-0 group-hover:opacity-100">
                     <span>{element.fileSize ? formatBytes(element.fileSize) : 'Vector Glyph'}</span>
                 </div>
 

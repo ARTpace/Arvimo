@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useLanguage } from '../../utils/language-store';
 import type { BookmarkElement } from '../../types';
 import { CanvasCardShell } from './CanvasCardShell';
+import { CardBadge, cardActionsClass } from './card-ui';
 
 interface BookmarkCanvasCardProps {
     element: BookmarkElement;
@@ -45,52 +46,38 @@ export const BookmarkCanvasCard: React.FC<BookmarkCanvasCardProps> = ({ element 
 
     return (
         <CanvasCardShell
-            className="bp-card-bookmark rounded-2xl shadow-[0_12px_36px_rgba(0,0,0,0.6)] justify-between backdrop-blur-xl relative group cursor-grab active:cursor-grabbing transition-all p-3"
-            style={{ background: 'var(--bp-card-bg)', borderColor: 'var(--bp-border)', borderRadius: 'var(--bp-radius-card)', color: 'var(--bp-text-primary)' }}
+            className="bp-card-bookmark rounded-2xl justify-between relative group cursor-grab active:cursor-grabbing"
+            style={{ background: 'var(--bp-card-bg)', borderColor: 'var(--bp-border)', borderRadius: 'var(--bp-radius-card)', color: 'var(--bp-text-primary)', boxShadow: '0 10px 30px rgba(0,0,0,0.38)' }}
             draggable={false}
-            decoration={<>
-                <div className="absolute -top-8 -right-8 w-28 h-28 rounded-full blur-2xl pointer-events-none" style={{ background: 'var(--bp-accent-soft)' }} />
-                <div className="absolute -bottom-8 -left-8 w-28 h-28 rounded-full blur-2xl pointer-events-none" style={{ background: 'var(--bp-accent-soft)' }} />
-            </>}
-            headerClassName="justify-between pb-2 border-b relative z-10"
-            headerStyle={{ borderColor: 'var(--bp-border)' }}
-            header={<div className="flex items-center gap-2 pointer-events-none">
-                    <span className="px-2 py-0.5 rounded-full border text-[10px] font-bold uppercase tracking-wide"
-                        style={{ background: 'var(--bp-accent-soft)', borderColor: accent, color: accent }}>
-                        WEB LINK
-                    </span>
-                    <span className="text-[11px] font-mono truncate max-w-[170px]" style={{ color: 'var(--bp-text-muted)' }}>
+            headerClassName="justify-between px-3 border-b relative z-10"
+            headerStyle={{ borderColor: 'var(--bp-border)', height: '36px', flexShrink: 0 }}
+            header={<div className="min-w-0 flex items-center gap-2 pointer-events-none">
+                    <CardBadge label="LINK" />
+                    <span className="text-[11px] font-mono truncate" style={{ color: 'var(--bp-text-muted)' }}>
                         {domain}
                     </span>
                 </div>}
-            actionsClassName="flex items-center gap-1.5"
+            actionsClassName={cardActionsClass()}
             actions={<>
                     <button
                         onClick={handleCopyUrl}
-                        className={`p-1 rounded-md text-[10px] transition-colors cursor-pointer ${copied ? 'bg-emerald-500/30' : 'bg-white/10 hover:bg-white/20'}`}
-                        style={{ color: copied ? 'var(--bp-success)' : 'var(--bp-text-primary)' }}
+                        className="grid h-6 w-6 place-items-center rounded-md transition-colors hover:bg-white/10 cursor-pointer"
+                        style={{ color: copied ? 'var(--bp-success)' : 'var(--bp-text-muted)' }}
                         title={copied ? "已复制链接" : "复制网址"}
                     >
-                        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={copied ? 'm5 12 4 4L19 6' : 'M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2'} /></svg>
+                        <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={copied ? 'm5 12 4 4L19 6' : 'M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2'} /></svg>
                     </button>
                     <button
                         onClick={handleOpenLink}
-                        className="px-2 py-0.5 rounded-md hover:opacity-90 text-white text-[10px] font-medium transition-all shadow cursor-pointer flex items-center gap-1"
-                        style={{ background: accent }}
+                        className="h-6 rounded-md px-2 text-[10px] font-medium transition-colors cursor-pointer flex items-center gap-1 hover:bg-white/10"
+                        style={{ color: accent }}
                         title="在新标签页中打开网页"
                     >
-                        <span>访问</span>
-                        <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d="M7 17 17 7M7 7h10v10" /></svg>
+                        访问
+                        <svg aria-hidden="true" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M7 17 17 7M7 7h10v10" /></svg>
                     </button>
             </>}
-            contentClassName="flex items-center gap-3 my-2 relative z-10"
-            footer={<div className="bp-card-footer flex items-center justify-between text-[9px] pt-1.5 border-t relative z-10 pointer-events-none" style={{ borderColor: 'var(--bp-border)', color: 'var(--bp-text-muted)' }}>
-                <span className="flex items-center gap-1">
-                    <span className="w-1.5 h-1.5 rounded-full" style={{ background: 'var(--bp-success)' }} />
-                    HTTPS READY
-                </span>
-                <span className="font-mono" style={{ color: accent }}>{language === 'zho' ? '网页书签' : 'BOOKMARK'}</span>
-            </div>}
+            contentClassName="flex items-center gap-3 mx-3 my-2 relative z-10"
         >
                 {/* Favicon / Icon Orb */}
                 <div className="w-12 h-12 rounded-xl border flex items-center justify-center p-2 flex-shrink-0 shadow-inner"

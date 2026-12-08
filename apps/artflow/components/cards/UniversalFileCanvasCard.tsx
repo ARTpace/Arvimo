@@ -2,6 +2,7 @@ import React from 'react';
 import type { FileElement, FileCardCategory } from '../../types';
 import { formatBytes } from '../../utils/docUtils';
 import { useTranslation } from '../../utils/language-store';
+import { CardBadge, CARD_TEXT_BTN, cardActionsClass } from './card-ui';
 
 interface UniversalFileCanvasCardProps {
     element: FileElement;
@@ -148,40 +149,42 @@ export const UniversalFileCanvasCard: React.FC<UniversalFileCanvasCardProps> = (
 
     return (
         <div
-            className={`bp-canvas-card bp-card-file w-full h-full rounded-2xl border shadow-[0_12px_36px_rgba(0,0,0,0.6)] flex flex-col justify-between select-none backdrop-blur-xl relative overflow-hidden group cursor-grab active:cursor-grabbing transition-all p-3`}
-            style={{ background: 'var(--bp-card-bg)', borderColor: 'var(--bp-border)', borderRadius: 'var(--bp-radius-card)', color: 'var(--bp-text-primary)' }}
+            className={`bp-canvas-card bp-card-file w-full h-full rounded-2xl border flex flex-col justify-between select-none relative overflow-hidden group cursor-grab active:cursor-grabbing`}
+            style={{
+                background: 'var(--bp-card-bg)',
+                borderColor: 'var(--bp-border)',
+                borderRadius: 'var(--bp-radius-card)',
+                color: 'var(--bp-text-primary)',
+                boxShadow: '0 10px 30px rgba(0,0,0,0.38)',
+            }}
             draggable={false}
         >
-            {/* Cute Ambient Background Light */}
-            <div className={`absolute -top-8 -right-8 w-28 h-28 ${visual.glow} rounded-full blur-2xl pointer-events-none`} />
-
             {/* Top Bar */}
-            <div className="bp-card-header flex items-center justify-between gap-2 pb-2 border-b border-white/10 relative z-10" style={{ borderColor: 'var(--bp-border)' }}>
-                <div className="flex items-center gap-2 pointer-events-none">
-                    <span className={`px-2 py-0.5 rounded-full bg-gradient-to-r ${visual.badgeBg} border text-[10px] font-bold ${visual.badgeText} uppercase tracking-wide shadow-sm`}>
-                        {ext}
-                    </span>
-                    <span className="text-[10px] font-medium" style={{ color: 'var(--bp-text-muted)' }}>
+            <div className="bp-card-header flex h-9 shrink-0 items-center justify-between gap-2 px-3 border-b relative z-10" style={{ borderColor: 'var(--bp-border)' }}>
+                <div className="min-w-0 flex items-center gap-2 pointer-events-none">
+                    <CardBadge label={ext.slice(0, 10)} />
+                    <span className="truncate text-[10px] font-medium" style={{ color: 'var(--bp-text-muted)' }}>
                         {t(`fileCard.category.${category}`)}
                     </span>
                 </div>
 
                 {/* Download Button */}
-                <div className="flex items-center gap-1.5" {...stopEvents}>
+                <div className={cardActionsClass()} {...stopEvents}>
                     <button
                         onClick={handleDownload}
-                        className="px-2 py-0.5 rounded-md bg-white/10 hover:bg-white/20 text-[10px] font-medium text-gray-200 transition-colors flex items-center gap-1 cursor-pointer"
+                        className={CARD_TEXT_BTN}
+                        style={{ color: 'var(--bp-text-muted)' }}
                         title={t('fileCard.download')}
                     >
-                        <span>📥</span> {t('fileCard.export')}
+                        {t('fileCard.export')}
                     </button>
                 </div>
             </div>
 
             {/* Center Area: Large Icon + File Name + File Size */}
-            <div className="flex items-center gap-3 my-2 relative z-10">
+            <div className="flex items-center gap-3 mx-3 my-2 relative z-10">
                 {/* Visual Icon Container */}
-                <div className={`w-12 h-12 rounded-xl bg-black/40 border border-white/10 flex items-center justify-center p-2.5 flex-shrink-0 shadow-inner text-gray-200 group-hover:scale-105 transition-transform`}>
+                <div className={`w-12 h-12 rounded-lg bg-black/25 flex items-center justify-center p-2.5 flex-shrink-0 text-gray-200`}>
                     <IconComponent className="w-6 h-6" />
                 </div>
 
@@ -196,10 +199,9 @@ export const UniversalFileCanvasCard: React.FC<UniversalFileCanvasCardProps> = (
                 </div>
             </div>
 
-            {/* Bottom Footer */}
-            <div className="bp-card-footer flex items-center justify-between text-[9px] pt-1.5 border-t border-white/10 relative z-10 pointer-events-none" style={{ borderColor: 'var(--bp-border)', color: 'var(--bp-text-muted)' }}>
-                <span>{element.mimeType || t('fileCard.asset', ext)}</span>
-                <span className="font-mono" style={{ color: 'var(--bp-text-muted)' }}>{t('fileCard.canvasNode')}</span>
+            {/* Bottom Footer — 惰性信息 */}
+            <div className="bp-card-footer flex items-center justify-between px-3 pb-2 text-[9px] transition-opacity duration-150 opacity-0 group-hover:opacity-100 pointer-events-none" style={{ color: 'var(--bp-text-muted)' }}>
+                <span className="truncate">{element.mimeType || t('fileCard.asset', ext)}</span>
             </div>
         </div>
     );
