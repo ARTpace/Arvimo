@@ -22,6 +22,7 @@ import { createModel3DRenderLoop, disposeModel3DObject, observeModel3DSize } fro
 import { formatBytes } from '../../utils/docUtils';
 import { canvasMessage } from '../../utils/canvas-messages';
 import { useTranslation } from '../../utils/language-store';
+import { CardBadge, cardActionsClass } from './card-ui';
 
 interface Model3DCanvasCardProps {
     element: Model3DElement;
@@ -306,32 +307,26 @@ const StandaloneModel3DCanvasCard: React.FC<Model3DCanvasCardProps> = React.memo
         >
             {/* Header / Control Bar */}
             <div 
-                className="bp-card-header flex items-center justify-between px-3 py-2 bg-black/40 backdrop-blur-md border-b border-white/10 z-10 cursor-move"
+                className="bp-card-header group flex h-9 shrink-0 items-center justify-between gap-2 px-3 border-b z-10 cursor-move"
+                style={{ borderColor: 'rgba(255,255,255,0.08)' }}
                 title={t('model3d.dragHint')}
             >
-                <div className="flex items-center gap-2 min-w-0 pr-2">
-                    <div className="p-1 rounded-md bg-[var(--bp-accent-soft)] text-[var(--bp-card-accent-3d,var(--bp-accent))] border border-[var(--bp-card-accent-3d,var(--bp-accent))] flex-shrink-0">
-                        <Box className="w-3.5 h-3.5" />
-                    </div>
-                    <div className="min-w-0">
-                        <div className="text-xs font-semibold truncate tracking-tight" title={element.name}>
-                            {element.name}
-                        </div>
+                <div className="min-w-0 flex items-center gap-2 pr-2 pointer-events-none">
+                    <CardBadge label={element.fileExtension.toUpperCase().slice(0, 10)} />
+                    <div className="truncate text-[13px] font-semibold tracking-tight leading-none" title={element.name}>
+                        {element.name}
                     </div>
                 </div>
 
-                {/* Badges & Actions */}
-                <div className="flex items-center gap-1 flex-shrink-0" onClick={(e) => e.stopPropagation()}>
-                    <span className="px-1.5 py-0.5 text-[10px] font-mono font-medium rounded uppercase bg-[var(--bp-accent-soft)] text-[var(--bp-card-accent-3d,var(--bp-accent))] border border-[var(--bp-card-accent-3d,var(--bp-accent))]">
-                        {element.fileExtension.toUpperCase()}
-                    </span>
+                {/* Actions — 与其他卡片一致：hover / 选中才出现 */}
+                <div className={`${cardActionsClass(isSelected)} [&>button]:grid [&>button]:h-6 [&>button]:w-6 [&>button]:place-items-center [&>button]:rounded-md`} onClick={(e) => e.stopPropagation()}>
 
                     {/* Auto-Rotate Toggle */}
                     <button
                         onClick={handleToggleAutoRotate}
                         title={language === 'zho' ? (autoRotate ? '暂停自动旋转' : '开启自动旋转') : (autoRotate ? 'Pause Auto-Rotation' : 'Enable Auto-Rotation')}
-                        className={`p-1 rounded hover:bg-white/10 transition-colors ${
-                            autoRotate ? 'text-[var(--bp-card-accent-3d,var(--bp-accent))]' : 'text-white/50'
+                        className={`transition-colors hover:bg-white/10 ${
+                            autoRotate ? 'text-[var(--bp-card-accent-3d,var(--bp-accent))]' : 'text-white/45'
                         }`}
                     >
                         <RotateCw className={`w-3.5 h-3.5 ${autoRotate ? 'animate-spin-slow' : ''}`} />
@@ -341,8 +336,8 @@ const StandaloneModel3DCanvasCard: React.FC<Model3DCanvasCardProps> = React.memo
                     <button
                         onClick={handleToggleWireframe}
                         title={language === 'zho' ? (wireframe ? '实体模式' : '线框模式') : (wireframe ? 'Solid Mesh Mode' : 'Wireframe Mode')}
-                        className={`p-1 rounded hover:bg-white/10 transition-colors ${
-                            wireframe ? 'text-emerald-400 bg-emerald-500/10' : 'text-white/50'
+                        className={`transition-colors hover:bg-white/10 ${
+                            wireframe ? 'text-[var(--bp-card-accent-3d,var(--bp-accent))]' : 'text-white/45'
                         }`}
                     >
                         <Layers className="w-3.5 h-3.5" />
@@ -352,7 +347,7 @@ const StandaloneModel3DCanvasCard: React.FC<Model3DCanvasCardProps> = React.memo
                     <button
                         onClick={handleCycleTheme}
                         title={language === 'zho' ? `环境：${({dark:'深色',light:'浅色',studio:'摄影棚'})[bgTheme]}` : `Environment: ${bgTheme}`}
-                        className="p-1 rounded text-white/60 hover:text-white hover:bg-white/10 transition-colors"
+                        className="text-white/45 transition-colors hover:bg-white/10 hover:text-white"
                     >
                         {bgTheme === 'light' ? <Sun className="w-3.5 h-3.5" /> : <Moon className="w-3.5 h-3.5" />}
                     </button>
@@ -361,7 +356,7 @@ const StandaloneModel3DCanvasCard: React.FC<Model3DCanvasCardProps> = React.memo
                     <button
                         onClick={handleResetCamera}
                         title={t('model3d.resetCamera')}
-                        className="p-1 rounded text-white/60 hover:text-white hover:bg-white/10 transition-colors"
+                        className="text-white/45 transition-colors hover:bg-white/10 hover:text-white"
                     >
                         <RotateCcw className="w-3.5 h-3.5" />
                     </button>
@@ -373,7 +368,7 @@ const StandaloneModel3DCanvasCard: React.FC<Model3DCanvasCardProps> = React.memo
                             setIsFullscreen(true);
                         }}
                         title={t('model3d.fullscreen')}
-                        className="p-1 rounded text-white/60 hover:text-white hover:bg-white/10 transition-colors"
+                        className="text-white/45 transition-colors hover:bg-white/10 hover:text-white"
                     >
                         <Maximize2 className="w-3.5 h-3.5" />
                     </button>
@@ -429,10 +424,10 @@ const StandaloneModel3DCanvasCard: React.FC<Model3DCanvasCardProps> = React.memo
                     </div>
                 )}
 
-                {/* Floating Bottom Info Pill */}
+                {/* Floating Bottom Info Pill — 惰性信息，hover 才出现 */}
                 {stats && !loading && (
                     <div 
-                        className="absolute bottom-2 left-2 z-10 flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-black/50 backdrop-blur-md border border-white/10 text-[10px] text-slate-300"
+                        className="absolute bottom-2 left-2 z-10 flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-black/50 border border-white/10 text-[10px] text-slate-300 transition-opacity duration-150 opacity-0 group-hover:opacity-100"
                         onClick={(e) => {
                             e.stopPropagation();
                             setShowStats(!showStats);
@@ -680,13 +675,18 @@ export const Model3DCanvasCard: React.FC<Model3DCanvasCardProps> = React.memo(pr
     // The iframe load event also activates cached viewers whose one-shot ready
     // message can arrive before the parent effect subscribes after remount.
     return <div data-model3d-card="embedded" data-selected={props.isSelected || undefined}
-        className="bp-canvas-card bp-card-model relative w-full h-full flex flex-col overflow-hidden select-none"
-        style={{minWidth:260,minHeight:200}}>
-        <div className="bp-card-header flex items-center gap-2 cursor-move" title="拖动标题栏移动卡片">
-            <div className="min-w-0 flex items-center gap-2">
-                <span className="uppercase border">3D</span>
-                <span className="truncate" title={props.element.name}>{props.element.name}</span>
-            </div>
+        className="bp-canvas-card bp-card-model relative w-full h-full flex flex-col overflow-hidden select-none group"
+        style={{
+            minWidth: 260, minHeight: 200,
+            background: 'var(--bp-card-bg)',
+            border: '1px solid var(--bp-border)',
+            borderRadius: 'var(--bp-radius-card)',
+            boxShadow: '0 10px 30px rgba(0,0,0,0.38)',
+        }}>
+        <div className="bp-card-header flex h-9 shrink-0 items-center gap-2 px-3 border-b cursor-move"
+            style={{ borderColor: 'var(--bp-border)' }} title="拖动标题栏移动卡片">
+            <CardBadge label="3D" />
+            <span className="truncate text-[13px] font-semibold leading-none" style={{ color: 'var(--bp-text-primary)' }} title={props.element.name}>{props.element.name}</span>
         </div>
         <div className="flex-1 min-h-0 w-full overflow-hidden">
             <iframe ref={frame} onLoad={() => setReady(value => value + 1)} src={new URL('../model-preview.html',location.href).href}
