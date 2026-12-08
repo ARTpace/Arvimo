@@ -922,7 +922,7 @@ const MainCanvasBase: React.FC<MainCanvasProps> = ({
             {/* One short-lived HTML compositor layer, above the SVG but inert to pointer input. */}
             <div ref={importRevealLayerRef} aria-hidden="true"
                 className="absolute inset-0 z-[11] overflow-hidden pointer-events-none" />
-            {viewportStore && !isActivePresentation && <CanvasTopPanBar store={viewportStore} />}
+            {!isActivePresentation && <CanvasTopPanBar store={viewportStore} platform={windowPlatform} />}
         </div>
     );
 };
@@ -937,5 +937,6 @@ export const MainCanvas: React.FC<MainCanvasProps> = props => (
         <MainCanvasBase {...props} />
     </React.Profiler>
 );
+
 
 

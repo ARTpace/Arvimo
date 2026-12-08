@@ -1,54 +1,110 @@
-import React, { useRef } from 'react';
+import React, { useCallback, useRef } from 'react';
 import type { CanvasViewportStore } from '../utils/viewport-store';
+import type { HostPlatformService } from '../plugin-runtime/host-platform';
 
 /**
- * 画布顶部的隐藏拖拽条：平时完全透明，鼠标移到画布顶部才浮出一条半透明色带，
- * 按住左右拖动等于用平移工具拖动视口（Hand 工具的手感，不改文档内容）。
+ * 画布上沿的隐藏拖拽条：平时透明，鼠标贴顶才浮出一条半透明色带。
  *
- * 它是一层很薄的 HTML overlay，盖在 SVG 之上：只在贴顶的 10px 内拦截指针，
- * 画布其它区域的命中行为一点没变。拖动走 store 的 transient 通道（1:1 跟手），
- * 松手 endInteraction 才提交一次相机，所以不会往撤销栈里塞垃圾。
+ * 按住拖动 = **移动整个应用窗口**（不是平移画布内容）：
+ * - 桌面壳（无边框 Tauri 窗口）→ `platform.windowMove` 的 start/update/end，
+ *   与右键拖动窗口走的是同一条命令、同一套绝对坐标语义；
+ * - 浏览器 / iframe 里没有可搬的窗口，退化成平移画布，至少不是一个死手势。
+ *
+ * 监听挂在 window 上而不是靠 pointer capture：窗口被搬动时指针捕获会断，
+ * 只有 window 级监听能在移动过程中持续收到坐标。
  */
-export const CanvasTopPanBar: React.FC<{ store: CanvasViewportStore }> = ({ store }) => {
-  const dragRef = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
+export const CanvasTopPanBar: React.FC<{
+  store?: CanvasViewportStore | null;
+  platform: HostPlatformService | null;
+}> = ({ store, platform }) => {
+  const cleanupRef = useRef<(() => void) | null>(null);
+
+  const stop = useCallback(() => {
+    cleanupRef.current?.();
+    cleanupRef.current = null;
+  }, []);
 
   const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
     event.preventDefault();
     event.stopPropagation();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    const live = store.getLive();
-    dragRef.current = { x: event.clientX, y: event.clientY, panX: live.panOffset.x, panY: live.panOffset.y };
-    store.beginInteraction();
-  };
+    stop();
 
-  const handlePointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
-    const drag = dragRef.current;
-    if (!drag) return;
-    const live = store.getLive();
-    store.setTransient({
-      zoom: live.zoom,
-      panOffset: { x: drag.panX + (event.clientX - drag.x), y: drag.panY + (event.clientY - drag.y) },
-    });
-  };
+    const owner = event.currentTarget.ownerDocument.defaultView;
+    if (!owner) return;
 
-  const finishDrag = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!dragRef.current) return;
-    dragRef.current = null;
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
-    store.endInteraction();
+    const downScreenX = event.screenX;
+    const downScreenY = event.screenY;
+    const downClientX = event.clientX;
+    const downClientY = event.clientY;
+    const moveWindow = platform?.isFramelessWindow === true;
+
+    let frame: number | null = null;
+    let lastScreenX = downScreenX;
+    let lastScreenY = downScreenY;
+    const live = store?.getLive();
+    const basePan = live ? { ...live.panOffset } : null;
+    const baseZoom = live?.zoom ?? 1;
+    let panned = false;
+
+    if (moveWindow) {
+      void platform?.windowMove({ phase: 'start', screenX: downScreenX, screenY: downScreenY }).catch(() => {});
+    } else if (store && basePan) {
+      store.beginInteraction();
+      panned = true;
+    }
+
+    const onMove = (native: PointerEvent) => {
+      lastScreenX = native.screenX;
+      lastScreenY = native.screenY;
+      if (moveWindow) {
+        // 逐帧发，不做 1:1 —— 每次 invoke 是一次 IPC，按帧合并即可。
+        if (frame !== null) return;
+        frame = owner.requestAnimationFrame(() => {
+          frame = null;
+          void platform?.windowMove({ phase: 'update', screenX: lastScreenX, screenY: lastScreenY }).catch(() => {});
+        });
+        return;
+      }
+      if (!store || !basePan) return;
+      store.setTransient({
+        zoom: baseZoom,
+        panOffset: {
+          x: basePan.x + (native.clientX - downClientX),
+          y: basePan.y + (native.clientY - downClientY),
+        },
+      });
+    };
+
+    const onUp = () => {
+      if (frame !== null) { owner.cancelAnimationFrame(frame); frame = null; }
+      if (moveWindow) {
+        void platform?.windowMove({ phase: 'end', screenX: lastScreenX, screenY: lastScreenY }).catch(() => {});
+      } else if (panned) {
+        store?.endInteraction();
+      }
+      stop();
+    };
+
+    owner.addEventListener('pointermove', onMove, true);
+    owner.addEventListener('pointerup', onUp, true);
+    owner.addEventListener('pointercancel', onUp, true);
+    owner.addEventListener('blur', onUp);
+    cleanupRef.current = () => {
+      owner.removeEventListener('pointermove', onMove, true);
+      owner.removeEventListener('pointerup', onUp, true);
+      owner.removeEventListener('pointercancel', onUp, true);
+      owner.removeEventListener('blur', onUp);
+    };
   };
 
   return (
     <div
       className="bp-canvas-pan-strip"
       role="separator"
-      aria-label="拖动平移画布"
-      title="拖动平移画布"
+      aria-label="拖动以移动窗口"
+      title="拖动以移动窗口"
       onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={finishDrag}
-      onPointerCancel={finishDrag}
       onDoubleClick={event => event.stopPropagation()}
     />
   );
