@@ -4,6 +4,7 @@ import { Element, ImageElement, Point, Rect, Guide, AIRotationState, Tool } from
 import type { HostPlatformService } from '../plugin-runtime/host-platform';
 import { useCanvasWindowMove } from '../hooks/useCanvasWindowMove';
 import { CanvasBackdrop, CanvasScreenGrid } from './CanvasBackground';
+import { CanvasTopPanBar } from './CanvasTopPanBar';
 import { CanvasElement } from './CanvasElement';
 import { CanvasOverlays } from './CanvasOverlays';
 import { tryKernel } from '../plugin-runtime/instance';
@@ -43,7 +44,7 @@ import { applyGesturePreview } from '../utils/gesture-transform';
 import { recordProfilerRender } from '../utils/perfTelemetry';
 import { captureViewportCullEntries, cullViewportEntries, CULL_HIDE_SCREEN, viewportQueryRect } from '../utils/viewport-culling';
 import { isCardContentEvent } from '../utils/canvas-event-boundary';
-import { paintScreenLayer } from '../utils/canvas-screen-layer';
+import { paintScreenLayer, paintScreenLayerFixedDensity } from '../utils/canvas-screen-layer';
 import { createImportRevealController, type ImportRevealRequest } from '../utils/importReveal';
 import { useProgressiveMount } from '../hooks/useProgressiveMount';
 import { setImageLODGestureActive } from '../utils/imageProxy';
@@ -469,7 +470,7 @@ const MainCanvasBase: React.FC<MainCanvasProps> = ({
             group.style.transform = `translate3d(${live.panOffset.x}px, ${live.panOffset.y}px, 0) scale(${live.zoom})`;
             runLiveCullRef.current();
             const size = canvasSizeRef.current;
-            paintScreenLayer(backdropRef.current, BACKDROP_DOT_WORLD, live.zoom, live.panOffset.x, live.panOffset.y, size.width, size.height);
+            paintScreenLayerFixedDensity(backdropRef.current, BACKDROP_DOT_WORLD, live.panOffset.x, live.panOffset.y);
             paintScreenLayer(screenGridRef.current, gridSize, live.zoom, live.panOffset.x, live.panOffset.y, size.width, size.height);
         };
         const scheduleTransform = () => {
@@ -504,7 +505,7 @@ const MainCanvasBase: React.FC<MainCanvasProps> = ({
     useLayoutEffect(() => {
         if (viewportStore) return;
         const size = canvasSizeRef.current;
-        paintScreenLayer(backdropRef.current, BACKDROP_DOT_WORLD, viewportZoom, viewportPan.x, viewportPan.y, size.width, size.height);
+        paintScreenLayerFixedDensity(backdropRef.current, BACKDROP_DOT_WORLD, viewportPan.x, viewportPan.y);
         paintScreenLayer(screenGridRef.current, gridSize, viewportZoom, viewportPan.x, viewportPan.y, size.width, size.height);
     }, [viewportStore, viewportZoom, viewportPan.x, viewportPan.y, gridSize, isActivePresentation, gridVisible, canvasSize.width, canvasSize.height]);
 
@@ -921,6 +922,7 @@ const MainCanvasBase: React.FC<MainCanvasProps> = ({
             {/* One short-lived HTML compositor layer, above the SVG but inert to pointer input. */}
             <div ref={importRevealLayerRef} aria-hidden="true"
                 className="absolute inset-0 z-[11] overflow-hidden pointer-events-none" />
+            {viewportStore && !isActivePresentation && <CanvasTopPanBar store={viewportStore} />}
         </div>
     );
 };
@@ -935,3 +937,5 @@ export const MainCanvas: React.FC<MainCanvasProps> = props => (
         <MainCanvasBase {...props} />
     </React.Profiler>
 );
+
+

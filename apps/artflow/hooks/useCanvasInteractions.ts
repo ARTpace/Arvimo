@@ -812,6 +812,9 @@ export const useCanvasInteractions = ({
                     setSelectedElementIds([]);
                 }
                 interactionMode.current = 'selectBox';
+                // 框选只是选卡片：不拦默认行为时，鼠标划过卡片会顺手把卡片正文
+                // 拖成浏览器原生选区（文字一片蓝）。起手就取消默认行为。
+                e.preventDefault();
                 latestSelectionBoxRef.current = { x: canvasStartPoint.x, y: canvasStartPoint.y, width: 0, height: 0 };
                 setSelectionBox(latestSelectionBoxRef.current);
                 // 零面积框命中的是空集合，这一步只是清掉上一次手势残留的高亮。

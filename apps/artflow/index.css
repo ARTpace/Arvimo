@@ -413,3 +413,28 @@ select optgroup {
 [data-card-selected].bp-canvas-card:hover {
   outline-color: transparent;
 }
+/* ── 画布顶部拖拽条 ───────────────────────────────────────────────────────
+   贴画布上沿的一条 10px 命中带：平时完全透明、什么都不挡；鼠标进来才浮出一条
+   半透明强调色带（从 30% 到 70% 的渐变，中间厚两头淡），按住可拖动平移视口。 */
+.bp-canvas-pan-strip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 10px;
+  z-index: 12;
+  cursor: grab;
+  opacity: 0;
+  transition: opacity 160ms ease;
+  background:
+    linear-gradient(to bottom,
+      color-mix(in srgb, var(--bp-accent, #4f8cff) 62%, transparent) 0 30%,
+      color-mix(in srgb, var(--bp-accent, #4f8cff) 30%, transparent) 30% 100%);
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 12%, #000 88%, transparent);
+  mask-image: linear-gradient(to right, transparent, #000 12%, #000 88%, transparent);
+}
+.bp-canvas-pan-strip:hover,
+.bp-canvas-pan-strip:active {
+  opacity: 1;
+}
+.bp-canvas-pan-strip:active { cursor: grabbing; }
