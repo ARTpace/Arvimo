@@ -169,7 +169,7 @@ export const AudioCanvasPlayer: React.FC<AudioCanvasPlayerProps> = ({ element, i
 
                 <input ref={progressInputRef} aria-label="播放进度" type="range" min={0} max={duration || 100}
                     step={0.1} defaultValue={0} onChange={handleSeek}
-                    className="w-full h-1 rounded-full cursor-pointer" style={{ accentColor: accent }} />
+                    className="bp-slider w-full" />
 
                 {/* 次要控制：hover / 选中才出现，平时只留一条干净的进度 */}
                 <div className={`flex items-center gap-1.5 transition-opacity duration-150 ${isSelected
@@ -191,9 +191,11 @@ export const AudioCanvasPlayer: React.FC<AudioCanvasPlayerProps> = ({ element, i
                         <BpIcon name={isMuted || volume === 0 ? 'ui.volume-off' : 'ui.volume'} size={13} strokeWidth={1.7} />
                     </button>
                     <input aria-label="音量" type="range" min="0" max="1" step="0.05" value={isMuted ? 0 : volume}
-                        onChange={handleVolumeChange} className="w-16 min-w-0 h-1 cursor-pointer" style={{ accentColor: accent }} />
+                        onChange={handleVolumeChange} className="bp-slider w-16 min-w-0" />
                 </div>
             </div>
         </div>
     );
 };
+
+

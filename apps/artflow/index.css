@@ -353,3 +353,47 @@ select optgroup {
   background-color: var(--bp-ui-surface-strong, #23272b);
   color: var(--bp-ui-text, #f4f4f5);
 }
+/* ── 滑杆统一 ───────────────────────────────────────────────────────────────
+   卡片（字体卡 / 阅读卡 / 音频卡 / 漫画卡）和工具条里所有调数值的地方，都挂
+   `.bp-slider` 这一个类，别再各自 accent-white / accent-[--bp-accent] 拼一套：
+   轨道 3px 半透明、滑钮 11px 实心强调色，hover 轻微放大，禁用时变灰。 */
+.bp-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 12px;
+  background: transparent;
+  cursor: pointer;
+}
+.bp-slider:disabled { cursor: default; opacity: 0.45; }
+.bp-slider::-webkit-slider-runnable-track {
+  height: 3px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bp-text-primary, #fff) 20%, transparent);
+}
+.bp-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 11px;
+  height: 11px;
+  margin-top: -4px;
+  border: none;
+  border-radius: 50%;
+  background: var(--bp-accent, #4f8cff);
+  transition: transform 120ms ease;
+}
+.bp-slider:hover::-webkit-slider-thumb { transform: scale(1.12); }
+.bp-slider:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid color-mix(in srgb, var(--bp-accent, #4f8cff) 60%, transparent);
+  outline-offset: 2px;
+}
+.bp-slider::-moz-range-track {
+  height: 3px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bp-text-primary, #fff) 20%, transparent);
+}
+.bp-slider::-moz-range-thumb {
+  width: 11px;
+  height: 11px;
+  border: none;
+  border-radius: 50%;
+  background: var(--bp-accent, #4f8cff);
+}

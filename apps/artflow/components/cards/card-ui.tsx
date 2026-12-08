@@ -69,7 +69,7 @@ export const CardFontSlider: React.FC<{
       step={step}
       value={value}
       onChange={event => onChange(Number(event.target.value))}
-      className="w-16 cursor-pointer accent-white"
+      className="bp-slider w-16"
     />
     <span
       className="w-5 shrink-0 text-right text-[10px] leading-none tabular-nums"
@@ -77,3 +77,4 @@ export const CardFontSlider: React.FC<{
     >{display ?? value}</span>
   </label>
 );
+

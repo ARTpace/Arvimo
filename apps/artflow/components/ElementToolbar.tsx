@@ -46,7 +46,7 @@ export const ElementToolbar: React.FC<ElementToolbarProps> = ({
                         <details className="relative">
                             <summary title={t('contextMenu.borderRadius')} aria-label={t('contextMenu.borderRadius')} className={`${actionClass} cursor-pointer list-none`}>{mediaIcon('ui.border-radius')}</summary>
                             <div className="absolute right-0 top-10 p-2 rounded-lg bg-zinc-900 text-xs flex items-center gap-2">
-                                <input aria-label={t('contextMenu.borderRadius')} type="range" min="0" max="200" value={element.borderRadius || 0} onChange={e => handlePropertyChange(element.id, { borderRadius: parseInt(e.target.value, 10) })} className="w-16 accent-white" />
+                                <input aria-label={t('contextMenu.borderRadius')} type="range" min="0" max="200" value={element.borderRadius || 0} onChange={e => handlePropertyChange(element.id, { borderRadius: parseInt(e.target.value, 10) })} className="bp-slider w-16" />
                                 <input aria-label={`${t('contextMenu.borderRadius')} px`} type="number" min="0" value={element.borderRadius || 0} onChange={e => handlePropertyChange(element.id, { borderRadius: parseInt(e.target.value, 10) || 0 })} className="w-12 p-1 rounded bg-white/10" />
                             </div>
                         </details>
@@ -114,7 +114,7 @@ export const ElementToolbar: React.FC<ElementToolbarProps> = ({
                         <span className={'mx-1 h-4 w-px shrink-0 bg-white/12'} />
                         <div title={t('contextMenu.borderRadius')} className="flex items-center gap-1 p-1">
                             <BpIcon name="ui.archive" size={16} className="text-gray-400" />
-                            <input type="range" min="0" max="200" value={element.borderRadius || 0} onChange={e => handlePropertyChange(element.id, { borderRadius: parseInt(e.target.value, 10) })} className="w-12 accent-[var(--bp-accent)]" />
+                            <input type="range" min="0" max="200" value={element.borderRadius || 0} onChange={e => handlePropertyChange(element.id, { borderRadius: parseInt(e.target.value, 10) })} className="bp-slider w-12" />
                             <input type="number" min="0" value={element.borderRadius || 0} onChange={e => handlePropertyChange(element.id, { borderRadius: parseInt(e.target.value, 10) || 0})} className="w-14 p-0.5 text-xs text-center border border-white/20 rounded bg-black/20 text-white"/>
                         </div>
                     </>
@@ -128,7 +128,7 @@ export const ElementToolbar: React.FC<ElementToolbarProps> = ({
                         </div>
                         <div title={t('contextMenu.strokeWidth')} className="flex items-center gap-1 p-1">
                             <BpIcon name="tool.line" size={16} />
-                            <input type="range" min="1" max="50" value={(element as PathElement).strokeWidth} onChange={e => handlePropertyChange(element.id, { strokeWidth: parseInt(e.target.value, 10) })} className="w-12 accent-[var(--bp-accent)]" />
+                            <input type="range" min="1" max="50" value={(element as PathElement).strokeWidth} onChange={e => handlePropertyChange(element.id, { strokeWidth: parseInt(e.target.value, 10) })} className="bp-slider w-12" />
                             <input type="number" min="1" value={(element as PathElement).strokeWidth} onChange={e => handlePropertyChange(element.id, { strokeWidth: parseInt(e.target.value, 10) || 1 })} className="w-14 p-0.5 text-xs text-center border border-white/20 rounded bg-black/20 text-white"/>
                         </div>
                     </>
@@ -152,7 +152,7 @@ export const ElementToolbar: React.FC<ElementToolbarProps> = ({
                         <span className={'mx-1 h-4 w-px shrink-0 bg-white/12'} />
                         <div title={t('contextMenu.opacity')} className="flex items-center gap-1 p-1">
                             <BpIcon name="ui.contrast" size={16} className="text-gray-400" />
-                            <input type="range" min="0.1" max="1" step="0.05" value={(element as any).opacity || 1} onChange={e => handlePropertyChange(element.id, { opacity: parseFloat(e.target.value) })} className="w-12 accent-[var(--bp-accent)]" />
+                            <input type="range" min="0.1" max="1" step="0.05" value={(element as any).opacity || 1} onChange={e => handlePropertyChange(element.id, { opacity: parseFloat(e.target.value) })} className="bp-slider w-12" />
                         </div>
                     </>
                 )}
@@ -164,7 +164,7 @@ export const ElementToolbar: React.FC<ElementToolbarProps> = ({
                             <input type="color" value={element.fontColor} onChange={e => handlePropertyChange(element.id, { fontColor: e.target.value })} className="absolute inset-0 opacity-0 cursor-pointer"/>
                         </div>
                         <div title={t('contextMenu.fontSize')} className="flex items-center gap-1 p-1">
-                             <input type="range" min="8" max="128" value={element.fontSize} onChange={e => handlePropertyChange(element.id, { fontSize: parseInt(e.target.value, 10) })} className="w-12 accent-[var(--bp-accent)]" />
+                             <input type="range" min="8" max="128" value={element.fontSize} onChange={e => handlePropertyChange(element.id, { fontSize: parseInt(e.target.value, 10) })} className="bp-slider w-12" />
                              <input type="number" min="1" value={element.fontSize} onChange={e => handlePropertyChange(element.id, { fontSize: parseInt(e.target.value, 10) || 1 })} className="w-14 p-0.5 text-xs text-center border border-white/20 rounded bg-black/20 text-white"/>
                         </div>
                     </>

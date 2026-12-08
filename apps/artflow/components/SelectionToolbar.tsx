@@ -119,7 +119,7 @@ export const SelectionToolbar: React.FC<SelectionToolbarProps> = ({
                         <span className={TOOLBAR_DIVIDER} />
                         <div title={t('contextMenu.borderRadius')} className="flex items-center gap-1 rounded-md px-1 h-7" style={{ background: 'rgba(255,255,255,0.06)' }}>
                             <BpIcon name="ui.archive" size={14} className="shrink-0 opacity-55" />
-                            <input type="range" min="0" max="200" defaultValue="0" onChange={e => handleSelectionPropertyChange({ borderRadius: parseInt(e.target.value, 10) })} className="w-12" style={{ accentColor: 'var(--bp-accent)' }} />
+                            <input type="range" min="0" max="200" defaultValue="0" onChange={e => handleSelectionPropertyChange({ borderRadius: parseInt(e.target.value, 10) })} className="bp-slider w-12" />
                             <input type="number" min="0" defaultValue="0" onBlur={e => handleSelectionPropertyChange({ borderRadius: parseInt(e.target.value, 10) || 0 })} className="w-7 bg-transparent text-[11px] text-center tabular-nums outline-none focus:bg-black/30 rounded" />
                         </div>
                     </>

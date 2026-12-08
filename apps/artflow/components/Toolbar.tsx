@@ -228,7 +228,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                         className="absolute inset-0 w-full h-full p-0 rounded-full cursor-pointer opacity-0"
                     />
                 </div>
-                <input type="range" min="1" max="50" value={drawingOptions.strokeWidth} aria-label={t('toolbar.strokeWidth')} title={t('toolbar.strokeWidth')} onChange={(e) => setDrawingOptions({ ...drawingOptions, strokeWidth: parseInt(e.target.value, 10) })} className="w-10 cursor-pointer" />
+                <input type="range" min="1" max="50" value={drawingOptions.strokeWidth} aria-label={t('toolbar.strokeWidth')} title={t('toolbar.strokeWidth')} onChange={(e) => setDrawingOptions({ ...drawingOptions, strokeWidth: parseInt(e.target.value, 10) })} className="bp-slider w-10" />
                 <span className="text-sm text-[var(--ui-text)] w-6 text-center">{drawingOptions.strokeWidth}</span>
                 <div className="w-10 h-px bg-[var(--ui-border)]"></div>
                 <input
@@ -240,7 +240,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                     aria-label={t('toolbar.opacity')}
                     title={t('toolbar.opacity')}
                     onChange={(e) => setDrawingOptions({ ...drawingOptions, opacity: parseFloat(e.target.value) })}
-                    className="w-10 cursor-pointer"
+                    className="bp-slider w-10"
                 />
                 <span className="text-sm text-[var(--ui-text)] w-6 text-center">{Math.round((drawingOptions.opacity ?? 1) * 100)}%</span>
                 <div className="w-10 h-px bg-[var(--ui-border)]"></div>
@@ -254,3 +254,4 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         </HoverReveal>
     );
 };
+

@@ -292,8 +292,7 @@ export const ComicCanvasCard: React.FC<ComicCanvasCardProps> = ({ element, isSel
           max={Math.max(0, units.length - 1)}
           value={unitIndex}
           onChange={event => setUnitIndex(Number(event.target.value))}
-          className="w-16 shrink-0"
-          style={{ accentColor: accent }}
+          className="bp-slider w-16 shrink-0"
           title={isSelected ? t('←→ 翻页 · Home/End 首尾', '←→ pages · Home/End ends') : t('选中卡片后可用键盘翻页', 'Select the card to use keyboard paging')}
           aria-label={t('漫画页', 'Comic page')}
         />
@@ -304,3 +303,4 @@ export const ComicCanvasCard: React.FC<ComicCanvasCardProps> = ({ element, isSel
     </section>
   );
 };
+
