@@ -82,11 +82,11 @@ export const ElementToolbar: React.FC<ElementToolbarProps> = ({
             style={{ transform: `scale(${1 / zoom})`, transformOrigin: 'top left', width: `${toolbarScreenWidth}px`, height: `${toolbarScreenHeight}px` }}
             onMouseDown={(e) => e.stopPropagation()}
         >
-            <div style={{ backgroundColor: 'var(--ui-bg-color)' }} data-bp-ui-surface="" className="h-full p-1 backdrop-blur-xl border border-white/10 rounded-full shadow-2xl flex items-center justify-center gap-1 text-white">
-                <button title={t('contextMenu.copy')} onClick={() => handleCopyElement(element)} className="p-1.5 rounded-lg hover:bg-white/20 transition-colors flex items-center justify-center"><BpIcon name="ui.copy" size={18} /></button>
+            <div style={{ backgroundColor: 'var(--ui-bg-color)' }} data-bp-ui-surface="" className="h-full px-1.5 border border-white/10 rounded-xl shadow-[0_10px_30px_rgba(0,0,0,0.45)] flex items-center justify-center gap-0.5 text-white">
+                <button title={t('contextMenu.copy')} onClick={() => handleCopyElement(element)} className={'grid h-7 w-7 shrink-0 place-items-center rounded-md text-white/75 transition-colors hover:bg-white/12 hover:text-white'}><BpIcon name="ui.copy" size={18} /></button>
                 {element.type === 'frame' && (
                     <>
-                        <div className="h-5 w-px bg-white/20"></div>
+                        <span className={'mx-1 h-4 w-px shrink-0 bg-white/12'} />
                         {['3:4', '4:3', '1:1', '16:9', '9:16'].map(ratio => {
                             const [w, h] = ratio.split(':').map(Number);
                             const targetRatio = w / h;
@@ -95,7 +95,7 @@ export const ElementToolbar: React.FC<ElementToolbarProps> = ({
                                 <button 
                                     key={ratio}
                                     onClick={() => handleFrameAspectRatioChange(element.id, ratio)} 
-                                    className={`px-2 py-1.5 rounded-lg transition-colors text-xs ${isCurrentRatio ? 'bg-blue-500' : 'hover:bg-white/20'}`}
+                                    className={`h-7 px-2 rounded-md transition-colors text-[11px] font-medium ${isCurrentRatio ? 'bg-[var(--bp-accent)] text-white' : 'text-white/75 hover:bg-white/12 hover:text-white'}`}
                                     title={`Set aspect ratio to ${ratio}`}
                                 >
                                     {ratio}
@@ -104,72 +104,72 @@ export const ElementToolbar: React.FC<ElementToolbarProps> = ({
                         })}
                     </>
                 )}
-                {element.type === 'group' && <button title={t('contextMenu.ungroup')} onClick={handleUngroup} className="p-1.5 rounded-lg hover:bg-white/20 transition-colors"><BpIcon name="ui.ungroup" size={18} /></button>}
-                {element.type === 'group' && <button title={t('contextMenu.mergeGroup')} onClick={handleMergeGroup} className="p-1.5 rounded-lg hover:bg-white/20 transition-colors"><BpIcon name="ui.rasterize" size={18} /></button>}
-                {element.type === 'image' && <button title={t('contextMenu.download')} onClick={() => handleDownloadImage(element)} className="p-1.5 rounded-lg hover:bg-white/20 transition-colors flex items-center justify-center"><BpIcon name="ui.download" size={18} /></button>}
-                {element.type === 'video' && <a title={t('contextMenu.download')} href={element.href} download={`video-${element.id}.mp4`} className="p-1.5 rounded-lg hover:bg-white/20 transition-colors flex items-center justify-center"><BpIcon name="ui.download" size={18} /></a>}
-                {element.type === 'image' && <button title={t('contextMenu.crop')} onClick={() => handleStartCrop(element)} className="p-1.5 rounded-lg hover:bg-white/20 transition-colors flex items-center justify-center"><BpIcon name="ui.crop" size={18} /></button>}
+                {element.type === 'group' && <button title={t('contextMenu.ungroup')} onClick={handleUngroup} className={'grid h-7 w-7 shrink-0 place-items-center rounded-md text-white/75 transition-colors hover:bg-white/12 hover:text-white'}><BpIcon name="ui.ungroup" size={18} /></button>}
+                {element.type === 'group' && <button title={t('contextMenu.mergeGroup')} onClick={handleMergeGroup} className={'grid h-7 w-7 shrink-0 place-items-center rounded-md text-white/75 transition-colors hover:bg-white/12 hover:text-white'}><BpIcon name="ui.rasterize" size={18} /></button>}
+                {element.type === 'image' && <button title={t('contextMenu.download')} onClick={() => handleDownloadImage(element)} className={'grid h-7 w-7 shrink-0 place-items-center rounded-md text-white/75 transition-colors hover:bg-white/12 hover:text-white'}><BpIcon name="ui.download" size={18} /></button>}
+                {element.type === 'video' && <a title={t('contextMenu.download')} href={element.href} download={`video-${element.id}.mp4`} className={'grid h-7 w-7 shrink-0 place-items-center rounded-md text-white/75 transition-colors hover:bg-white/12 hover:text-white'}><BpIcon name="ui.download" size={18} /></a>}
+                {element.type === 'image' && <button title={t('contextMenu.crop')} onClick={() => handleStartCrop(element)} className={'grid h-7 w-7 shrink-0 place-items-center rounded-md text-white/75 transition-colors hover:bg-white/12 hover:text-white'}><BpIcon name="ui.crop" size={18} /></button>}
                 {(element.type === 'image' || (element.type === 'shape' && element.shapeType === 'rectangle')) && (
                     <>
-                        <div className="h-5 w-px bg-white/20"></div>
+                        <span className={'mx-1 h-4 w-px shrink-0 bg-white/12'} />
                         <div title={t('contextMenu.borderRadius')} className="flex items-center gap-1 p-1">
                             <BpIcon name="ui.archive" size={16} className="text-gray-400" />
-                            <input type="range" min="0" max="200" value={element.borderRadius || 0} onChange={e => handlePropertyChange(element.id, { borderRadius: parseInt(e.target.value, 10) })} className="w-12 accent-blue-500" />
+                            <input type="range" min="0" max="200" value={element.borderRadius || 0} onChange={e => handlePropertyChange(element.id, { borderRadius: parseInt(e.target.value, 10) })} className="w-12 accent-[var(--bp-accent)]" />
                             <input type="number" min="0" value={element.borderRadius || 0} onChange={e => handlePropertyChange(element.id, { borderRadius: parseInt(e.target.value, 10) || 0})} className="w-14 p-0.5 text-xs text-center border border-white/20 rounded bg-black/20 text-white"/>
                         </div>
                     </>
                 )}
                 {['path', 'arrow', 'line', 'shape'].includes(element.type) && (
                     <>
-                        <div className="h-5 w-px bg-white/20"></div>
-                        <div title={t('contextMenu.strokeColor')} className="relative p-1.5 rounded-lg hover:bg-white/20 transition-colors flex items-center justify-center">
+                        <span className={'mx-1 h-4 w-px shrink-0 bg-white/12'} />
+                        <div title={t('contextMenu.strokeColor')} className={'relative grid h-7 w-7 shrink-0 place-items-center rounded-md transition-colors hover:bg-white/12'}>
                             <div className="w-4 h-4 rounded-full border border-white/30" style={{backgroundColor: (element as PathElement).strokeColor}}></div>
                             <input type="color" value={(element as PathElement).strokeColor} onChange={e => handlePropertyChange(element.id, { strokeColor: e.target.value })} className="absolute inset-0 opacity-0 cursor-pointer"/>
                         </div>
                         <div title={t('contextMenu.strokeWidth')} className="flex items-center gap-1 p-1">
                             <BpIcon name="tool.line" size={16} />
-                            <input type="range" min="1" max="50" value={(element as PathElement).strokeWidth} onChange={e => handlePropertyChange(element.id, { strokeWidth: parseInt(e.target.value, 10) })} className="w-12 accent-blue-500" />
+                            <input type="range" min="1" max="50" value={(element as PathElement).strokeWidth} onChange={e => handlePropertyChange(element.id, { strokeWidth: parseInt(e.target.value, 10) })} className="w-12 accent-[var(--bp-accent)]" />
                             <input type="number" min="1" value={(element as PathElement).strokeWidth} onChange={e => handlePropertyChange(element.id, { strokeWidth: parseInt(e.target.value, 10) || 1 })} className="w-14 p-0.5 text-xs text-center border border-white/20 rounded bg-black/20 text-white"/>
                         </div>
                     </>
                 )}
                 {element.type === 'shape' && (
                     <>
-                        <div className="h-5 w-px bg-white/20"></div>
-                        <div title={t('contextMenu.fillColor')} className="relative p-1.5 rounded-lg hover:bg-white/20 transition-colors flex items-center justify-center">
+                        <span className={'mx-1 h-4 w-px shrink-0 bg-white/12'} />
+                        <div title={t('contextMenu.fillColor')} className={'relative grid h-7 w-7 shrink-0 place-items-center rounded-md transition-colors hover:bg-white/12'}>
                             <div className="w-4 h-4 rounded-full border border-white/30" style={{backgroundColor: element.fillColor}}></div>
                             <input type="color" value={element.fillColor} onChange={e => handlePropertyChange(element.id, { fillColor: e.target.value })} className="absolute inset-0 opacity-0 cursor-pointer"/>
                         </div>
                         <div title={t('contextMenu.strokeStyle')} className="flex items-center">
-                            <button onClick={() => handlePropertyChange(element.id, { strokeDashArray: undefined })} className={`p-1.5 rounded-l-lg hover:bg-white/20 ${!element.strokeDashArray ? 'bg-blue-500' : 'bg-white/10'}`}><BpIcon name="ui.dash-solid" size={18} /></button>
-                            <button onClick={() => handlePropertyChange(element.id, { strokeDashArray: [10, 10] })} className={`p-1.5 hover:bg-white/20 ${element.strokeDashArray?.toString() === '10,10' ? 'bg-blue-500' : 'bg-white/10'}`}><BpIcon name="ui.dash-long" size={18} /></button>
-                            <button onClick={() => handlePropertyChange(element.id, { strokeDashArray: [3, 4] })} className={`p-1.5 rounded-r-lg hover:bg-white/20 ${element.strokeDashArray?.toString() === '3,4' ? 'bg-blue-500' : 'bg-white/10'}`}><BpIcon name="ui.dash-short" size={18} /></button>
+                            <button onClick={() => handlePropertyChange(element.id, { strokeDashArray: undefined })} className={`grid h-7 w-6 place-items-center rounded-l-md transition-colors hover:bg-white/12 ${!element.strokeDashArray ? 'bg-[var(--bp-accent)] text-white' : 'bg-white/10 text-white/70'}`}><BpIcon name="ui.dash-solid" size={16} /></button>
+                            <button onClick={() => handlePropertyChange(element.id, { strokeDashArray: [10, 10] })} className={`grid h-7 w-6 place-items-center transition-colors hover:bg-white/12 ${element.strokeDashArray?.toString() === '10,10' ? 'bg-[var(--bp-accent)] text-white' : 'bg-white/10 text-white/70'}`}><BpIcon name="ui.dash-long" size={16} /></button>
+                            <button onClick={() => handlePropertyChange(element.id, { strokeDashArray: [3, 4] })} className={`grid h-7 w-6 place-items-center rounded-r-md transition-colors hover:bg-white/12 ${element.strokeDashArray?.toString() === '3,4' ? 'bg-[var(--bp-accent)] text-white' : 'bg-white/10 text-white/70'}`}><BpIcon name="ui.dash-short" size={16} /></button>
                         </div>
                     </>
                 )}
                  {['path', 'shape', 'image', 'video'].includes(element.type) && (
                     <>
-                        <div className="h-5 w-px bg-white/20"></div>
+                        <span className={'mx-1 h-4 w-px shrink-0 bg-white/12'} />
                         <div title={t('contextMenu.opacity')} className="flex items-center gap-1 p-1">
                             <BpIcon name="ui.contrast" size={16} className="text-gray-400" />
-                            <input type="range" min="0.1" max="1" step="0.05" value={(element as any).opacity || 1} onChange={e => handlePropertyChange(element.id, { opacity: parseFloat(e.target.value) })} className="w-12 accent-blue-500" />
+                            <input type="range" min="0.1" max="1" step="0.05" value={(element as any).opacity || 1} onChange={e => handlePropertyChange(element.id, { opacity: parseFloat(e.target.value) })} className="w-12 accent-[var(--bp-accent)]" />
                         </div>
                     </>
                 )}
                 {element.type === 'text' && (
                     <>
-                        <div className="h-5 w-px bg-white/20"></div>
-                        <div title={t('contextMenu.fontColor')} className="relative p-1.5 rounded-lg hover:bg-white/20 transition-colors flex items-center justify-center">
+                        <span className={'mx-1 h-4 w-px shrink-0 bg-white/12'} />
+                        <div title={t('contextMenu.fontColor')} className={'relative grid h-7 w-7 shrink-0 place-items-center rounded-md transition-colors hover:bg-white/12'}>
                             <div className="w-4 h-4 rounded-full border border-white/30" style={{backgroundColor: element.fontColor}}></div>
                             <input type="color" value={element.fontColor} onChange={e => handlePropertyChange(element.id, { fontColor: e.target.value })} className="absolute inset-0 opacity-0 cursor-pointer"/>
                         </div>
                         <div title={t('contextMenu.fontSize')} className="flex items-center gap-1 p-1">
-                             <input type="range" min="8" max="128" value={element.fontSize} onChange={e => handlePropertyChange(element.id, { fontSize: parseInt(e.target.value, 10) })} className="w-12 accent-blue-500" />
+                             <input type="range" min="8" max="128" value={element.fontSize} onChange={e => handlePropertyChange(element.id, { fontSize: parseInt(e.target.value, 10) })} className="w-12 accent-[var(--bp-accent)]" />
                              <input type="number" min="1" value={element.fontSize} onChange={e => handlePropertyChange(element.id, { fontSize: parseInt(e.target.value, 10) || 1 })} className="w-14 p-0.5 text-xs text-center border border-white/20 rounded bg-black/20 text-white"/>
                         </div>
                     </>
                 )}
-                <div className="h-5 w-px bg-white/20"></div>
+                <span className={'mx-1 h-4 w-px shrink-0 bg-white/12'} />
                 <button title={t('contextMenu.delete')} onClick={() => handleDeleteElement(element.id)} className="p-1.5 rounded-lg hover:bg-red-500/30 transition-colors flex items-center justify-center"><BpIcon name="ui.trash" size={18} /></button>
             </div>
         </div>
