@@ -36,7 +36,7 @@ export function createCanvasDocumentState(initial: Board[]) {
     // An empty saved project is valid; create a destination only when adding content.
     ensureActiveBoard: () => {
       if (current.boards.some(board => board.id === current.activeBoardId)) return;
-      const board = current.boards[0] ?? createNewBoard('Board 1');
+      const board = current.boards[0] ?? createNewBoard('画板 1');
       if (!current.boards.length) setBoards([board]);
       publish({ ...current, activeBoardId: board.id });
     },

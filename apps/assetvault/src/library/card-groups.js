@@ -52,16 +52,16 @@ export function createCardGroups(options,{resolve=()=>null,save=()=>{},id=()=>cr
    if(ref.kind==='group')return get(ref.key);
    const resolved=resolve(ref);
    if(!resolved)throw Error('资产已变化，请刷新后再试');
-   const row={id:id(),type:ref.level,name:ref.label||'新集合',addedAt:now(),children:resolved.children||[],supersedes:[ref]};
+   const row={id:id(),type:ref.level,name:ref.label||'新合集',addedAt:now(),children:resolved.children||[],supersedes:[ref]};
    next.push(row);return row;
   }
   let row;
   if(source.level===target.level){
-   row={id:id(),type:source.level==='item'?'album':'folder',name:target.label?`${target.label} · 集合`:'新集合',addedAt:now(),children:[target,source]};
+   row={id:id(),type:source.level==='item'?'album':'folder',name:target.label?`${target.label} · 合集`:'新合集',addedAt:now(),children:[target,source]};
    next.push(row);
   }else{
    row=materialize(target);
-   if(!row)throw Error('集合不存在');
+   if(!row)throw Error('合集不存在');
    if(row.children.some(ref=>groupRefKey(ref)===groupRefKey(source)))return row;
    row.children.push(source);
   }

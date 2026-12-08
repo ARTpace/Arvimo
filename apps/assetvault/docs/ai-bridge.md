@@ -55,7 +55,9 @@ MCP server 启动时读它，并用 `/api/health` 确认对面确实是 AssetVau
 | 工具 | 作用 | 说明 |
 | --- | --- | --- |
 | `get_capabilities` | 服务是否就绪、版本、缺失能力位、导出目标 | 只回摘要，不回 45 个能力位原始字段 |
-| `search_assets` | 八个平台统一在线搜索 | 返回紧凑条目 + `handle`，`next` 作为翻页 `cursor` |
+| `search_assets` | 9 个模型平台在线搜索 | 返回 `sN:i`，`next` 作为翻页 `cursor` |
+| `list_media_platforms` | 查看图片、视频、音频平台 | 返回启用、关键词搜索、登录要求及可用配置状态 |
+| `search_media_assets` | 搜索在线媒体或解析原始页面 | 传 `platform` 与 `q` 或 `url`，每页最多 24 条 |
 | `get_asset` | 按 UID / URL 取详情 | 也支持 `ids` 批量 |
 | `enqueue_download` | 加入后台下载队列 | **立即返回任务 ID**；不再要求调用方传授权标志 |
 | `get_jobs` | 队列摘要；传 `jobId` 得完整详情 | 含状态分布、路径、SHA-256、最近日志 |
@@ -87,14 +89,26 @@ Flickr、Wallhaven、Pixiv、站酷、Pinterest、Konachan 等）。音乐 / 短
    `<repo>/_local/*/accounts`（按最近写入排序）」收集候选令牌，遇到 401 自动换下一个，
    所以开发版和安装版并存时都能连上。
 
+## 在线媒体
+
+- 图片（15）：Three.js 案例库、Pixiv、Safebooru、Yande.re、Konachan、Wallhaven、Civitai 图片、站酷、Designspiration、花瓣、Pinterest、Pexels、Flickr、500px、小红书。
+- 视频（8）：抖音、快手、哔哩哔哩、微博视频、Pexels 视频、Coverr、Civitai 视频、Pixabay 视频。
+- 音频（3）：网易云音乐、酷我音乐、汽水音乐。
+
+平台注册表中有 19 个支持关键词，其余需要原始页面 URL。翻页时保留原查询，将 `next` 传为 `cursor`。用 `refresh: true` 从首页重抓。查询最多读取前 6000 条。`complete` 表示服务已完成清单解析，`total` 在未知时为 `null`，`truncated` 表示仍有结果未返回，`warning` 提供平台或窗口提示。
+
+`mN:i` 下载该条目的原始作品页，`mN` 下载适用的图片集合。图片使用 `images` 任务，视频、音频以及小红书等社交媒体使用 `media` 任务。一个入队请求仅接受同一平台和任务类型。没有有效作品页的结果可查看元数据，句柄为 `null`。媒体直链由 AssetVault 在运行任务时解析。
+
+平台关闭后可在 AssetVault 的「设置 → 平台模块」开启。遇到登录或验证时，点击对应平台的「登录」并手动完成。Pixabay 视频要求 API key，平台清单只显示设置中是否已填写。B 站试看、分段或分离音视频不作为完整媒体下载。
+
 ## 资源
 
 | URI | 内容 |
 | --- | --- |
-| `assetvault://search/{batchId}` | 某次搜索的完整原始模型列表（用于检查筛选或自定义下载参数） |
+| `assetvault://search/{batchId}` | `sN` 返回完整模型列表，`mN` 返回当前偏移起最多 96 条媒体元数据，省略媒体直链、预览及备选地址 |
 | `assetvault://job/{jobId}` | 某个任务的完整字段与日志 |
 
-资源只在缓存里有数据时才出现（先调用过 `search_assets` / `get_jobs`）。缓存上限 12 条，先进先出。
+模型、媒体、任务使用独立缓存，各保留最近 12 批或条。媒体资源的 `truncated` 对应 96 条窗口，若还有结果可用原搜索的 `next` 翻页。进程重启或批次被淘汰后，请重新搜索获取句柄和游标。
 
 ## CLI
 
@@ -121,6 +135,7 @@ npm run av -- enqueue --models '[{"uid":"...","name":"...","license":"CC0"}]' --
 ## 测试
 
 ```sh
+cd apps/assetvault
 npm run test:ai
 ```
 

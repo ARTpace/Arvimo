@@ -11,15 +11,15 @@ export function libraryBackgroundTarget(target,route){
 export function libraryBackgroundItems({gallery=false,cards='all',canCreate=true,onCreate,onSmart,onImport,onDisplay,onCards}){
  const items=[];
  if(canCreate)items.push(
-  {label:'新建画板',icon:'plus',run:onCreate},
-  {label:'新建智能画板',icon:'zap',run:onSmart},
+  {label:'新建合集',icon:'plus',run:onCreate},
+  {label:'新建智能合集',icon:'zap',run:onSmart},
   {label:'导入资产',icon:'folder',run:onImport},
   {separator:true},
  );
  items.push({group:'显示模式'},
   ...[['grid','网格','grid'],['gallery','瀑布流','masonry']].map(([key,label,icon])=>({label,icon:(key==='gallery')===gallery?'check':icon,run:()=>onDisplay(key)})),
   {separator:true},{group:'显示内容'},
-  ...[['all','全部卡片','grid'],['boards','仅画板','layers'],['assets','仅资产','image']].map(([key,label,icon])=>({label,icon:cards===key?'check':icon,run:()=>onCards(key)})),
+  ...[['all','全部卡片','grid'],['boards','仅合集','layers'],['assets','仅资产','image']].map(([key,label,icon])=>({label,icon:cards===key?'check':icon,run:()=>onCards(key)})),
  );
  return {items};
 }

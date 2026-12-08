@@ -198,6 +198,8 @@ export function initSearchIsland(panel,{storage}={}){
   toggle.title=island?'恢复完整搜索':'切换为灵动岛模式';
   toggle.setAttribute('aria-label',toggle.title);toggle.setAttribute('aria-pressed',String(island));
   syncIslandWidth(true);
+  // 历史浮层在岛模式与完整搜索之间有两套 DOM。切换布局时先收起，避免旧纸条跟着新搜索框残留。
+  doc.getElementById('history-pop')?.dispatchEvent(new CustomEvent('history-close',{bubbles:true}));
  }
  let saved='normal';try{storage??=globalThis.localStorage;saved=storage?.getItem(MODE_KEY);}catch{}
  setMode(saved);
@@ -235,7 +237,8 @@ export function initSearchIsland(panel,{storage}={}){
  }
  let hoverTimer=0,hoverHold=false;
  function wantsOpen(){
-  return hoverHold||panel.contains(doc.activeElement)||!!panel.querySelector('.search-image-query:not([hidden])')||!!panel.querySelector('#filter-drawer:not([hidden])');
+  const history=doc.getElementById('history-pop');
+  return hoverHold||panel.contains(doc.activeElement)||!!history&&!history.hidden||!!panel.querySelector('.search-image-query:not([hidden])')||!!panel.querySelector('#filter-drawer:not([hidden])');
  }
  function scheduleCollapse(){
   clearTimeout(collapseTimer);
@@ -333,9 +336,16 @@ export function initSearchIsland(panel,{storage}={}){
  // Esc：直接收起再失焦，不用等 120ms 的离开延迟；岛被预览借用时让给弹窗自己处理。
  doc.addEventListener('keydown',event=>{
   if(event.isComposing||event.key!=='Escape')return;
-  if(!island||panel.dataset.aiInsight||!panel.classList.contains('island-open'))return;
+  if(!island||panel.dataset.aiInsight)return;
   if(doc.querySelector('dialog[open]'))return;
-  if(!panel.contains(doc.activeElement)&&!panel.matches(':hover'))return;
+  const history=doc.getElementById('history-pop');
+ if(history&&!history.hidden){
+  event.preventDefault();
+  hoverHold=false;
+  clearTimeout(collapseTimer);
+  history.dispatchEvent(new CustomEvent('history-close',{bubbles:true}));
+ }
+ if(!panel.classList.contains('island-open')||(!panel.contains(doc.activeElement)&&!panel.matches(':hover')))return;
   event.preventDefault();
   hoverHold=false;
   clearTimeout(collapseTimer);

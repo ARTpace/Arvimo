@@ -1,7 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { sizedThumbSrc, thumbSrc } from '../src/library/image-src.js';
 import { upgradeCanvasRefs } from '../src/library/artflow-embed.js';
+
+const root = path.resolve(import.meta.dirname, '..');
+const read = relative => fs.readFileSync(path.join(root, relative), 'utf8');
 
 test('老画布引用图升级：原图 previewRef 换成 1024 档，补 thumbnail/medium', () => {
   const doc = {
@@ -124,4 +129,43 @@ test('thumbSrc 的 width 档只在非 full/非 card 时生效', () => {
   const raw = 'https://cdn.example.com/a.jpg';
   assert.equal(thumbSrc(raw, { width: 512 }), `/api/image?url=${encodeURIComponent(raw)}&pw=512`);
   assert.equal(thumbSrc(raw, { card: true, width: 512 }), `/api/image?url=${encodeURIComponent(raw)}&card=1`);
+});
+
+test('画布导入按 200 条分批等待回执，不再静默截断', () => {
+  const source = read('src/library/artflow-embed.js');
+  assert.match(source, /const IMPORT_BATCH_SIZE=200/);
+  assert.match(source, /assetvault:import-refs',requestId,refs:batch/);
+  assert.match(source, /assetvault:import-result/);
+  assert.doesNotMatch(source, /slice\(0,\s*MAX_IMPORT\)/);
+});
+
+test('画布保存和就绪等待都有明确超时出口', () => {
+  const source = read('src/library/artflow-embed.js');
+  assert.match(source, /const SAVE_TIMEOUT=25000/);
+  assert.match(source, /const READY_TIMEOUT=30000/);
+  assert.match(source, /画布保存超时，资产库未打开，请重试/);
+  assert.match(source, /画布没有返回可保存的文档/);
+});
+
+test('画布导入支持图片、视频、音频并在当前视口落位选中', () => {
+  const app = read('../artflow/App.tsx');
+  const host = read('../artflow/embed/embed-host.ts');
+  const canvas = read('server/canvas-boards.mjs');
+  assert.match(host, /kind\?: 'image' \| 'video' \| 'audio'/);
+  assert.match(app, /probeVideoSize/);
+  assert.match(app, /const w = video\.videoWidth \|\| 640;\s+const h = video\.videoHeight \|\| 360;\s+done\(\(\) => resolve\(\{ w, h \}\)\)/);
+  assert.match(app, /probeAudioDuration/);
+  assert.match(app, /viewport\.left \+ viewport\.width \/ 2/);
+  assert.match(app, /setSelectedElementIds\(placed\.map/);
+  assert.match(canvas, /node\.nodeType=media\.kind/);
+  assert.match(canvas, /fileRef:media\.source/);
+  assert.match(canvas, /nodeType:kind/);
+});
+
+test('资产库提供批量发送到画板入口', () => {
+  const html = read('src/library/index.html');
+  const app = read('src/library/app.js');
+  assert.match(html, /id="send-to-canvas-selected"/);
+  assert.match(app, /canvasUsage\(uids\)/);
+  assert.match(app, /恢复后会自动回来/);
 });

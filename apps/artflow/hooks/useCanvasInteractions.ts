@@ -34,6 +34,7 @@ import {
 import type { SelectionModifiers } from '../utils/marquee-selection';
 import { applyDragCommit } from '../utils/drag-commit';
 import { normalizeWheelDelta, resolveWheelZoomFactor } from '../utils/wheel-input';
+import { isCardContentEvent } from '../utils/canvas-event-boundary';
 
 /** 滚轮手势静默多久算结束（结束后提交一次相机到文档状态）。 */
 const WHEEL_GESTURE_IDLE_MS = 200;
@@ -814,6 +815,22 @@ export const useCanvasInteractions = ({
     };
 
     const handleMouseDown = (e: React.MouseEvent<SVGSVGElement>) => {
+        if (isCardContentEvent(e)) {
+            const target = e.target as globalThis.Element;
+            if (e.button === 0 && !target.closest('input, textarea, select, button, a, [contenteditable="true"]')) {
+                const id = target.closest('[data-id]')?.getAttribute('data-id');
+                if (id) setSelectedElementIds([id]);
+            }
+            return;
+        }
+        const selectionHit = (e.target as globalThis.Element).closest('[data-card-selection-hit]');
+        if (e.button === 0 && selectionHit) {
+            const id = selectionHit.closest('[data-id]')?.getAttribute('data-id');
+            if (id) setSelectedElementIds([id]);
+            e.preventDefault();
+            e.stopPropagation();
+            return;
+        }
         // A right-click must not cancel an in-flight image drag or start an edit tool.
         if (e.button === 2) return;
         // A board switch can cancel a drag before a native mouseup reaches us.
@@ -1782,6 +1799,7 @@ export const useCanvasInteractions = ({
     };
 
     const handleWheel = (e: React.WheelEvent<SVGSVGElement>) => {
+        if (isCardContentEvent(e, true)) { e.stopPropagation(); return; }
         // 只标记相机手势，**不置 isInteracting**：
         // isInteracting 会让每张图片降级到 standard proxy 并 release 掉高清原图，
         // 滚轮停下 200ms 又重新加载解码。缩放本身只是 GPU 变换，
@@ -1824,6 +1842,7 @@ export const useCanvasInteractions = ({
     };
 
     const handleTouchStart = (e: React.TouchEvent<SVGSVGElement>) => {
+        if (isCardContentEvent(e)) return;
         if (e.touches.length === 1) {
             const touch = e.touches[0];
             handleMouseDown({

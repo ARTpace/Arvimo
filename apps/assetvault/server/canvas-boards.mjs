@@ -24,6 +24,62 @@ const refs = (doc,id) => {
 };
 const sourceOf = asset => asset.locator?.originalRef || asset.locator?.fileRef || asset.locator?.previewRef || '';
 const stableUrl = source => String(source).replace(/^http:\/\/(?:127\.0\.0\.1|localhost):\d+(?=\/api\/)/,'');
+const MEDIA_EXTENSIONS={
+  video:new Set(['mp4','webm','mov','m4v','mkv','avi','ogv']),
+  audio:new Set(['mp3','wav','ogg','flac','m4a','aac','opus']),
+};
+const MEDIA_MIME={
+  mp4:'video/mp4',webm:'video/webm',mov:'video/quicktime',m4v:'video/x-m4v',mkv:'video/x-matroska',avi:'video/x-msvideo',ogv:'video/ogg',
+  mp3:'audio/mpeg',wav:'audio/wav',ogg:'audio/ogg',flac:'audio/flac',m4a:'audio/mp4',aac:'audio/aac',opus:'audio/ogg',
+};
+function mediaExtension(value){
+  let source=String(value||'');
+  const nested=/[?&]url=([^&]+)/i.exec(source);
+  if(nested){try{source=decodeURIComponent(nested[1]);}catch{/* malformed proxy URLs fall back to the outer extension */}}
+  return (source.match(/\.([a-z0-9]+)(?:[?#]|$)/i)||[])[1]?.toLowerCase()||'';
+}
+function mediaKindOf(model,source=''){
+  const type=String(model?.assetType||'').toLowerCase();
+  if(type==='audio'||type==='music')return 'audio';
+  if(type==='video'||type==='videos')return 'video';
+  const mime=String(model?.mimeType||'').toLowerCase();
+  if(mime.startsWith('audio/'))return 'audio';
+  if(mime.startsWith('video/'))return 'video';
+  const ext=String(model?.ext||mediaExtension(model?.localRel||source)).replace(/^\./,'').toLowerCase();
+  if(MEDIA_EXTENSIONS.audio.has(ext))return 'audio';
+  if(MEDIA_EXTENSIONS.video.has(ext))return 'video';
+  return '';
+}
+function mediaSourceFor(model,kind){
+  if(kind!=='video'&&kind!=='audio')return '';
+  const query=model.localRoot&&model.localRel
+    ?`/api/local/play?root=${encodeURIComponent(model.localRoot)}&rel=${encodeURIComponent(model.localRel)}`
+    :'';
+  const candidates=[
+    [query,true],
+    [model.play,true],
+    [model.videoUrl,kind==='video'],
+    [model.audioUrl,kind==='audio'],
+    [model.mediaUrl,true],
+    [model.previewUrl,false],
+    [model.url,false],
+    [model.thumbnail,false],
+  ];
+  for(const [raw,trusted] of candidates){
+    if(raw===undefined||raw===null||raw==='')continue;
+    const source=stableUrl(raw);
+    if(!source)continue;
+    if(/^(?:data:|blob:|\/(?!\/))/i.test(source))return source;
+    if(trusted||MEDIA_EXTENSIONS[kind].has(mediaExtension(source)))return `/api/${kind}?url=${encodeURIComponent(source)}`;
+  }
+  return '';
+}
+function mediaMimeOf(model,kind,source){
+  const declared=String(model?.mimeType||'').toLowerCase();
+  if(declared.startsWith(`${kind}/`))return declared;
+  const ext=String(model?.ext||mediaExtension(model?.localRel||source)||mediaExtension(source)).replace(/^\./,'').toLowerCase();
+  return MEDIA_MIME[ext]||(kind==='audio'?'audio/mpeg':'video/mp4');
+}
 function remapIds(value, ids) {
   if (!value || typeof value!=='object') return;
   if (typeof value.assetId==='string' && ids.has(value.assetId)) value.assetId=ids.get(value.assetId);
@@ -169,26 +225,47 @@ export function createCanvasBoards({storage,dataDir,dropImporter,localImporter,o
           });
           continue;
         }
-        // 按稳定 UID 刷新引用；工具内移动文件不改变节点位置、尺寸或画板归属。
+        const imageSrc=stableUrl(model.previewUrl || model.thumbnail || model.url || '');
+        const mediaKind=mediaKindOf(model,model.url||imageSrc);
+        const mediaSource=mediaKind?mediaSourceFor(model,mediaKind):'';
+        const media=mediaSource
+          ? {kind:mediaKind,source:mediaSource,mimeType:mediaMimeOf(model,mediaKind,mediaSource),extension:String(model.ext||mediaExtension(model.localRel||mediaSource)).replace(/^\./,'')}
+          : null;
+        // 按稳定 UID 刷新引用；旧版本误建成 file 的视频 / 音频在这里同步升级。
         const known=assets.get(uid);
-        if(known && model.localRoot && model.localRel){
+        if(known&&media){
+          known.kind=media.kind;
+          known.locator={...known.locator,fileRef:media.source,mimeType:media.mimeType,extension:media.extension};
+          for(const node of doc.nodes)if(node.assetId===uid){
+            node.nodeType=media.kind;
+            node.properties={...node.properties,assetRef:{...node.properties?.assetRef,uid,src:media.source}};
+          }
+        }else if(known&&model.localRoot&&model.localRel){
           const file=stableUrl(model.previewUrl || model.url || '');
-          if(file){
-            known.locator=known.kind==='image'
-              ? {...known.locator,originalRef:file,previewRef:file,thumbnailRef:stableUrl(model.thumbnail || file)}
-              : {...known.locator,fileRef:stableUrl(model.url || file)};
+          if(file&&known.kind==='image'){
+            known.locator={...known.locator,originalRef:file,previewRef:file,thumbnailRef:stableUrl(model.thumbnail || file)};
             for(const node of doc.nodes)if(node.assetId===uid&&node.properties?.assetRef)node.properties.assetRef.src=file;
           }
         }
         if (present.has(uid)) continue;
-        const src=stableUrl(model.previewUrl || model.thumbnail || model.url || '');
-        const image=!!model.thumbnail || /\.(png|jpe?g|gif|webp|svg|avif|bmp)(?:[?#]|$)/i.test(src) || model.assetType==='images';
-        const kind=image?'image':'file';
-        assets.set(uid,{id:uid,kind,sourceKind:'external-reference',locator:image?{previewRef:stableUrl(model.thumbnail || src),mimeType:'image/png'}:{fileRef:src,extension:model.ext || 'bin',mimeType:'application/octet-stream'},metadata:{libraryUid:uid}});
+        const src=media?.source||imageSrc;
+        const image=!media&&(!!model.thumbnail || /\.(png|jpe?g|gif|webp|svg|avif|bmp)(?:[?#]|$)/i.test(src) || model.assetType==='images'||model.assetType==='image');
+        const kind=media?.kind||(image?'image':'file');
+        const locator=media
+          ?{fileRef:media.source,mimeType:media.mimeType,extension:media.extension}
+          :image
+            ?{previewRef:stableUrl(model.thumbnail || src),mimeType:'image/png'}
+            :{fileRef:src,extension:model.ext || 'bin',mimeType:'application/octet-stream'};
+        assets.set(uid,{id:uid,kind,sourceKind:'external-reference',locator,metadata:{libraryUid:uid}});
         const index=doc.nodes.filter(node=>node.boardId===collection.id).length;
         const hasAlbum=doc.nodes.some(node=>node.boardId===collection.id&&node.properties?.albumUid);
         const x=hasAlbum?Math.max(0,...doc.nodes.filter(node=>node.boardId===collection.id).map(node=>node.x+(node.width||0)))+48:(index%4)*352;
-        doc.nodes.push({id:`library-${randomUUID()}`,boardId:collection.id,assetId:uid,nodeType:kind,x,y:hasAlbum?0:Math.floor(index/4)*272,width:320,height:240,zIndex:index,properties:{name:names.get(uid),assetRef:{uid,src}}});
+        const sourceWidth=Number(model.width)||0,sourceHeight=Number(model.height)||0;
+        const hasSize=sourceWidth>0&&sourceHeight>0,scale=hasSize?Math.min(1,640/Math.max(sourceWidth,sourceHeight)):1;
+        const width=kind==='audio'?420:hasSize?Math.round(sourceWidth*scale):kind==='video'?640:320;
+        const height=kind==='audio'?112:hasSize?Math.round(sourceHeight*scale):kind==='video'?360:240;
+        doc.nodes.push({id:`library-${randomUUID()}`,boardId:collection.id,assetId:uid,nodeType:kind,x,y:hasAlbum?0:Math.floor(index/4)*272,width,height,zIndex:index,
+          properties:{name:names.get(uid),assetRef:{uid,src},...(kind==='audio'&&Number.isFinite(model.duration)?{duration:model.duration}:{})}});
       }
     }
     doc.nodes=doc.nodes.filter(node=>node.properties?.albumUid ? names.has(node.properties.albumUid) : !node.assetId || pending.has(node.assetId) || names.has(node.assetId));
@@ -229,6 +306,23 @@ export function createCanvasBoards({storage,dataDir,dropImporter,localImporter,o
   };
   return {
     read: () => serial(readCurrent),
+    /** 资产被哪些手动画板 / 画板合集引用。只读，不解析整份 Artflow 文档。 */
+    usage: uids => storage.withDb(conn=>{
+      const list=[...new Set((Array.isArray(uids)?uids:[]).map(String).filter(Boolean))].slice(0,500);
+      if(!list.length)return {};
+      const rows=conn.all(`SELECT ca.asset_id AS uid, c.collection_id AS id, c.name
+        FROM collection_assets ca
+        JOIN collections c ON c.collection_id=ca.collection_id
+        LEFT JOIN smart_collections s ON s.collection_id=c.collection_id
+        WHERE s.collection_id IS NULL AND ca.asset_id IN (${list.map(()=>'?').join(',')})
+        ORDER BY c.position, c.name`,list);
+      const result={};
+      for(const row of rows||[]){
+        if(!result[row.uid])result[row.uid]=[];
+        if(!result[row.uid].some(board=>board.id===row.id))result[row.uid].push({id:row.id,name:row.name});
+      }
+      return result;
+    }),
     /** 当前存档版本令牌（ETag 同款）。写路径用它把 If-None-Match 对齐，省掉下一次全量重读。 */
     revision: () => revision(),
     readVersioned: validator=>serial(async()=>{

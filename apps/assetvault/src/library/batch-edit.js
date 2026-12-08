@@ -21,6 +21,7 @@ export function createBatchEdit({
       <button type="button" class="icon-button" data-act="close" aria-label="关闭">×</button></div>
     <div class="dialog-body be-body">
       <p class="compact-note">留空的项一律不改；标签用逗号分隔，可一次写多个。改动只落在用户域，平台标签与 AI 标签不受影响。</p>
+      <div class="be-tools" hidden><span class="be-tools-label">批量操作</span><div class="be-tools-row"></div></div>
       <label class="field"><span>添加标签</span><input type="text" class="be-add" maxlength="400" placeholder="例如：角色, 待精修" aria-label="添加标签"></label>
       <label class="field"><span>移除标签</span><input type="text" class="be-remove" maxlength="400" placeholder="只移除「我的标签」" aria-label="移除标签"></label>
       <div class="be-row">
@@ -41,6 +42,17 @@ export function createBatchEdit({
   const tags = value => [...new Set(String(value || '').split(/[,，;；]/)
     .map(item => item.trim()).filter(Boolean))].slice(0, 50);
   let uids = [];
+  const actions = new Map();
+
+  function renderActions() {
+    const host = field('.be-tools');
+    const row = field('.be-tools-row');
+    const available = [...actions.values()].filter(action => !action.visible || action.visible());
+    host.hidden = !available.length;
+    row.innerHTML = available.map(action =>
+      `<button type="button" class="${action.danger ? 'danger' : 'secondary'}" data-tool="${action.id}">${action.label}</button>`
+    ).join('');
+  }
 
   function open(selection = state.selected) {
     uids = [...new Set(selection || [])].filter(Boolean);
@@ -50,6 +62,7 @@ export function createBatchEdit({
     for (const selector of ['.be-add', '.be-remove', '.be-note']) field(selector).value = '';
     field('.be-rating').value = '';
     field('.be-fav').value = '';
+    renderActions();
     showActionCard(dialog);
   }
 
@@ -89,6 +102,11 @@ export function createBatchEdit({
     const action = event.target.closest?.('[data-act]')?.dataset.act;
     if (action === 'close') dialog.close();
     if (action === 'apply') apply();
+    const tool = event.target.closest?.('[data-tool]')?.dataset.tool;
+    if (tool && actions.has(tool)) {
+      dialog.close();
+      Promise.resolve(actions.get(tool).run?.()).catch(error => toast(error?.message || '操作失败'));
+    }
   });
 
   const bar = doc.querySelector('#selection-bar');
@@ -102,5 +120,13 @@ export function createBatchEdit({
     bar.appendChild(button);
   }
 
-  return {open, apply, dialog, esc};
+  return {
+    open, apply, dialog, esc,
+    setAction(id, action) {
+      if (!id) return;
+      if (action) actions.set(id, {...action, id});
+      else actions.delete(id);
+      renderActions();
+    },
+  };
 }

@@ -18,9 +18,9 @@ test('所有主要操作平铺直达，标记当前模式；访客不提供创�
  const calls=[];
  const args={gallery:true,cards:'boards',onCreate:()=>calls.push('create'),onSmart:()=>calls.push('smart'),onImport:()=>calls.push('import'),onDisplay:key=>calls.push(key),onCards:key=>calls.push(key)};
  const {items}=libraryBackgroundItems(args);
- for(const label of ['新建画板','新建智能画板','导入资产','网格','瀑布流','全部卡片','仅画板','仅资产'])assert.equal(typeof items.find(item=>item.label===label)?.run,'function',label);
- assert.equal(items.find(item=>item.label==='瀑布流').icon,'check');assert.equal(items.find(item=>item.label==='仅画板').icon,'check');
- items.find(item=>item.label==='新建画板').run();items.find(item=>item.label==='网格').run();items.find(item=>item.label==='仅资产').run();
+ for(const label of ['新建合集','新建智能合集','导入资产','网格','瀑布流','全部卡片','仅合集','仅资产'])assert.equal(typeof items.find(item=>item.label===label)?.run,'function',label);
+ assert.equal(items.find(item=>item.label==='瀑布流').icon,'check');assert.equal(items.find(item=>item.label==='仅合集').icon,'check');
+ items.find(item=>item.label==='新建合集').run();items.find(item=>item.label==='网格').run();items.find(item=>item.label==='仅资产').run();
  assert.deepEqual(calls,['create','grid','assets']);
  const visitor=libraryBackgroundItems({...args,canCreate:false}).items;
  assert.ok(!visitor.some(item=>/新建|导入/.test(item.label||'')));
@@ -39,8 +39,8 @@ test('右键真实空白打开菜单，点击操作关闭菜单并复用工具�
  document.getElementById('grid').dispatchEvent(event);
  assert.equal(event.defaultPrevented,true);assert.equal(menu.menu.hidden,false);
  const buttons=()=>[...menu.menu.querySelectorAll('button')];
- buttons().find(button=>button.textContent==='仅画板').click();
+ buttons().find(button=>button.textContent==='仅合集').click();
  assert.equal(menu.menu.hidden,true);assert.equal(state.options.libraryCards,'boards');assert.equal(document.body.dataset.libraryCards,'boards');assert.deepEqual(changes,['boards']);
  document.getElementById('grid').dispatchEvent(new window.Event('contextmenu',{bubbles:true,cancelable:true}));
- buttons().find(button=>button.textContent==='新建画板').click();assert.equal(created,1);assert.equal(menu.menu.hidden,true);
+ buttons().find(button=>button.textContent==='新建合集').click();assert.equal(created,1);assert.equal(menu.menu.hidden,true);
 });

@@ -30,7 +30,7 @@ test('asset and picture menus use the same preview name, with source actions bel
 
 test('background menu keeps every display choice, with import ahead of creation',()=>{
  const result=rows(libraryBackgroundItems({}));
- assert.deepEqual(result.map(row=>row.label),['导入资产','新建画板','智能画板','网格','瀑布流','全部卡片','仅画板','仅资产']);
+ assert.deepEqual(result.map(row=>row.label),['导入资产','新建合集','智能合集','网格','瀑布流','全部卡片','仅合集','仅资产']);
 });
 
 test('unknown actions remain available and null menu remains null',()=>{

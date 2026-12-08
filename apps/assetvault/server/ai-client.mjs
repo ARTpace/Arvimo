@@ -11,11 +11,14 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {resolveUserPaths} from './data-dir.mjs';
+import {PICTURE_SITES, pictureSiteJobUid, pictureSiteLoginable} from '../src/library/platforms.js';
+import {isSocialMediaSite} from '../src/library/short-video-platforms.js';
+import {isMusicSite} from '../src/library/music-platforms.js';
 
 const DEFAULT_PORT = 4179;
 const LOCAL_HEADER = {'x-sfx-local': '1'};
 
-/** 平台 -> 搜索路由。八个平台的返回体统一是 {models, next, source, warnings}。 */
+/** 平台 -> 搜索路由。模型平台统一返回 {models, next, source, warnings}。 */
 export const SEARCH_ENDPOINTS = Object.freeze({
   sketchfab: '/api/search',
   artstation: '/api/artstation/search',
@@ -40,6 +43,34 @@ export const PLATFORM_KINDS = Object.freeze({
   ambientcg: 'ambientcg',
   civitai: 'civitai',
 });
+
+export const MEDIA_PLATFORMS = new Map(Object.values(PICTURE_SITES).map(site => [site.id, {
+  id: site.id,
+  label: site.label,
+  type: site.kind || 'image',
+  kind: site.kind === 'video' || isMusicSite(site.id) || isSocialMediaSite(site.id) ? 'media' : 'images',
+  searchable: site.search === true,
+  loginAvailable: pictureSiteLoginable(site.id),
+  loginFor: site.loginFor || null,
+  hosts: site.hosts,
+}]));
+
+function mediaPage(platform, value) {
+  if (typeof value !== 'string' || value.length > 4096) return null;
+  try {
+    const url = new URL(value);
+    if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.port) return null;
+    if (!platform.hosts.some(host => url.hostname === host || url.hostname.endsWith(`.${host}`))) return null;
+    if (/\.(?:jpe?g|png|webp|avif|gif|svg|mp4|webm|mov|m4[av]|mp3|flac|ogg|wav|m3u8|mpd)(?:$|\/)/i.test(url.pathname)) return null;
+    if ([...url.searchParams.keys()].some(key => /^(?:x-amz-|x-goog-|signature$|sig$|expires$|token$|auth_key$)/i.test(key))) return null;
+    return value;
+  } catch { return null; }
+}
+
+export function mediaDownloadTarget(platform, value, assetType, name, author) {
+  const url = mediaPage(platform, value);
+  return url ? {uid: pictureSiteJobUid(platform.id, url), platform: platform.id, url, name, author, assetType} : null;
+}
 
 export class AVClientError extends Error {
   constructor(message, {status = null, code = 'AV_ERROR', details = null} = {}) {
@@ -245,6 +276,24 @@ export function createClient(options = {}) {
       return discover();
     },
     request,
+
+    getPlatformSettings() {
+      return get('/api/platforms');
+    },
+
+    async searchMediaAssets({platform, q, url, limit, refresh}) {
+      const site = MEDIA_PLATFORMS.get(platform);
+      if (!site) throw new Error(`不支持的媒体平台 ${platform}`);
+      q = typeof q === 'string' ? q.trim() : '';
+      url = typeof url === 'string' ? url.trim() : '';
+      if (Boolean(q) === Boolean(url)) throw new Error('请提供 q 或 url 其中一项');
+      if (q && !site.searchable) throw new Error(`${site.label} 需要提供原始页面 URL`);
+      if (q && /https?:\/\//i.test(q)) throw new Error('页面链接请传给 url 参数');
+      if (url && !mediaPage(site, url)) throw new Error(`${site.label} 需要有效的原始页面 URL`);
+      const params = new URLSearchParams({platform, url: url || q, limit: String(limit)});
+      if (refresh) params.set('refresh', '1');
+      return get(`/api/picture-site/resolve?${params}`, {timeoutMs: 90_000});
+    },
 
     /** 服务版本、能力位、导出目标与服务是否就绪。 */
     async getStatus() {

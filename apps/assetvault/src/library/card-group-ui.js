@@ -5,6 +5,11 @@ import {hasModelThumbnail} from './format-registry.js';
 export function createCardGroupUI({state,localFiles,cardView,findModel,esc,icon,persist,render,toast,enabled=()=>true,readKind=()=>state.contentKind||'',doc=document}){
  let active='',history=[];
  const grid=doc.getElementById('grid');
+  const displayName=row=>{
+   const name=String(row?.name||'').trim();
+   const legacy=/^Board\s+(\d+)(?:\s*·\s*导入)?$/i.exec(name);
+   return legacy?`导入组 ${legacy[1]}`:(name||'未命名合集');
+  };
  const store=createCardGroups(()=>state.options,{save:()=>persist(),resolve:ref=>{
   if(ref.kind==='package'){
    const pkg=packageFor(ref);
@@ -54,18 +59,19 @@ export function createCardGroupUI({state,localFiles,cardView,findModel,esc,icon,
   const row=groupFor(ref);if(!row||seen.has(row.id))return '';seen.add(row.id);return row.children.map(child=>thumb(child,seen)).find(Boolean)||'';
  }
  function groupCard(row){
+   const name=displayName(row);
   const shots=row.children.slice(0,4).map(ref=>{const src=thumb(ref);let model=false;
    try{model=hasModelThumbnail(new URL(src,'http://local').searchParams.get('rel')||'');}catch{}
    return `<div>${src?`<img${model?' class="model-thumb"':''} src="${esc(src)}" loading="lazy" decoding="async" alt="">`:icon(row.type==='folder'?'folder':'cube')}</div>`;
   }).join('');
-  return `<article class="model-card drag-collection-card${row.type==='folder'?' drag-collection-folder':''}" data-card-group="${esc(row.id)}" role="button" tabindex="0" title="打开${row.type==='folder'?'集合文件夹':'集合'}：${esc(row.name)}"><div class="drag-collection-mosaic">${shots}</div><div class="drag-collection-caption"><strong>${esc(row.name)}</strong><span>${row.children.length} ${row.type==='folder'?'个集合':'项资产'}</span></div></article>`;
+   return `<article class="model-card drag-collection-card${row.type==='folder'?' drag-collection-folder':''}" data-card-group="${esc(row.id)}" role="button" tabindex="0" title="打开${row.type==='folder'?'合集文件夹':'合集'}：${esc(name)}"><div class="drag-collection-mosaic">${shots}</div><div class="drag-collection-caption"><strong>${esc(name)}</strong><span>${row.children.length} ${row.type==='folder'?'个合集':'项资产'}</span></div></article>`;
  }
  function extras(){
   if(!available())return [];
   const items=[];
   const push=(ref,html,name,time)=>items.push({key:`group-member:${groupRefKey(ref)}`,name,mtime:time||0,html});
   const groups=active?refs().filter(ref=>ref.kind==='group').map(groupFor).filter(Boolean):store.rows().filter(row=>!store.hidden().has(groupRefKey(store.reference(row))));
-  for(const row of groups)if(matchesType(store.reference(row))&&(!state.search||row.name.toLowerCase().includes(state.search.toLowerCase())))push(store.reference(row),groupCard(row),row.name,row.addedAt);
+   for(const row of groups)if(matchesType(store.reference(row))&&(!state.search||row.name.toLowerCase().includes(state.search.toLowerCase())))push(store.reference(row),groupCard(row),displayName(row),row.addedAt);
   if(active)for(const ref of refs()){
    if(!matchesType(ref))continue;
    if(ref.kind==='file'){const file=fileFor(ref);push(ref,localFiles.card(file),file.name,file.addedAt||file.mtime);}
@@ -76,7 +82,7 @@ export function createCardGroupUI({state,localFiles,cardView,findModel,esc,icon,
  const nav=doc.createElement('div');nav.className='drag-group-nav';nav.hidden=true;grid.before(nav);
  function paintNav(){
   const row=available()&&store.find(active);nav.hidden=!row;
-  if(row)nav.innerHTML=`<button type="button" data-group-back>${icon('arrow-left')}返回</button><input data-group-name aria-label="集合名称" value="${esc(row.name)}"><button type="button" data-group-dissolve title="解散集合，保留全部资产">解散集合</button>`;
+   if(row)nav.innerHTML=`<button type="button" data-group-back>${icon('arrow-left')}返回</button><input data-group-name aria-label="合集名称" value="${esc(displayName(row))}"><button type="button" data-group-dissolve title="解散合集，保留全部资产">解散合集</button>`;
  }
  function open(id){
   if(!store.find(id))return;history.push(active);active=id;localFiles.resetAlbumFolder();state.selected.clear();paintNav();render();
@@ -84,7 +90,7 @@ export function createCardGroupUI({state,localFiles,cardView,findModel,esc,icon,
  function dissolve(id=active){
   if(!store.find(id))return false;
   store.remove(id);active=history.pop()||'';localFiles.resetAlbumFolder?.();
-  paintNav();render();toast('集合已解散，原资产已保留');return true;
+   paintNav();render();toast('合集已解散，原资产已保留');return true;
  }
  // 拆分单个成员：只删引用，资产留在原地；成员回到「全部资产」可见。
  function split(ref){
@@ -109,8 +115,8 @@ export function createCardGroupUI({state,localFiles,cardView,findModel,esc,icon,
  return {
   source:refForCard,
   canDrop:(source,card)=>store.allowed(source,refForCard(card)),
-  label:(source,card)=>{const target=refForCard(card);return target?.level===source.level?(source.level==='item'?'合成集合':'合成集合文件夹'):(target?.level==='folder'?'放入集合文件夹':'加入集合');},
-  async drop(source,card){try{const target=refForCard(card);if(target?.kind==='package'&&packageFor(target)?.previewOnly)await localFiles.scan();store.drop(source,target);state.selected.clear();active='';history=[];localFiles.resetAlbumFolder();paintNav();render();toast('已整理到集合');}catch(error){toast(error.message);}},
+   label:(source,card)=>{const target=refForCard(card);return target?.level===source.level?(source.level==='item'?'合成合集':'合成合集文件夹'):(target?.level==='folder'?'放入合集文件夹':'加入合集');},
+   async drop(source,card){try{const target=refForCard(card);if(target?.kind==='package'&&packageFor(target)?.previewOnly)await localFiles.scan();store.drop(source,target);state.selected.clear();active='';history=[];localFiles.resetAlbumFolder();paintNav();render();toast('已整理到合集');}catch(error){toast(error.message);}},
   acceptsModel:model=>accepts(assetRef(model)),acceptsFile:file=>accepts(fileRef(file)),acceptsPackage:pkg=>accepts(packageRef(pkg)),
   active:()=>available()&&!!active,
   scope:()=>available()&&active?`group:${active}`:'',

@@ -712,6 +712,7 @@ export function createLibraryDb({Database, file, now = Date.now, onWarn = WARN} 
             db.prepare('DELETE FROM file_locations WHERE asset_uid=?').run(op.uid);
             db.prepare('DELETE FROM tag_rejections WHERE uid=?').run(op.uid);
             db.prepare('DELETE FROM asset_label_progress WHERE uid=?').run(op.uid);
+            db.prepare('DELETE FROM collection_assets WHERE asset_id=?').run(op.uid);
             delAssetOne.run(op.uid);
             audit.run(stamp, actor, 'asset.remove', op.uid, Number(existing.rev) || 1);
             changes.push({kind: 'asset.remove', uid: op.uid, rev: null});
@@ -810,6 +811,7 @@ export function createLibraryDb({Database, file, now = Date.now, onWarn = WARN} 
           db.prepare('DELETE FROM file_locations WHERE asset_uid = ?').run(uid);
           db.prepare('DELETE FROM tag_rejections WHERE uid=?').run(uid);
           db.prepare('DELETE FROM asset_label_progress WHERE uid=?').run(uid);
+          db.prepare('DELETE FROM collection_assets WHERE asset_id = ?').run(uid);
           db.prepare('DELETE FROM assets WHERE uid = ?').run(uid);
           db.prepare('INSERT INTO audit_log (at, actor, action, uid, term_id, detail, rev) VALUES (?, ?, ?, ?, ?, ?, ?)')
             .run(now(), actor, 'asset.remove', uid, null, null, null);

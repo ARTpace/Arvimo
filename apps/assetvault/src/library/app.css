@@ -1450,12 +1450,6 @@ body:is([data-route="library"],[data-route="favorites"]) .collect-badge.collecte
 .seq-fps-btn:hover{color:#dfe8f1}
 .seq-fps-btn.is-active{background:var(--av-panel-raised,#26323f);color:var(--accent,#c9f581)}
 .seq-loop-btn.is-active{color:var(--accent,#c9f581);border-color:var(--av-line,#4a5f52);background:var(--av-panel-raised,#1c2836)}
-/* 语义搜索开关（ADR-15）：住在搜索框内、AI 拆解的左边。开启时用强调色描边，
-   因为「这一下搜的是意思不是字面」必须一眼看得出来，否则用户会以为关键词失效了。 */
-.semantic-toggle{display:grid;place-items:center;width:26px;height:26px;padding:0;border:0;border-radius:8px;background:transparent;color:#6f8598;cursor:pointer;flex:none;transition:var(--t-hover)}
-.semantic-toggle svg{width:16px;height:16px}
-.semantic-toggle:hover{color:var(--accent,#c9f581);background:color-mix(in srgb,var(--accent,#c9f581) 10%,transparent)}
-.semantic-toggle.is-on{color:var(--accent,#c9f581);background:color-mix(in srgb,var(--accent,#c9f581) 15%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent,#c9f581) 35%,transparent)}
 /* ZIP 内嵌浏览：左列条目、右侧预览。 */
 .zip-browser{display:flex;gap:12px;width:100%;height:100%;min-height:0}
 .zip-list{width:300px;flex:none;overflow:auto;overscroll-behavior:contain;border:1px solid var(--av-line,#26313d);border-radius:8px;background:var(--av-panel-raised,#111821);padding:6px;display:flex;flex-direction:column;gap:2px}
@@ -2867,13 +2861,11 @@ textarea{font-size:var(--ui-body);line-height:1.6}
    原来靠 margin-left:auto 推开右簇，现在右簇的留白交给 #local-results。 */
 #search-refinements .fd-sort{order:0; margin-left:0; margin-right:2px}
 #local-toolbar #local-results{order:7; margin-left:auto}
-#local-toolbar #local-file-status{order:8; margin-left:2px}
 #local-toolbar #local-translation{order:9; margin-left:10px}
 #local-toolbar #local-rescan{order:10; margin-left:14px}
-#local-toolbar #tag-all{order:11}
-#local-toolbar #tag-manage{order:12}
 /* 画板快捷菜单落在命令条 DOM 里但没有自己的 order，默认 0 会跳到最左边跟排序挤一起。 */
 #local-toolbar .bd-quick{order:13}
+#local-toolbar .tag-quick{order:12}
 #local-toolbar #advanced-query-button{order:14}
 #local-toolbar .display-tools{order:15; margin-left:6px}
 
@@ -2936,15 +2928,15 @@ textarea{font-size:var(--ui-body);line-height:1.6}
   display:inline-flex; align-items:center; height:36px; line-height:1}
 /* 磁盘上多出来的包：只显示「图标 + 数量」，整句说明在黑底 title 里。
    以前是一整句「磁盘上另有 11 个资产包、2 个零散文件」，一个人独吞 18ch，把动作图标全推到右边。 */
-#local-file-status{display:inline-flex; align-items:center; gap:4px; height:36px; font-size:11px;
-  color:#7f92a6; white-space:nowrap; font-variant-numeric:tabular-nums; cursor:default}
+#local-file-status{position:absolute; top:-4px; right:-5px; display:inline-flex; align-items:center; justify-content:center;
+  min-width:13px; height:13px; padding:0 3px; border:1px solid var(--av-line,#34465a); border-radius:999px;
+  background:var(--av-panel-raised,#1b2531); color:#a8b7c8; font-size:8px; font-weight:600; line-height:1;
+  white-space:nowrap; font-variant-numeric:tabular-nums; pointer-events:none}
 #local-file-status[hidden]{display:none}
-#local-file-status i{display:inline-flex; width:14px; height:14px; color:#6d7e8e}
-#local-file-status i svg{width:14px; height:14px}
-#local-file-status b{font-weight:600; color:#a8b7c8}
-#local-file-status.is-scanning i{color:var(--accent); animation:av-spin 1.1s linear infinite}
+#local-rescan.is-scanning>i{color:var(--accent); animation:av-spin 1.1s linear infinite}
+#local-rescan.is-scanning #local-file-status{display:none!important}
 
-@media(prefers-reduced-motion:reduce){#local-file-status.is-scanning i{animation:none}}
+@media(prefers-reduced-motion:reduce){#local-rescan.is-scanning>i{animation:none}}
 #local-toolbar #local-translation{font-size:10px; max-width:22ch; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 #local-toolbar .display-tools{border:0; padding:0; gap:3px; height:36px; align-items:center}
 #local-toolbar .display-tools button{width:34px; height:34px; border-radius:9px}
@@ -3095,7 +3087,6 @@ textarea{font-size:var(--ui-body);line-height:1.6}
 .bd-check svg{width:15px;height:15px}
 .bd-empty{display:flex;align-items:center;justify-content:center;gap:7px;padding:22px;color:var(--bd-dim);font-size:12px}
 .bd-empty svg{width:18px;height:18px}
-.bd-selection-btn{white-space:nowrap}
 @media(max-width:700px){.bd-more{grid-template-columns:1fr}.bd-dialog{width:calc(100vw - 20px)}}
 
 /* ===== 2026-11-07 侧栏信息层级调整 =====
@@ -3165,6 +3156,7 @@ textarea{font-size:var(--ui-body);line-height:1.6}
 .bd-quick-menu button i{width:14px;height:14px;color:#8b9aab}
 .bd-quick-menu button:hover i{color:currentColor}
 .bd-quick-menu #board-deck-smart i{color:#b6cf83}
+#tag-quick-menu #tag-all i{color:#b6cf83}
 /* 列宽 / 间距不在本段写死：与资产网格共用 --lib-* 令牌（见文件末尾「网格尺寸单一来源」）。
    两处各写一份的结果，就是画板卡比资产卡窄 60px —— 画板卡必须正好占一个资产卡格子。 */
 /* @card-style board-card/part-012 */
@@ -3378,7 +3370,6 @@ html.native-drag.drag-out-active *{cursor:grabbing!important;user-select:none!im
 #local-translation,.gallery-footer{display:none !important}
 /* 计数与包数是「信息」，不和动作键抢视觉：小一号、次要色，扫描键再往前让一格。 */
 #local-toolbar #local-results{font-size:11px; color:#8d9aab}
-#local-toolbar #local-file-status{font-size:11px; color:#8d9aab}
 #local-toolbar #local-rescan{margin-left:10px}
 .picture-site-bar{display:flex;align-items:center;gap:6px;height:30px;flex:none}
 .picture-site-bar .psb-icon{width:30px;height:30px;border:1px solid var(--av-line,#212c38);border-radius:6px;background:var(--av-panel-raised,#0f161e)}
@@ -3459,6 +3450,11 @@ html.native-drag.drag-out-active *{cursor:grabbing!important;user-select:none!im
 .be-dialog .be-body{display:grid;gap:10px}
 .be-dialog .be-row{display:flex;gap:10px}
 .be-dialog .be-row .field{flex:1;min-width:0}
+.be-dialog .be-tools{display:grid;gap:7px;padding:10px 0;border-top:1px solid var(--av-line,#27303d);border-bottom:1px solid var(--av-line,#27303d)}
+.be-dialog .be-tools-label{font-size:10px;color:var(--muted)}
+.be-dialog .be-tools-row{display:flex;flex-wrap:wrap;gap:6px}
+.be-dialog .be-tools-row button{min-height:32px;padding:6px 10px;border:1px solid var(--av-line,#334150);border-radius:8px;background:var(--av-panel-raised,#19222d);color:var(--text);font-size:11px;transition:var(--t-hover)}
+.be-dialog .be-tools-row button:hover{background:var(--av-panel-hover,#222e3b);border-color:var(--border)}
 .bd-new{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .bd-new-parent{max-width:180px}
 
@@ -3574,23 +3570,34 @@ body[data-route="discover"] .heading-right .psb-switch{height:32px}
 body[data-route="discover"] .heading-right .psb-switch button{height:26px}
 .hunt-trigger{flex:none;white-space:nowrap;color:var(--accent);padding:6px 9px;border-radius:6px;font-size:12px}
 body:not([data-route="discover"]):not([data-route="library"]) .hunt-trigger{display:none}
-.hunt-panel.av-action-card{width:min(430px,calc(100vw - 24px));padding:16px;background:var(--av-panel-solid,var(--av-panel,#15191f));color:var(--text,#d6dce5);border:1px solid var(--av-line,#303944)}
+.hunt-panel.av-action-card{width:min(430px,calc(100vw - 24px));padding:18px;background:var(--av-panel-solid,var(--av-panel,#15191f));color:var(--text,#d6dce5);border:1px solid var(--av-line,#303944);border-radius:20px;box-shadow:0 20px 64px #0006}
 .hunt-head,.hunt-actions,.hunt-pair{display:flex;align-items:center;gap:10px}
-.hunt-head{justify-content:space-between;margin-bottom:12px}
+.hunt-head{justify-content:space-between;margin-bottom:16px}.hunt-head strong{font-size:16px}
 .hunt-head button{font-size:22px;color:var(--muted,#8b99aa)}
-.hunt-fields{display:grid;gap:10px}
-.hunt-fields>label,.hunt-pair label{display:flex;align-items:center;gap:12px;font-size:12px;color:var(--muted,#8b99aa)}
-.hunt-fields input:not([type="checkbox"]),.hunt-fields select{flex:1;width:0;padding:7px 9px;background:var(--av-field);color:var(--text,#d6dce5);border:1px solid var(--av-line)}
-.hunt-pair label{flex:1;min-width:0}.hunt-pair input[type="number"]{max-width:72px}
-.hunt-platforms{display:flex;flex-wrap:wrap;gap:8px 12px;max-height:108px;overflow:auto}
-.hunt-platforms label,.hunt-score label{display:flex;align-items:center;gap:5px;font-size:12px;min-width:0}
-.hunt-fields>.hunt-vision{justify-content:space-between}
+.hunt-fields,.hunt-advanced-fields{display:grid;gap:12px}
+.hunt-fields label{font-size:12px;color:var(--muted,#8b99aa)}
+.hunt-advanced-fields>label{display:flex;align-items:center;gap:12px}
+.hunt-fields input:not([type="checkbox"]),.hunt-fields select,.hunt-fields textarea{box-sizing:border-box;min-width:0;padding:8px 10px;background:var(--av-field);color:var(--text,#d6dce5);border:1px solid var(--av-line);border-radius:9px;font:inherit}
+.hunt-advanced-fields input:not([type="checkbox"]),.hunt-advanced-fields select{flex:1;width:0}
+.hunt-demand{display:grid;gap:8px;font-weight:600}.hunt-demand textarea{width:100%;resize:vertical;line-height:1.6;min-height:88px;font-weight:400}
+.hunt-fields :is(input,select,textarea):focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.hunt-options{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr) minmax(0,.65fr);gap:8px}
+.hunt-options label{display:grid;gap:6px;min-width:0}.hunt-options select,.hunt-options input{width:100%}
+.hunt-platforms{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;max-height:144px;overflow:auto;padding:2px}
+.hunt-platforms label{position:relative;display:flex;align-items:center;gap:6px;min-width:0;padding:7px;background:var(--av-field);border:1px solid var(--av-line);border-radius:9px;cursor:pointer}
+.hunt-platforms input{position:absolute;opacity:0;width:1px;height:1px}.hunt-platforms label:has(:checked){border-color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,var(--av-field));color:var(--text)}
+.hunt-platforms label:has(:focus-visible){outline:2px solid var(--accent);outline-offset:1px}.hunt-platforms label:has(:disabled){opacity:.55;cursor:default}
+.hunt-platform-mark{display:grid;place-items:center;flex:none;width:22px;height:22px;border-radius:6px;background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent);font-size:11px;font-weight:700}
+.hunt-platforms label>span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hunt-start{width:100%;padding:11px 14px;border-radius:11px;font-size:13px;font-weight:600}
+.hunt-advanced{border-top:1px solid var(--av-line);padding-top:10px}.hunt-advanced summary{cursor:pointer;font-size:12px;color:var(--muted);padding:3px 0}.hunt-advanced-fields{padding-top:12px}
+.hunt-advanced-fields>.hunt-vision{justify-content:space-between}
 .hunt-note{font-size:11px;color:var(--muted,#8b99aa);margin:12px 0 6px}
 .hunt-panel [data-status]{font-size:12px;line-height:1.6;margin:6px 0;overflow-wrap:anywhere}
 .hunt-actions{justify-content:flex-end;flex-wrap:wrap;margin-top:12px}
 .hunt-actions button{font-size:12px;padding:6px 9px;border-radius:6px}
-.hunt-results{max-height:180px;overflow:auto}.hunt-score{padding:5px 0}
-.hunt-keywords{display:flex;flex-wrap:wrap;gap:10px}.hunt-keywords button{font-size:11px;color:var(--muted)}.hunt-keywords button:hover{color:var(--accent)}
+.hunt-results{max-height:180px;overflow:auto}.hunt-score{padding:5px 0}.hunt-score label{display:flex;align-items:center;gap:5px;font-size:12px;min-width:0}
+.hunt-keywords{display:flex;flex-wrap:wrap;gap:6px}.hunt-keywords button{font-size:11px;color:var(--muted);padding:4px 7px;border:1px solid var(--av-line);border-radius:7px}.hunt-keywords button:hover{color:var(--accent)}
 .hunt-score{display:flex;align-items:center;gap:8px}.hunt-score label{flex:1;overflow-wrap:anywhere}.hunt-score button{flex:none;color:var(--muted);font-size:11px}.hunt-score button:hover{color:var(--accent)}
 .hunt-vision>span{display:flex;align-items:center;gap:8px}.hunt-vision>span select{width:auto;flex:none}
 .hunt-panel{max-height:calc(100vh - 24px);overflow:auto}.hunt-platforms[hidden]{display:none}
@@ -4811,7 +4818,6 @@ html.side-collapsed #sidebar .side-toggle i{transform:scaleX(-1)}
 body:not([data-route="discover"]) #download-selected,
 body:not([data-route="discover"]) #collect-selected,
 body[data-route="discover"] #delete-selected,
-body[data-route="discover"] #selection-bar .bd-selection-btn,
 body[data-route="discover"] #selection-bar .be-open{display:none}
 #selection-bar{gap:8px;flex-wrap:wrap}
 #selection-bar>button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:34px;margin:0;padding:6px 10px;border:0;border-radius:6px;background:transparent;box-shadow:none;color:var(--muted,#99a3b0);font:inherit;font-size:12px;font-weight:500;line-height:1.4;white-space:nowrap;transition:var(--t-hover)}
@@ -5300,10 +5306,66 @@ body .search-refinements #filter-drawer-trigger,#search-refinements .fd-dock,#se
 .search-refinements [hidden],.search-refinements[hidden],.result-filter-chips[hidden]{display:none!important}
 .result-filter-chips .fd-active-chip{max-width:100%;white-space:normal;overflow-wrap:anywhere;color:var(--av-text,inherit);background:var(--av-panel-raised);border:1px solid var(--border);border-radius:999px;padding:4px 9px}
 
-/* Local result filters open from the right without a dimension rail. */
-#heading-right #filter-dock .fd-pop{left:auto;right:0;width:min(560px,calc(100vw - var(--side-rail,54px) - 48px))}
-#filter-dock [data-filter-section]+[data-filter-section]{margin-top:18px}
-#filter-dock .fd-pop-close,#filter-dock .fd-pop-reset{margin-left:auto}
+/* Local result filters use the same one-dimension-at-a-time drawer as smart collections. */
+#heading-right #filter-dock .fd-pop{
+ left:auto;right:0;width:min(640px,calc(100vw - var(--side-rail,54px) - 48px));
+max-height:min(68vh,560px);overflow:hidden;padding:10px
+}
+#filter-dock .fd-drawer{display:flex;align-items:stretch;gap:10px;min-width:0;max-height:calc(min(68vh,560px) - 20px)}
+#filter-dock .fd-rail{
+ display:grid;grid-template-rows:repeat(8,minmax(0,36px));gap:3px;
+flex:0 0 44px;min-height:0;padding-right:8px;border-right:1px solid var(--fd-line)
+}
+#filter-dock .fd-rail-btn{
+ position:relative;display:grid;place-items:center;width:36px;min-height:0;padding:7px;
+border:1px solid transparent;border-radius:9px;color:var(--fd-dim);background:transparent;
+transition:var(--t-control)
+}
+#filter-dock .fd-rail-btn:hover{background:var(--av-panel-raised,#1d2733);color:#eef3fa}
+#filter-dock .fd-rail-btn.is-current{background:var(--av-panel-raised,#22303d);border-color:var(--av-line,#34465a);color:#eef3fa}
+#filter-dock .fd-rail-btn.is-set{color:var(--fd-hi)}
+#filter-dock .fd-rail-btn.is-set::after{
+ content:'';position:absolute;right:4px;top:4px;width:5px;height:5px;border-radius:50%;
+background:var(--fd-hi);box-shadow:0 0 6px color-mix(in srgb,var(--fd-hi) 55%,transparent)
+}
+#filter-dock .fd-rail-btn i{width:18px;height:18px}
+#filter-dock .fd-drawer-main{
+ display:flex;flex-direction:column;flex:1;min-width:0;min-height:0;
+max-height:100%;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-gutter:stable
+}
+#filter-dock .fd-drawer-main>.fd-pop-head{
+ position:sticky;top:0;z-index:2;flex:none;margin:0;padding:2px 0 10px;
+background:var(--fd-surface);border-bottom:1px solid var(--fd-line)
+}
+#filter-dock .fd-drawer-main>.fd-active{
+ flex:none;max-height:82px;overflow-y:auto;padding:8px 2px;margin:0;
+background:var(--fd-surface);border-top:0;border-bottom:1px solid var(--fd-line)
+}
+#filter-dock .fd-pop-body{flex:none;min-height:0;padding-top:10px}
+#filter-dock .fd-pop-close,#filter-dock .fd-pop-reset{margin-left:0}
+@media(max-width:780px){
+ #heading-right #filter-dock .fd-pop{width:calc(100vw - var(--side-rail,54px) - 20px);padding:8px}
+ #filter-dock .fd-drawer{gap:6px;max-height:calc(min(68vh,560px) - 16px)}
+ #filter-dock .fd-rail{flex-basis:38px;padding-right:4px}
+ #filter-dock .fd-rail-btn{width:32px;padding:6px}
+}
+/* 平板竖屏：高级筛选从右上浮层改成底部抽屉，手指直接点维度，不被长列表顶出视口。 */
+@media(max-width:1024px){
+ #heading-right #filter-dock .fd-pop,
+ #search-refinements .fd-pop{
+  position:fixed;inset:auto 0 0 0;width:auto;margin:0 auto;max-height:min(84dvh,760px);
+  border-radius:18px 18px 0 0;padding:12px;box-shadow:0 -16px 50px #000c
+ }
+ #filter-dock .fd-drawer{max-height:min(78dvh,700px)}
+ #filter-dock .fd-rail{flex-basis:46px;padding-right:8px}
+}
+@media(hover:none) and (pointer:coarse){
+ #search-refinements #filter-drawer-trigger{width:44px;height:44px;min-height:44px;padding:10px;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+ #search-refinements #filter-drawer-trigger i{width:20px;height:20px}
+ #local-toolbar .fd-icon{width:42px;height:42px;padding:10px;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+ #local-toolbar .fd-icon i{width:22px;height:22px}
+ .ck-tab:active,.fd-expand:active,.fd-rail-btn:active,.fv-btn:active,.fv-chip:active{transform:scale(.94);transition-duration:70ms}
+}
 
 #heading-right #filter-dock{position:relative;flex:none;padding:0;border:0;background:none}
 #filter-dock .fd-expand{position:relative}

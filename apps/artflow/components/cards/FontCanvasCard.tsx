@@ -36,7 +36,7 @@ export const FontCanvasCard: React.FC<FontCanvasCardProps> = ({ element }) => {
 
     return (
         <div
-            className="w-full h-full rounded-2xl border shadow-[0_12px_36px_rgba(0,0,0,0.6)] flex flex-col justify-between select-none backdrop-blur-xl relative overflow-hidden group cursor-grab active:cursor-grabbing transition-all p-3"
+            className="bp-canvas-card bp-card-font w-full h-full rounded-2xl border shadow-[0_12px_36px_rgba(0,0,0,0.6)] flex flex-col justify-between select-none backdrop-blur-xl relative overflow-hidden group cursor-grab active:cursor-grabbing transition-all p-3"
             style={{ background: 'var(--bp-card-bg)', borderColor: 'var(--bp-border)', borderRadius: 'var(--bp-radius-card)', color: 'var(--bp-text-primary)' }}
             draggable={false}
         >
@@ -45,7 +45,7 @@ export const FontCanvasCard: React.FC<FontCanvasCardProps> = ({ element }) => {
             <div className="absolute -bottom-8 -left-8 w-28 h-28 rounded-full blur-2xl pointer-events-none" style={{ background: 'var(--bp-accent-soft)' }} />
 
             {/* Top Bar */}
-            <div className="flex items-center justify-between gap-2 pb-2 border-b relative z-10" style={{ borderColor: 'var(--bp-border)' }}>
+            <div className="bp-card-header flex items-center justify-between gap-2 pb-2 border-b relative z-10" style={{ borderColor: 'var(--bp-border)' }}>
                 <div className="flex items-center gap-2 pointer-events-none">
                     <span className="px-2 py-0.5 rounded-full border text-[10px] font-bold uppercase tracking-wide"
                         style={{ background: 'var(--bp-accent-soft)', borderColor: accent, color: accent }}>
@@ -83,7 +83,7 @@ export const FontCanvasCard: React.FC<FontCanvasCardProps> = ({ element }) => {
             </div>
 
             {/* Bottom Footer Controls */}
-            <div className="flex items-center justify-between text-[9px] pt-1.5 border-t relative z-10" style={{ borderColor: 'var(--bp-border)', color: 'var(--bp-text-muted)' }}>
+            <div className="bp-card-footer flex items-center justify-between text-[9px] pt-1.5 border-t relative z-10" style={{ borderColor: 'var(--bp-border)', color: 'var(--bp-text-muted)' }}>
                 <div className="flex items-center gap-2 pointer-events-none">
                     <span>{element.fileSize ? formatBytes(element.fileSize) : 'Vector Glyph'}</span>
                 </div>

@@ -112,7 +112,7 @@ html:not(.nav-top) body:has(#arvimo-window-chrome) .search-sticky[data-search-la
 .search-sticky[data-search-layout=island] #search-panel .platform-select .picker-caption{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .search-sticky[data-search-layout=island] #search-panel .hunt-trigger{width:26px;min-width:26px;padding:0;font-size:0;background:transparent;border:0}
 .search-sticky[data-search-layout=island] #search-panel .hunt-trigger::before{content:'✦';font-size:18px;color:var(--primary-green)}
-.search-sticky[data-search-layout=island] #search-panel .global-search>:is(#semantic-toggle,#theme-breakdown-btn){width:26px;min-width:26px;height:30px;min-height:30px;padding:4px;margin:0}
+.search-sticky[data-search-layout=island] #search-panel .global-search>#theme-breakdown-btn{width:26px;min-width:26px;height:30px;min-height:30px;padding:4px;margin:0}
 .search-sticky[data-search-layout=island] #search-panel #filter-drawer-trigger{width:30px;height:30px;min-width:30px;padding:6px;flex:0 0 30px}
 .search-sticky[data-search-layout=island] #search-panel .search-image-query{position:absolute;top:calc(100% + 48px);left:0;right:0;margin:0;padding:8px;border:1px solid var(--border-panel);background:var(--bg-panel);border-radius:14px;box-shadow:0 8px 24px #0003}
 .search-sticky[data-search-layout=island] #search-panel #panel-filters{margin:0}
@@ -127,6 +127,28 @@ html:not(.nav-top) body:has(#arvimo-window-chrome) .search-sticky[data-search-la
 .search-sticky[data-search-layout=island] #search-panel :is(.search-layout-toggle,.hunt-trigger,#filter-drawer-trigger,#search-button):active{transform:scale(.96)}
 body:has(.search-sticky[data-search-layout=island]) #history-pop:not([hidden]){animation:island-pop .2s cubic-bezier(.32,.72,0,1)}
 body:has(.search-sticky[data-search-layout=island]) #history-pop[data-side=up]{--island-pop-y:4px}
+/* 最近检索沿用 AI 解析的出纸结构，但纸条与当前搜索岛同宽、同色，形成连续面板。 */
+#history-pop.history-island{padding:0;gap:0;max-height:none;overflow:visible;border:0;border-radius:0;background:transparent;box-shadow:none;backdrop-filter:none;animation:none!important;transform-origin:top center}
+/* 下拉展开时，搜索岛作为连续面板的上半段，交接收口改为直边；圆角只留在最底部。 */
+body:has(#history-pop.history-island:not([hidden])) .search-sticky[data-search-layout=island] #search-panel{border-bottom-color:transparent;border-radius:0}
+body:has(#history-pop.history-island:not([hidden])) .search-sticky[data-search-layout=island] #search-panel::before{border-bottom-color:transparent;border-radius:0}
+#history-pop.history-island .pv-island-drawer{width:100%}
+#history-pop.history-island .pv-island-drawer-inner{overflow:visible}
+#history-pop.history-island .pv-island-print{max-height:var(--history-island-max-height,min(420px,68vh));overflow-y:auto;overscroll-behavior:contain;gap:0;margin:0;padding:10px 16px 11px;border-color:var(--av-line,#1b2e35);background:var(--av-panel-solid,#121a24);backdrop-filter:blur(16px) saturate(120%);box-shadow:0 14px 30px #0008,inset 0 1px 0 #ffffff08}
+#history-pop.history-island .history-compact-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:16px;min-height:36px;padding:0}
+#history-pop.history-island .history-compact-label{gap:7px;color:var(--text,#dfe7ef);font-size:12px;line-height:1.2}
+#history-pop.history-island .history-compact-label i{color:var(--muted,#82909d)}
+#history-pop.history-island .history-compact-items{align-items:center}
+#history-pop.history-island .history-compact-items .term-empty{margin:0;color:var(--muted,#82909d);font-size:12px;line-height:1.2}
+#history-pop.history-island .term-empty{color:var(--muted,#82909d)}
+#history-pop.history-island .term-section-hint{color:var(--muted,#82909d)}
+#history-pop.history-island .history-compact-items{gap:8px}
+#history-pop.history-island .history-compact-items>button{padding:3px 8px}
+#history-pop.history-island .history-expand{padding:4px 0;color:var(--muted,#82909d);font-size:12px;line-height:1.2}
+#history-pop.history-island .history-expand:hover{color:var(--primary-green)}
+#history-pop.history-island .term-groups{grid-template-columns:minmax(0,1fr);gap:12px;padding:1px 2px 0}
+#history-pop.history-island .term-section{padding-left:2px;border-left:0}
+#history-pop.history-island>.pv-island-drawer>.pv-island-drawer-inner>.pv-island-print>.history-expand{align-self:flex-end;margin-top:10px}
 @keyframes island-pop{from{opacity:0;translate:0 var(--island-pop-y,-4px)}to{opacity:1;translate:0 0}}
 @keyframes island-breathe{50%{opacity:.35}}
 #search-panel #theme-breakdown-btn.is-on{background:color-mix(in srgb,var(--primary-green) 22%,transparent);box-shadow:0 0 0 1px var(--primary-green)}
@@ -146,6 +168,19 @@ body:has(.search-sticky[data-search-layout=island]) #history-pop[data-side=up]{-
 .search-sticky[data-search-layout=island] #search-panel #search-layout-toggle .vault-bot-eye{animation:none;box-shadow:0 0 5px color-mix(in srgb,var(--primary-green) 35%,transparent);transition:height var(--dur-3),transform var(--dur-4)}
 .search-sticky[data-search-layout=island] #search-panel.island-near #search-layout-toggle .vault-bot-eye{height:11px;transform:translateY(-1px)}
 .search-sticky[data-search-layout=island] #search-panel.island-busy #search-layout-toggle .vault-bot-eye{animation:island-breathe 1.2s ease-in-out infinite}
+/* 展开态统一成一排 32px 点击热区和 18px 图标，文本共用中间基线。 */
+.search-sticky[data-search-layout=island] #search-panel.island-open :is(#search-layout-toggle,.hunt-trigger,#filter-drawer-trigger,#search-button){display:flex;align-items:center;justify-content:center;flex:0 0 32px;width:32px;min-width:32px;height:32px;min-height:32px;margin:0;border-radius:10px;line-height:1;transform-origin:center;transition:color var(--dur-2),background-color var(--dur-2),border-color var(--dur-2),box-shadow var(--dur-2),filter var(--dur-2),transform var(--dur-2)}
+.search-sticky[data-search-layout=island] #search-panel.island-open #search-layout-toggle{padding:0}
+.search-sticky[data-search-layout=island] #search-panel.island-open :is(#filter-drawer-trigger,#search-button){padding:7px}
+.search-sticky[data-search-layout=island] #search-panel.island-open #search-button svg,.search-sticky[data-search-layout=island] #search-panel.island-open #search-button i{width:18px;height:18px}
+.search-sticky[data-search-layout=island] #search-panel.island-open .hunt-trigger{padding:0;font-size:0}
+.search-sticky[data-search-layout=island] #search-panel.island-open .hunt-trigger::before{font-size:18px;line-height:1}
+.search-sticky[data-search-layout=island] #search-panel.island-open #search-button{border:0!important;background:transparent!important;box-shadow:none!important;color:var(--primary-green)!important;filter:drop-shadow(0 0 4px color-mix(in srgb,var(--primary-green) 42%,transparent))}
+.search-sticky[data-search-layout=island] #search-panel.island-open .platform-select .picker-trigger{display:flex;align-items:center;height:32px;gap:7px;padding:0 2px;font-size:12px;line-height:1}
+.search-sticky[data-search-layout=island] #search-panel.island-open .platform-select .picker-trigger>i{width:16px;height:16px}
+.search-sticky[data-search-layout=island] #search-panel.island-open :is(.platform-select .picker-trigger,#search-layout-toggle,.hunt-trigger,#filter-drawer-trigger,#search-button):hover:not(:disabled){color:var(--primary-green);filter:drop-shadow(0 0 5px color-mix(in srgb,var(--primary-green) 45%,transparent));transform:translateY(-1px)}
+.search-sticky[data-search-layout=island] #search-panel.island-open :is(.platform-select .picker-trigger,#search-layout-toggle,.hunt-trigger,#filter-drawer-trigger,#search-button):active:not(:disabled){filter:drop-shadow(0 0 7px color-mix(in srgb,var(--primary-green) 55%,transparent));transform:scale(.88);transition-duration:70ms}
+.search-sticky[data-search-layout=island] #search-panel.island-open #search-button:hover:not(:disabled),.search-sticky[data-search-layout=island] #search-panel.island-open #search-button:active:not(:disabled){border:0!important;background:transparent!important;box-shadow:none!important}
 @media(prefers-reduced-motion:reduce){.search-sticky[data-search-layout=island] #search-panel,.search-sticky[data-search-layout=island] #search-panel *{transition:none!important;animation:none!important}body:has(.search-sticky[data-search-layout=island]) #history-pop{animation:none!important}}
 /* 通用进度胶囊：事件驱动，最多 4 条槽位并排常驻；小红书 dock 在场时让位，绝不叠条。 */
 .island-progress-pill{display:none}

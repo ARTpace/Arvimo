@@ -765,6 +765,12 @@ export function createLibraryServer({scan=scanPage,search=searchPage,open=openPu
         setTimeout(()=>{try{onRestart();}catch(error){console.warn(`[AssetVault] 重启失败：${error.message}`);}},400);
         return;
       }
+      if(u.pathname==='/api/library/assets/canvas-usage'&&req.method==='GET'){
+        if(req.lanVisitor||req.headers['x-sfx-local']!=='1'||req.headers.origin&&req.headers.origin!==`http://${req.headers.host}`||req.headers['sec-fetch-site']==='cross-site')return json(res,403,{error:'仅主机同源页面可以读取画板引用'});
+        const uids=String(u.searchParams.get('uids')||'').split(',').map(item=>item.trim()).filter(Boolean).slice(0,500);
+        try{return json(res,200,{usage:await canvasBoards.usage(uids)});}
+        catch(error){return json(res,500,{error:`读取画板引用失败：${error.message}`});}
+      }
       if(await libraryApi.handle(req,res,u))return;
       if(await collectApi.handle(req,res,u))return;
       if(u.pathname==='/api/resource-usage'&&req.method==='GET'){

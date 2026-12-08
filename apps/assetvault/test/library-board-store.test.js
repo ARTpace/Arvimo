@@ -23,7 +23,7 @@ const fakeApi = () => ({
 });
 
 test('normalizeBoard 补默认值并拒绝无 id 的行', () => {
-  assert.equal(normalizeBoard({id: 'a'}).name, '未命名画板');
+  assert.equal(normalizeBoard({id: 'a'}).name, '未命名合集');
   assert.equal(normalizeBoard({id: 'a', parentId: ''}).parentId, null);
   assert.equal(normalizeBoard({id: 'a', assetCount: -3}).assetCount, 0);
   assert.equal(normalizeBoard(null).id, '');

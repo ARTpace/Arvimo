@@ -37,7 +37,7 @@ test('app.js 装配中枢，右键菜单通过 run 回调注入（不改分发 s
   assert.match(app, /import \{createBoardHub\}/);
   assert.match(app, /boardHub=createBoardHub\(/);
   // 2026-11 起注入带门控：只有库路由、非访客、boardHub 已装配时才给回调，
-  // 避免序列菜单 / 画廊里出现访客用不了的「加入画板」。
+  // 避免序列菜单 / 画廊里出现访客用不了的「加入合集」。
   assert.match(app, /onBoardPicker:state\.route==='library'&&!visitor&&boardHub\?/);
   assert.ok((app.match(/boardHub\.pickBoards\(uids,options\)/g)||[]).length>=2,'两处菜单都要把回调转给 boardHub');
   const menu = read('src/library/card-context-menu.js');
@@ -49,16 +49,16 @@ test('app.js 装配中枢，右键菜单通过 run 回调注入（不改分发 s
 test('资产右键菜单：注入时出现加入/移出，未注入或访客时自动缺席', () => {
   const base = {model: {uid: 'a', name: 'A', url: ''}, uid: 'a', favorite: false, inLibrary: true, isTrash: false, isVisitor: false};
   // assetMenuItems 返回的是 {title, subtitle, items} 规格对象，不是裸数组。
-  const withBoards = assetMenuItems({...base, onBoardPicker: () => {}}).items;
+  const withBoards = assetMenuItems({...base, inBoard: true, onBoardPicker: () => {}}).items;
   const labels = withBoards.map(item => item.label).filter(Boolean);
-  assert.ok(labels.includes('加入画板…'));
-  assert.ok(labels.includes('从画板移出…'));
-  for (const label of ['加入画板…', '从画板移出…']) {
+  assert.ok(labels.includes('加入合集…'));
+  assert.ok(labels.includes('从合集移出'));
+  for (const label of ['加入合集…', '从合集移出']) {
     const item = withBoards.find(entry => entry.label === label);
     assert.equal(typeof item.run, 'function', '必须是 run 型，避免动 app.js 的 switch');
     assert.equal(item.action, undefined);
   }
-  const noBoards = spec => !(spec?.items || []).some(item => /画板/.test(item.label || ''));
+  const noBoards = spec => !(spec?.items || []).some(item => /合集/.test(item.label || ''));
   assert.ok(noBoards(assetMenuItems(base)));
   assert.ok(noBoards(assetMenuItems({...base, isVisitor: true, onBoardPicker: () => {}})));
 });
@@ -82,11 +82,11 @@ test('规则卡片：操作全是图标按钮，状态用色点表达', () => {
 test('待合并顺序：mergeModels → persistNow 成功 → ack → renderGrid，且幂等可重放', () => {
   const source = read('src/library/board-collect.js');
   const merge = source.indexOf('state.models = mergeModels');
-  const save = source.indexOf('persistNow();', merge);
+  const save = source.indexOf('persistNow()', merge);
   const ack = source.indexOf('api.ack(', save);
   const render = source.indexOf('renderGrid();', ack);
   assert.ok(merge > 0 && save > merge && ack > save && render > ack, '顺序错了会在崩溃时丢资产');
-  assert.match(source, /if \(merging\) return 0/, '并发闸门');
+  assert.match(source, /if\s*\(!merging\)\s*merging\s*=\s*\(async\(\)=>\{/, '并发闸门');
   assert.match(source, /if \(!models\.length\) return 0/, '空队列短路');
 });
 

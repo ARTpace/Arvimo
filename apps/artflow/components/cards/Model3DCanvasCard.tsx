@@ -292,11 +292,12 @@ const StandaloneModel3DCanvasCard: React.FC<Model3DCanvasCardProps> = React.memo
     return (
         <div
             id={`model3d-card-${element.id}`}
-            className={`w-full h-full flex flex-col rounded-xl overflow-hidden shadow-xl select-none transition-all duration-200 border ${
+            className={`bp-canvas-card bp-card-model w-full h-full flex flex-col rounded-xl overflow-hidden shadow-xl select-none transition-all duration-200 border ${
                 isSelected 
                     ? 'ring-2 ring-[var(--bp-card-accent-3d,var(--bp-accent))] border-[var(--bp-card-accent-3d,var(--bp-accent))]' 
                     : 'border-slate-700/50 hover:border-slate-600'
             } ${bgClass}`}
+            data-selected={isSelected || undefined}
             style={{ minWidth: 260, minHeight: 200 }}
             onWheel={(e) => {
                 // Prevent canvas zooming when scrolling over the 3D viewport
@@ -305,7 +306,7 @@ const StandaloneModel3DCanvasCard: React.FC<Model3DCanvasCardProps> = React.memo
         >
             {/* Header / Control Bar */}
             <div 
-                className="flex items-center justify-between px-3 py-2 bg-black/40 backdrop-blur-md border-b border-white/10 z-10 cursor-move"
+                className="bp-card-header flex items-center justify-between px-3 py-2 bg-black/40 backdrop-blur-md border-b border-white/10 z-10 cursor-move"
                 title={t('model3d.dragHint')}
             >
                 <div className="flex items-center gap-2 min-w-0 pr-2">
@@ -659,12 +660,12 @@ const ModalViewer: React.FC<{
 // AssetVault owns the viewer; standalone Artflow retains its local renderer.
 export const Model3DCanvasCard: React.FC<Model3DCanvasCardProps> = React.memo(props => {
     const frame = useRef<HTMLIFrameElement>(null);
-    const [ready, setReady] = useState(false);
+    const [ready, setReady] = useState(0);
     const embedded = window.parent !== window && /\/artflow\//.test(location.pathname);
     useEffect(() => {
         if (!embedded) return;
         const receive = (event: MessageEvent) => {
-            if (event.source === frame.current?.contentWindow && event.origin === location.origin && event.data?.type === 'assetvault:model-preview-ready') setReady(true);
+            if (event.source === frame.current?.contentWindow && event.origin === location.origin && event.data?.type === 'assetvault:model-preview-ready') setReady(value => value + 1);
         };
         window.addEventListener('message', receive);
         return () => window.removeEventListener('message', receive);
@@ -676,17 +677,21 @@ export const Model3DCanvasCard: React.FC<Model3DCanvasCardProps> = React.memo(pr
         frame.current?.contentWindow?.postMessage({type:'assetvault:model-preview',url:new URL(fileUrl, location.href).href,name:filename}, location.origin);
     }, [ready, props.element.fileUrl, props.element.name, props.element.fileExtension]);
     if (!embedded) return <StandaloneModel3DCanvasCard {...props} />;
-    // ponytail: retain the shared interactive viewer and canvas selection/resize bindings;
-    // only the card shell changes to the external-title media-card layout.
-    return <div data-model3d-card="embedded" className="relative w-full h-full select-none" style={{minWidth:260,minHeight:200}}>
-        <div className="absolute bottom-full left-0 right-0 mb-2 flex h-7 items-center gap-2 pr-10 text-sm text-[var(--ui-text-muted,#aaa99f)] cursor-move" title="拖动标题栏移动卡片">
-            <Box size={17} className="shrink-0"/><span className="truncate" title={props.element.name}>{props.element.name}</span>
-        </div>
-        <div className="w-full h-full rounded-[22px] border border-white/25 bg-[#1c1c1a] p-2 shadow-sm">
-            <div className="w-full h-full overflow-hidden rounded-[16px]">
-                <iframe ref={frame} src={new URL('../model-preview.html',location.href).href} title={props.element.name + ' · 3D 预览'} allow="fullscreen" className="block w-full h-full border-0" style={{pointerEvents:props.isSelected?'auto':'none'}} />
+    // The iframe load event also activates cached viewers whose one-shot ready
+    // message can arrive before the parent effect subscribes after remount.
+    return <div data-model3d-card="embedded" data-selected={props.isSelected || undefined}
+        className="bp-canvas-card bp-card-model relative w-full h-full flex flex-col overflow-hidden select-none"
+        style={{minWidth:260,minHeight:200}}>
+        <div className="bp-card-header flex items-center gap-2 cursor-move" title="拖动标题栏移动卡片">
+            <div className="min-w-0 flex items-center gap-2">
+                <span className="uppercase border">3D</span>
+                <span className="truncate" title={props.element.name}>{props.element.name}</span>
             </div>
+        </div>
+        <div className="flex-1 min-h-0 w-full overflow-hidden">
+            <iframe ref={frame} onLoad={() => setReady(value => value + 1)} src={new URL('../model-preview.html',location.href).href}
+                title={props.element.name + ' · 3D 预览'} allow="fullscreen" className="block w-full h-full border-0"
+                style={{pointerEvents:props.isSelected?'auto':'none'}} />
         </div>
     </div>;
 });
-

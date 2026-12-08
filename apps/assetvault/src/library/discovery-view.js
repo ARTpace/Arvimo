@@ -9,6 +9,66 @@ import {FEED_LABELS,feedLabel,ORIGIN_COPY,platformById,isPictureSite,pictureSite
 export const SOURCE_LABELS=FEED_LABELS;
 export const DEFAULT_STATUS='关键词直接搜索，不需要先复制官网网址。';
 
+/** 小红书续载停顿时，内容已经有结果，提示应进灵动岛而不是另占一行。 */
+export function isPictureContinuationWarning(ps){
+ return !ps?.localIndex&&/小红书暂未返回后续.*可点击重试继续加载/.test(String(ps?.warning||''));
+}
+
+// 服务端的警告是「本页 N 个…」，一页一条；前端跨页去重后会越堆越长。结果区只留一行
+// 摘要：同类按数量合并，其它警告只留最新一条，完整原文仍留在 title 里。
+const WARNING_KINDS=[
+ {key:'skipped',test:/成人内容|缺少作品标识/,copy:n=>`已跳过 ${n} 个成人/无标识作品`,fallback:'部分作品已跳过'},
+ {key:'imageOnly',test:/没有内嵌 Marmoset|作品图片而不是 3D/,copy:n=>`${n} 个非 3D 作品仅图片`,fallback:'非 3D 作品仅图片'},
+];
+const IGNORED_WARNING=/本轮跳过|没有对应分类|没有匹配/;
+
+/** 「本页 5 个作品…」里的数量。只取第一个正整数，避免把页码、3D 之类的数字算进去。 */
+const warningCount=text=>{
+ const found=String(text).match(/\d+/g)||[];
+ for(const value of found){const n=Number(value);if(n>0)return n;}
+ return 0;
+};
+
+/** 把一串警告压成一行摘要；没有可说的就返回空串。 */
+export function compactWarnings(warnings=[]){
+ const counts=new Map();
+ const others=[];
+ for(const raw of warnings){
+  const text=String(raw||'').trim();
+  if(!text||IGNORED_WARNING.test(text))continue;
+  const kind=WARNING_KINDS.find(item=>item.test.test(text));
+  if(kind){counts.set(kind.key,(counts.get(kind.key)||0)+warningCount(text));continue;}
+  others.push(text);
+ }
+ const parts=WARNING_KINDS.filter(kind=>counts.has(kind.key)).map(kind=>{
+  const n=counts.get(kind.key);
+  return n?kind.copy(n):kind.fallback;
+ });
+ const latest=others.at(-1);
+ if(latest)parts.push(latest.length>48?`${latest.slice(0,47)}…`:latest);
+ return parts.join(' · ');
+}
+
+/** 图站 warning 只在没有更高优先级的错误/加载状态时才该出现，和状态行保持同一顺序。
+ *  小红书续载提示由 library-view 的 surfacePictureWarning 单独送灵动岛，这里不重复。 */
+function pictureWarning(ps){
+ if(!ps?.warning||isPictureContinuationWarning(ps))return '';
+ if(ps.localError||ps.syncError||ps.lastError||((ps.error||ps.updateError)&&ps.status))return '';
+ const job=ps.sync?.job;
+ if(job?.status==='failed')return '';
+ if(ps.controller||ps.busy||ps.loadingMore||ps.syncStarting||['running','pausing'].includes(job?.status))return '';
+ return compactWarnings([ps.warning]);
+}
+
+/** 当前该用灵动岛播报的警告摘要（与结果区状态行同一套过滤规则）。 */
+export function discoveryWarningSummary({picture:ps, sources=[], feeds={}}){
+ if(ps)return pictureWarning(ps);
+ return compactWarnings(sources.flatMap(mode=>{
+  const f=feeds[mode];
+  return f&&!f.busy&&!f.error&&!f.aborted?f.warnings||[]:[];
+ }));
+}
+
 /** 交错合并：否则第一个平台的长列表会把另一个平台整个压到看不见。 */
 export function interleave(lists){
  const out=[],depth=Math.max(0,...lists.map(list=>list.length));
@@ -57,60 +117,6 @@ export function subtitleText({source,platform,feeds,count,pages,request,categori
  if(!request)return `来自 ${ORIGIN_COPY[platform]||feedLabel(platformById(platform).feeds[0])||platformById(platform).label} · 收藏或加入后才存入模型库`;
  const category=request.category?` · ${categories.find(([key])=>key===request.category)?.[1]||''}`:'';
  return `已加载 ${count} 个${platform==='artstation'?' Marmoset 作品':'公开模型'} · 第 ${pages} 页${category} · 未自动入库`;
-}
-
-// 服务端的警告是「本页 N 个…」，一页一条；前端跨页去重后会越堆越长。结果区只留一行
-// 摘要：同类按数量合并，其它警告只留最新一条，完整原文仍留在 title 里。
-const WARNING_KINDS=[
- {key:'skipped',test:/成人内容|缺少作品标识/,copy:n=>`已跳过 ${n} 个成人/无标识作品`,fallback:'部分作品已跳过'},
- {key:'imageOnly',test:/没有内嵌 Marmoset|作品图片而不是 3D/,copy:n=>`${n} 个非 3D 作品仅图片`,fallback:'非 3D 作品仅图片'},
-];
-const IGNORED_WARNING=/本轮跳过|没有对应分类|没有匹配/;
-
-/** 「本页 5 个作品…」里的数量。只取第一个正整数，避免把页码、3D 之类的数字算进去。 */
-const warningCount=text=>{
- const found=String(text).match(/\d+/g)||[];
- for(const value of found){const n=Number(value);if(n>0)return n;}
- return 0;
-};
-
-/** 把一串警告压成一行摘要；没有可说的就返回空串。 */
-export function compactWarnings(warnings=[]){
- const counts=new Map();
- const others=[];
- for(const raw of warnings){
-  const text=String(raw||'').trim();
-  if(!text||IGNORED_WARNING.test(text))continue;
-  const kind=WARNING_KINDS.find(item=>item.test.test(text));
-  if(kind){counts.set(kind.key,(counts.get(kind.key)||0)+warningCount(text));continue;}
-  others.push(text);
- }
- const parts=WARNING_KINDS.filter(kind=>counts.has(kind.key)).map(kind=>{
-  const n=counts.get(kind.key);
-  return n?kind.copy(n):kind.fallback;
- });
- const latest=others.at(-1);
- if(latest)parts.push(latest.length>48?`${latest.slice(0,47)}…`:latest);
- return parts.join(' · ');
-}
-
-/** 图站 warning 只在没有更高优先级的错误/加载状态时才该出现，和状态行保持同一顺序。 */
-function pictureWarning(ps){
- if(!ps?.warning)return '';
- if(ps.localError||ps.syncError||ps.lastError||((ps.error||ps.updateError)&&ps.status))return '';
- const job=ps.sync?.job;
- if(job?.status==='failed')return '';
- if(ps.controller||ps.busy||ps.loadingMore||ps.syncStarting||['running','pausing'].includes(job?.status))return '';
- return compactWarnings([ps.warning]);
-}
-
-/** 当前该用灵动岛播报的警告摘要（与结果区状态行同一套过滤规则）。 */
-export function discoveryWarningSummary({picture:ps, sources=[], feeds={}}){
- if(ps)return pictureWarning(ps);
- return compactWarnings(sources.flatMap(mode=>{
-  const f=feeds[mode];
-  return f&&!f.busy&&!f.error&&!f.aborted?f.warnings||[]:[];
- }));
 }
 
 export function discoveryFeedback({picture:ps, sources=[], feeds={}, starting=false, includeWarnings=true}){

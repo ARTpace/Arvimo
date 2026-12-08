@@ -111,6 +111,19 @@ fn restart_app(app: &AppHandle) {
     app.request_restart();
 }
 
+#[cfg(debug_assertions)]
+fn watch_dev_restart_request(app: tauri::AppHandle) {
+    let Some(marker) = std::env::var_os("ARVIMO_DEV_RESTART_FILE") else {
+        return;
+    };
+    std::thread::spawn(move || {
+        while !std::path::Path::new(&marker).exists() {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+        }
+        restart_app(&app);
+    });
+}
+
 /// 「缩到托盘」：只把窗口藏起来，node 服务与后台下载照常跑，点托盘图标随时叫回来。
 #[tauri::command]
 fn hide_to_tray(app: AppHandle) {
@@ -512,6 +525,9 @@ fn main() {
                 license_path: app_data.join(licensing::LICENSE_FILE),
             });
 
+            #[cfg(debug_assertions)]
+            watch_dev_restart_request(app.handle().clone());
+
             // 授权闸门：没通过就完全不拉起本地服务，界面会停在 waiting.html 显示激活面板。
             // 这是整套授权的落点 —— 即使有人改了前端 JS，服务没起来也拿不到任何数据。
             // LICENSE_GATE=false 时闸门整体跳过（免激活发布），服务照常拉起。
@@ -606,7 +622,7 @@ fn main() {
         })
         // 原生处理关闭，启动页或前端异常时也能保持后台任务运行。
         .on_window_event(|window, event| {
-            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
+            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, position }) = event {
                 if window.label() != "main" {
                     return;
                 }
@@ -616,7 +632,9 @@ fn main() {
                 if !webview.url().ok().zip(address.as_deref().and_then(|url| url::Url::parse(url).ok())).is_some_and(|(current, local)| current.origin() == local.origin()) {
                     return;
                 }
-                if let Ok(detail) = serde_json::to_string(paths) {
+                let scale = window.scale_factor().unwrap_or(1.0);
+                let payload = serde_json::json!({"paths": paths, "position": {"x": position.x / scale, "y": position.y / scale}});
+                if let Ok(detail) = serde_json::to_string(&payload) {
                     let _ = webview.eval(format!("document.dispatchEvent(new CustomEvent('arvimo-file-drop', {{detail:{detail}}}));"));
                 }
             }

@@ -106,12 +106,9 @@ export function materialGroupUI({state, $, esc, icon, toast, persist, render, se
   const dialog=document.createElement('dialog');
   dialog.className='bd-dialog';
   document.body.append(dialog);
-  const button=document.createElement('button');
-  button.className='secondary';button.type='button';button.textContent='组成材质';button.hidden=true;
-  $('#selection-bar')?.append(button);
   const suggest=document.createElement('button');
   suggest.className='text-button';suggest.type='button';suggest.hidden=true;
-  $('#local-file-status')?.after(suggest);
+  $('#local-rescan')?.after(suggest);
   const rows=()=>state.options.localMaterialGroups||[];
   let suggestions=[];
   const droppedReviews=new Map();
@@ -146,7 +143,6 @@ export function materialGroupUI({state, $, esc, icon, toast, persist, render, se
       observedCovers.add(image);
       coverObserver?.observe(image);
     }
-    button.hidden=!allowed()||!state.selected.size||!selectedFiles().length;
     const count=allowed()?pending().length:0;
     suggest.hidden=!count;suggest.textContent=`材质建议 (${count})`;
   };
@@ -238,7 +234,7 @@ export function materialGroupUI({state, $, esc, icon, toast, persist, render, se
       finally{send.disabled=false;select.disabled=false;}
     };
   }
-  button.onclick=()=>{
+  function openSelected(){
     const files=selectedFiles();
     if(!allowed()||!files.length)return;
     if(files.length!==state.selected.size)return toast('请选择本地贴图，取消其他资产的选中状态');
@@ -246,7 +242,7 @@ export function materialGroupUI({state, $, esc, icon, toast, persist, render, se
     const hints=materialSuggestions(files);
     if(hints.length>1)return toast('选中了多套材质，请逐套归组');
     edit({name:hints[0]?.name||parts[0].name||'本地材质',parts,key:hints[0]?.key});
-  };
+  }
   function showSuggestions(){
     const items=pending();
     paint('材质建议',items.map((item,index)=>`<p><button type="button" class="text-button" data-edit="${index}">${esc(item.name)} · ${item.parts.length} 张</button> <button type="button" class="text-button" data-ignore="${index}">忽略</button></p>`).join('')||'<p>没有待处理的材质建议</p>');
@@ -256,7 +252,8 @@ export function materialGroupUI({state, $, esc, icon, toast, persist, render, se
     };
   }
   suggest.onclick=showSuggestions;
-  return {refresh,open,find,scanned,editMaterial,reviewDropped(groups,show){
+  return {refresh,open,openSelected,canOpen:()=>allowed()&&!!state.selected.size&&!!selectedFiles().length,
+   find,scanned,editMaterial,reviewDropped(groups,show){
     for(const group of groups)droppedReviews.set(group.key,group);
     refresh();
     const items=pending().filter(item=>droppedReviews.has(item.key));

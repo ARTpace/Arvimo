@@ -100,7 +100,7 @@ export const ReaderCanvasCard: React.FC<ReaderCanvasCardProps> = ({ element, isS
 
   return (
     <section
-      className="w-full h-full rounded-2xl border flex flex-col select-none overflow-hidden relative group"
+      className="bp-canvas-card bp-card-reader w-full h-full rounded-2xl border flex flex-col select-none overflow-hidden relative group"
       style={{
         background: 'var(--bp-card-bg)',
         borderColor: isSelected ? accent : 'var(--bp-border)',
@@ -110,7 +110,7 @@ export const ReaderCanvasCard: React.FC<ReaderCanvasCardProps> = ({ element, isS
       }}
       aria-label={`Reader: ${element.name}`}
     >
-      <header className="relative z-10 flex h-9 items-center justify-between gap-2 px-3 border-b" style={{ borderColor: 'var(--bp-border)' }}>
+      <header className="bp-card-header relative z-10 flex h-9 items-center justify-between gap-2 px-3 border-b" style={{ borderColor: 'var(--bp-border)' }}>
         <div className="min-w-0 flex items-center gap-2 pointer-events-none">
           <CardBadge label="READ" />
           <div className="min-w-0 flex items-baseline gap-1.5">

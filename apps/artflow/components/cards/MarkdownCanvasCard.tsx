@@ -98,7 +98,7 @@ export const MarkdownCanvasCard: React.FC<MarkdownCanvasCardProps> = ({ element 
 
     return (
         <div
-            className="w-full h-full rounded-2xl border flex flex-col select-none relative overflow-hidden group cursor-grab active:cursor-grabbing"
+            className="bp-canvas-card bp-card-markdown w-full h-full rounded-2xl border flex flex-col select-none relative overflow-hidden group cursor-grab active:cursor-grabbing"
             style={{
                 background: 'var(--bp-card-bg)',
                 borderColor: 'var(--bp-border)',
@@ -109,7 +109,7 @@ export const MarkdownCanvasCard: React.FC<MarkdownCanvasCardProps> = ({ element 
             draggable={false}
         >
             {/* Top Header Bar */}
-            <div className="flex h-9 shrink-0 items-center justify-between gap-2 px-3 border-b relative z-10" style={{ borderColor: 'var(--bp-border)' }}>
+            <div className="bp-card-header flex h-9 shrink-0 items-center justify-between gap-2 px-3 border-b relative z-10" style={{ borderColor: 'var(--bp-border)' }}>
                 <div className="min-w-0 flex items-center gap-2 pointer-events-none">
                     <CardBadge label="MD" />
                     <span className="truncate text-[13px] font-semibold leading-none" style={{ color: 'var(--bp-text-primary)' }}>

@@ -81,11 +81,11 @@ const BoardItem: React.FC<{
     };
 
     return (
-        <div 
+        <div
             onClick={onClick}
-            className={`group relative p-2 rounded-lg cursor-pointer transition-colors ${isActive ? 'bg-[var(--bp-accent-soft)]' : 'hover:bg-[var(--ui-hover)]'}`}
+            className={`group relative w-32 shrink-0 p-2 rounded-lg cursor-pointer transition-colors ${isActive ? 'bg-[var(--bp-accent-soft)]' : 'hover:bg-[var(--ui-hover)]'}`}
         >
-            <div className={`aspect-[3/2] w-full rounded-md mb-2 overflow-hidden border-2 ${isActive ? 'border-[var(--bp-accent)]' : 'border-transparent'}`}>
+            <div className={`aspect-[3/2] w-full rounded-md mb-1.5 overflow-hidden border-2 ${isActive ? 'border-[var(--bp-accent)]' : 'border-transparent'}`}>
                 <BoardThumbnail board={board} label={t('board.thumbnailAlt', board.name)} />
             </div>
             <div className="flex items-center justify-between">
@@ -142,25 +142,27 @@ export const BoardPanel: React.FC<BoardPanelProps> = ({
     if (!isOpen) return null;
 
     return (
-         <div 
-            data-bp-ui-floating-shell="" className="absolute left-4 top-28 z-20 flex h-[min(40rem,calc(100vh-8rem))] w-64 flex-col overflow-hidden rounded-[18px] border border-[var(--ui-border)] text-[var(--ui-text)]"
+        <div
+            data-bp-ui-floating-shell="" data-bp-board-dock="" className="absolute bottom-24 right-4 z-20 flex max-h-[min(24rem,calc(100vh-8rem))] max-w-[calc(100vw-2rem)] items-stretch gap-2 rounded-[18px] border border-[var(--ui-border)] p-2 text-[var(--ui-text)]"
             style={{ backgroundColor: 'var(--ui-bg-color)' }}
         >
-            <div className="flex-shrink-0 flex justify-between items-center p-3 border-b border-[var(--ui-border)]">
-                <h3 className="text-base font-semibold">{t('board.title')}</h3>
-                <div className="flex items-center space-x-1">
-                    <button onClick={onAddBoard} className="rounded-lg p-1.5 text-[var(--bp-text-muted)] hover:bg-[var(--ui-hover)] hover:text-[var(--ui-text)]" title={t('board.newBoard')}>
-                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
-                    </button>
-                    <button onClick={onClose} className="rounded-lg p-1 text-[var(--bp-text-muted)] hover:bg-[var(--ui-hover)] hover:text-[var(--ui-text)]">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
-                    </button>
+            <div className="flex w-28 shrink-0 flex-col justify-between border-r border-[var(--ui-border)] pr-2">
+                <div className="flex items-center justify-between gap-1">
+                    <h3 className="truncate text-sm font-semibold">{t('board.title')}</h3>
+                    <div className="flex items-center">
+                        <button onClick={onAddBoard} className="rounded-lg p-1 text-[var(--bp-text-muted)] hover:bg-[var(--ui-hover)] hover:text-[var(--ui-text)]" title={t('board.newBoard')}>
+                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line></svg>
+                        </button>
+                        <button onClick={onClose} className="rounded-lg p-1 text-[var(--bp-text-muted)] hover:bg-[var(--ui-hover)] hover:text-[var(--ui-text)]" title={t('common.close')}>
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+                        </button>
+                    </div>
                 </div>
+                {onOpenLibraryBoard && <button onClick={onOpenLibraryBoard} className="mt-2 rounded-lg px-2 py-1.5 text-left text-xs text-[var(--ui-text)] hover:bg-[var(--ui-hover)]" title="打开当前画布对应的资产库画板">资产库画板 ↗</button>}
             </div>
-            {onOpenLibraryBoard && <button onClick={onOpenLibraryBoard} className="mx-2 mt-2 rounded-lg px-3 py-2 text-sm text-[var(--ui-text)] hover:bg-[var(--ui-hover)]" title="打开当前画布对应的资产库画板">资产库画板 ↗</button>}
-            <div className="flex-grow p-2 overflow-y-auto grid grid-cols-2 gap-2 content-start">
+            <div className="flex min-w-0 flex-1 items-stretch gap-2 overflow-x-auto pb-1">
                  {boards.map(board => (
-                     <BoardItem 
+                     <BoardItem
                         key={board.id}
                         board={board}
                         isActive={board.id === activeBoardId}

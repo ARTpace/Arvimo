@@ -14,9 +14,38 @@ const env={...process.env,PATH:path.join(os.homedir(),'.cargo/bin')+path.delimit
 const toolsRoot=path.resolve(env.ARVIMO_DEV_TOOLS_ROOT||path.resolve(library,'../..'));
 const toolsDesktop=path.join(toolsRoot,'apps/assetvault/sketchfab-exporter-tauri');
 const toolsCanvas=path.join(toolsRoot,'apps/artflow');
+const instanceDir=path.resolve(env.ARVIMO_DEV_APP_DATA||path.resolve(library,'../../_local/desktop-dev'));
+const instanceFile=path.join(instanceDir,'dev-instance.json');
 const bootState=path.join(os.tmpdir(),`arvimo-dev-start-${process.pid}.json`);
 const restartFile=path.join(os.tmpdir(),`arvimo-dev-restart-${process.pid}`);
 env.ARVIMO_DEV_RESTART_FILE=restartFile;
+function processIsRunning(pid){
+ if(!Number.isInteger(pid)||pid<=0)return false;
+ try{process.kill(pid,0);return true;}catch{return false;}
+}
+function acquireInstanceLock(){
+ fs.mkdirSync(instanceDir,{recursive:true});
+ const temporary=path.join(instanceDir,`dev-instance-${process.pid}.tmp`);
+ fs.writeFileSync(temporary,JSON.stringify({pid:process.pid,sourceRoot:library}));
+ try{
+  for(let attempt=0;attempt<3;attempt++){
+   try{fs.linkSync(temporary,instanceFile);return true;}
+   catch(error){
+    if(error.code!=='EEXIST')throw error;
+    let owner;
+    try{owner=JSON.parse(fs.readFileSync(instanceFile,'utf8'));}catch{}
+    if(processIsRunning(owner?.pid)){
+     console.log(`[dev] already running (pid ${owner.pid}); duplicate launch ignored`);
+     return false;
+    }
+    fs.rmSync(instanceFile,{force:true});
+   }
+  }
+  throw new Error('Unable to acquire the Arvimo development instance lock');
+ }finally{fs.rmSync(temporary,{force:true});}
+}
+if(!acquireInstanceLock())process.exit(0);
+process.once('exit',()=>fs.rmSync(instanceFile,{force:true}));
 const bootStatus=(message,done=false)=>fs.writeFileSync(bootState,JSON.stringify({message,done}));
 bootStatus('正在准备开发环境…');
 let bootWindow;
@@ -68,6 +97,14 @@ async function rebuild(){
  }finally{rebuilding=false;}
 }
 const watchers=[];
+let appProcess,nativeRestartTimer,nativeRestartInFlight=false;
+function restartDesktop(reason){
+ if(nativeRestartInFlight||!appProcess)return;
+ nativeRestartInFlight=true;
+ console.log(`[dev] ${reason} changed; restarting desktop`);
+ try{fs.writeFileSync(restartFile,'restart');}
+ catch(error){nativeRestartInFlight=false;console.error('[dev] unable to request desktop restart:',error);}
+}
 function watch(dir,isCanvas=false){
  watchers.push(fs.watch(dir,{recursive:true},(_event,file)=>{
   const rel=String(file||'').replaceAll('\\','/');
@@ -76,9 +113,17 @@ function watch(dir,isCanvas=false){
   clearTimeout(timer);timer=setTimeout(()=>rebuild().catch(console.error),350);
  }));
 }
+function watchRust(){
+ watchers.push(fs.watch(path.join(desktop,'src-tauri/src'),{recursive:true},(_event,file)=>{
+  if(!/\.rs$/.test(String(file||'')))return;
+  clearTimeout(nativeRestartTimer);
+  nativeRestartTimer=setTimeout(()=>restartDesktop('Rust source'),350);
+ }));
+}
 try{
  await rebuild();
  watch(path.join(library,'src/library'));watch(canvas,true);
+ watchRust();
  watchers.push(fs.watch(path.join(desktop,'src-tauri/src/desktop-chrome.js'),reload));
  bootStatus('正在打开开发版…');
  // The debug executable embeds the CLI's dev-server URL (including waiting.html).
@@ -87,14 +132,18 @@ try{
  do{
  fs.rmSync(restartFile,{force:true});
  const app=spawn(process.execPath,[path.join(toolsDesktop,'node_modules/@tauri-apps/cli/tauri.js'),'dev','--no-watch','--config','src-tauri/tauri.dev.conf.json'],{cwd:desktop,env,stdio:['ignore','pipe','pipe'],windowsHide:true});
+ appProcess=app;
+ nativeRestartInFlight=false;
  app.stdout.on('data',chunk=>{process.stdout.write(chunk);if(chunk.toString().includes('ASSETVAULT_READY_PORT=')){console.log(`[dev] backend ready after ${Date.now()-startedAt}ms`);}});
  app.stderr.pipe(process.stderr);
- await new Promise((resolve,reject)=>{app.once('error',reject);app.once('exit',code=>code===0?resolve():reject(Error(`Desktop exited (${code})`)));});
+ const code=await new Promise((resolve,reject)=>{app.once('error',reject);app.once('exit',resolve);});
+ appProcess=undefined;
+ if(!fs.existsSync(restartFile)&&code!==0)throw Error(`Desktop exited (${code})`);
  }while(fs.existsSync(restartFile));
 }finally{
  fs.rmSync(restartFile,{force:true});
  bootStatus('',true);
  bootWindow?.once('exit',()=>{try{fs.unlinkSync(bootState);}catch{}});
- clearTimeout(timer);for(const watcher of watchers)watcher.close();
+ clearTimeout(timer);clearTimeout(nativeRestartTimer);for(const watcher of watchers)watcher.close();
  for(const client of clients)client.end();server.close();
 }

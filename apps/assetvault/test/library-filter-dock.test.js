@@ -104,7 +104,7 @@ test('标签候选：我的标签优先，平台与 AI 标签补位，大库只�
 test('装配契约：图标条 → store → 扩展缝 → 高级检索 → 面板全链接通', () => {
   const dock = read('filter-dock.js');
   for (const pattern of [
-    /toolbar\.prepend\(dock\)/, /aria-expanded/, /aria-controls="fd-pop"/,
+    /actions\.append\(dock\)/, /createFilterPanelDrawer\(/, /aria-expanded/, /aria-controls="fd-pop"/,
     /pointerdown/, /Escape/, /writeDockState\(storage/, /readDockState\(storage/,
     /registerClearHook/, /setExtraFilters/, /setQueryOptions/, /setOnFormatSync/,
     /activeFilterChips/, /assetvault:probe-progress/, /clearDimension/,
@@ -160,11 +160,12 @@ test('命令条：1440 不折行、图标带悬停短标签、长状态压成「
   assert.match(css, /@media\(max-width:1180px\)\{[\s\S]{0,200}flex-wrap:wrap/,
     '窄屏兜底折行要留在 1180 以下');
 
-  // 4) 动作键用可见短标签替换原来的 .vh 长文字。
-  for (const [id, text] of [['local-rescan', '扫描'], ['tag-all', '视觉标签'], ['tag-manage', '标签']]) {
-    assert.match(html, new RegExp(`id="${id}"[\\s\\S]{0,160}class="tb-label">${text}<`), `${id} 缺短标签`);
-  }
-  assert.match(html, /id="bd-quick-btn"[^>]*>[\s\S]{0,160}class="tb-label">画板</, '画板入口也要短标签');
+  // 4) 动作键用可见短标签；扫描数并进扫描键，标签整理与管理并进同一菜单。
+  assert.match(html, /id="local-rescan"[\s\S]{0,220}class="tb-label">扫描<[\s\S]{0,120}id="local-file-status"/, '扫描键要合并磁盘计数');
+  assert.match(html, /id="tag-quick"[\s\S]{0,260}id="tag-manage"[\s\S]{0,220}class="tb-label">标签</, '标签只能保留一颗常驻入口');
+  assert.match(html, /id="tag-quick-menu"[\s\S]{0,420}id="tag-all"[\s\S]{0,240}id="tag-manage-open"/, '标签菜单要同时保留整理和管理');
+  assert.doesNotMatch(html, /id="tag-all" class="tb-btn"/, '视觉标签不能再单独占用命令条');
+  assert.match(html, /id="bd-quick-btn"[^>]*>[\s\S]{0,160}class="tb-label">合集</, '合集入口也要短标签');
 
   // 5) 磁盘包数只留图标 + 数字，整句进 title（以前一个人独吞 18ch，把动作键全推到右边）。
   assert.match(app, /status\.title=title/, '完整说明要进 title');

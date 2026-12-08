@@ -64,6 +64,7 @@ export interface VideoElement extends CanvasElementBase {
   /** Managed-store byte size echo; keeps asset locator byteSize lossless across save/load. */
   fileSize?: number;
   rotation?: number; // degrees
+  assetRef?: { uid?: string; src: string };
 }
 
 export interface AudioElement extends CanvasElementBase {
@@ -76,6 +77,7 @@ export interface AudioElement extends CanvasElementBase {
   fileSize?: number;
   duration?: number;
   rotation?: number; // degrees
+  assetRef?: { uid?: string; src: string };
 }
 
 export interface PathElement extends CanvasElementBase {

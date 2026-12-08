@@ -44,7 +44,7 @@ export function CanvasColorNavigator({ elements, onFocus }: {
     </div>
     {!groups.length && <span title="在卡片右上角添加颜色标记" className="px-2 text-[var(--ui-text-muted)]"><Tag size={17} /></span>}
     <button type="button" className={buttonClass} title="搜索画布卡片" aria-label="搜索画布卡片" aria-expanded={filter === 'search'} onClick={() => toggle('search')}><Search size={19} /></button>
-    {filter !== null && <section aria-label="画布卡片定位" data-bp-ui-surface="" className="absolute right-0 top-full mt-3 w-72 rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-bg-color)] p-3 text-[var(--ui-text)] shadow-xl"
+    {filter !== null && <section aria-label="画布卡片定位" data-bp-ui-surface="" data-bp-dock-popup="" className="absolute right-0 top-full mt-3 w-72 rounded-2xl border border-[var(--ui-border)] bg-[var(--ui-bg-color)] p-3 text-[var(--ui-text)] shadow-xl"
       onPointerDown={event => event.stopPropagation()} onWheel={event => event.stopPropagation()}>
       <header className="mb-2 flex items-center justify-between text-sm"><span>{filter === 'search' ? '搜索卡片' : resolveElementColor(filter)?.name}</span><button type="button" aria-label="关闭卡片定位" onClick={() => setFilter(null)} className={buttonClass}><X size={16} /></button></header>
       {filter === 'search' && <input ref={input} type="search" aria-label="搜索卡片名称" placeholder="搜索卡片名称" value={query} onChange={event => setQuery(event.target.value)} className="mb-2 w-full rounded-lg border border-[var(--ui-border)] bg-transparent px-3 py-2 text-sm outline-none focus:border-sky-300" />}
@@ -79,7 +79,7 @@ export function CardColorMarker({ colorTag, onChange }: { colorTag?: string; onC
     <button type="button" title={color ? `颜色标记：${color.name}` : '设置颜色标记'} aria-label={color ? `颜色标记：${color.name}` : '设置颜色标记'} aria-expanded={open} className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--ui-bg-color)] text-[var(--ui-text)] hover:bg-[var(--ui-hover)]" onClick={() => setOpen(!open)}>
       {color ? <span className="h-3 w-3 rounded-full" style={{ background: color.hex }} /> : <Tag size={16} />}
     </button>
-    {open && <div role="group" aria-label="卡片颜色标记" className="absolute right-0 top-8 z-50 flex gap-1 rounded-xl border border-[var(--ui-border)] bg-[var(--ui-bg-color)] p-2 shadow-xl">
+    {open && <div role="group" aria-label="卡片颜色标记" data-bp-dock-popup="" className="absolute right-0 top-8 z-50 flex gap-1 rounded-xl border border-[var(--ui-border)] bg-[var(--ui-bg-color)] p-2 shadow-xl">
       {ELEMENT_COLORS.map(item => <button type="button" key={item.id} title={item.name} aria-label={item.name} aria-pressed={colorTag === item.id} className="flex h-7 w-7 items-center justify-center rounded-full hover:bg-[var(--ui-hover)]" onClick={() => { onChange(item.id); setOpen(false); }}><span className="h-4 w-4 rounded-full" style={{ background: item.hex, outline: colorTag === item.id ? '2px solid white' : undefined, outlineOffset: 2 }} /></button>)}
       <label title="自定义颜色" className="relative flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-[var(--ui-text)] hover:bg-[var(--ui-hover)] focus-within:outline focus-within:outline-2 focus-within:outline-sky-300">
         <Plus size={16} />

@@ -27,7 +27,7 @@ export function normalizeBoard(input) {
   return {
     id: text(row.id).trim(),
     parentId: text(row.parentId).trim() || null,
-    name: text(row.name).trim() || '未命名画板',
+    name: text(row.name).trim() || '未命名合集',
     description: text(row.description),
     coverAssetId: text(row.coverAssetId) || null,
     icon: text(row.icon) || null,

@@ -31,6 +31,10 @@ export function createBoardDeck({
   let active = null;
 
   const thumbUrl = item => thumbSrc(item?.thumbnail,{card:true});
+  const displayName = row => {
+    const legacy = /^Board\s+(\d+)$/i.exec(String(row?.name || '').trim());
+    return legacy ? `合集 ${legacy[1]}` : (row?.name || '未命名合集');
+  };
   // 底栏副行和资产卡的作者行等价：手动板报「N 个资产」，智能板说明内容是算出来的，
   // 否则一个「自动」孤零零挂在角上，读不出这块板到底装了多少东西。
   const metaText = row => {
@@ -58,7 +62,7 @@ export function createBoardDeck({
 
   function cardHtml(row) {
     const {cover, strip} = previewHtml(row);
-    const name = esc(row.name);
+    const name = esc(displayName(row));
     // 名称/数量压在大封面底部（横向渐变遮罩上），不再单独占一行 —— 省下一条 38px 的横条，
     // 卡片只剩「封面（含标题）+ 小图条」两段。小图条仍在最底下。
     return `<article class="bd-card${row.smart ? ' is-smart' : ''}" data-bd-open="${esc(row.id)}" tabindex="0" role="button" aria-label="打开画板 ${name}">
@@ -117,10 +121,10 @@ export function createBoardDeck({
     if (crumb.hidden) return;
     const nameEl = crumb.querySelector('.bd-crumb-name');
     const metaEl = crumb.querySelector('.bd-crumb-meta');
-    if (nameEl) nameEl.textContent = active.name || '画板';
+    if (nameEl) nameEl.textContent = displayName(active);
     if (metaEl) {
       const total = previews[active.id]?.total;
-      metaEl.textContent = active.smart ? '智能画板 · 按规则自动更新' : (total === undefined ? '' : `${total} 项`);
+      metaEl.textContent = active.smart ? '智能合集 · 按规则自动更新' : (total === undefined ? '' : `${total} 项`);
     }
     crumb.classList.toggle('is-smart', !!active.smart);
   }
@@ -203,22 +207,22 @@ export function createBoardDeck({
       if (!row) return null;
       const total = previews[row.id]?.total;
       const items = [
-        {label: '打开画板', icon: 'layers', run: () => onOpen?.(id)},
+        {label: '打开合集', icon: 'layers', run: () => onOpen?.(id)},
         {separator: true},
         {label: '重命名 / 改封面', icon: 'edit', run: () => onRename?.(id)},
       ];
       if (row.smart) items.push({label: '编辑筛选规则', icon: 'sliders', run: () => onRule?.(id)});
       items.push(
         {separator: true},
-        {label: '新建画板', icon: 'plus', run: () => onNew?.()},
-        {label: '新建智能画板', icon: 'zap', run: () => onSmart?.()},
+        {label: '新建合集', icon: 'plus', run: () => onNew?.()},
+        {label: '新建智能合集', icon: 'zap', run: () => onSmart?.()},
         {separator: true},
         // 删除动作自己带 window.confirm，这里不再叠第二道确认。
-        {label: '删除画板（卡片保留）', icon: 'trash', danger: true, run: () => onDelete?.(id)},
+        {label: '删除合集（卡片保留）', icon: 'trash', danger: true, run: () => onDelete?.(id)},
       );
       return {
         title: row.name,
-        subtitle: `${total ?? row.assetCount ?? 0} 个资产${row.smart ? ' · 智能画板' : ''}`,
+        subtitle: `${total ?? row.assetCount ?? 0} 个资产${row.smart ? ' · 智能合集' : ''}`,
         items,
       };
     },

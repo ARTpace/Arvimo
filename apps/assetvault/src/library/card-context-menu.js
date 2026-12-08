@@ -218,11 +218,12 @@ export function assetMenuItems(ctx) {
   const sendToCanvas = ctx.onSendToCanvas && {icon: 'grid', label: '发送到画布', run: () => ctx.onSendToCanvas([uid])};
   const open = isDiscover ? [
     {icon: 'eye', label: '打开预览', ...(ctx.onPreview ? {run: ctx.onPreview} : {action: 'preview', attrs: {uid}})},
+    sendToCanvas,
     canDownload && {icon: 'download', label: '下载到本地', action: 'download', attrs: {uid}},
     url && {icon: 'external', label: '在浏览器打开官方页面', run: () => openExternalLink(url)},
-    sendToCanvas,
   ] : [
     {icon: 'eye', label: '打开预览', ...(ctx.onPreview ? {run: ctx.onPreview} : {action: 'preview', attrs: {uid}})},
+    sendToCanvas,
     canDownload && !revealId && !ctx.onReveal && {icon: 'download', label: '下载到本地', action: 'download', attrs: {uid}},
     revealId && {icon: 'folder', label: '打开下载文件夹', action: 'reveal-download', attrs: {id: revealId}},
     // 「重新定位」进来的库内资产（storageMode='linked'）在磁盘上有确切路径：直接定位到那个文件。
@@ -230,7 +231,6 @@ export function assetMenuItems(ctx) {
     !revealId && ctx.onReveal && {icon: 'folder', label: '打开所在文件夹', run: () => ctx.onReveal()},
     canExport && {icon: 'share', label: '发送到其它软件…', run: () => clickInside(ctx.card, '.export-toggle')},
     url && {icon: 'external', label: '在浏览器打开官方页面', run: () => openExternalLink(url)},
-    sendToCanvas,
   ];
   // 整理：发现页只做「存进库 + 记元数据 + 取源链接」，不给画板 / 重新定位（都依赖本地资产身份）。
   const organize = isDiscover ? [
@@ -244,8 +244,8 @@ export function assetMenuItems(ctx) {
     !isVisitor && !inLibrary && {icon: 'save', label: '加入模型库', action: 'collect', attrs: {uid}},
     {icon: 'tag', label: '标签与评分…', action: 'asset-tags', attrs: {uid}},
     ctx.onCustomCategory && {icon:'layers',label:'归入自定义子类…',run:()=>ctx.onCustomCategory()},
-    ctx.onBoardPicker && !isVisitor && {icon: 'layers', label: '加入画板…', run: () => ctx.onBoardPicker([uid], {mode: 'add'})},
-    ctx.inBoard && ctx.onBoardPicker && !isVisitor && {icon: 'minus', label: '从画板移出', run: () => ctx.onBoardPicker([uid], {mode: 'remove'})},
+    ctx.onBoardPicker && !isVisitor && {icon: 'layers', label: '加入合集…', run: () => ctx.onBoardPicker([uid], {mode: 'add'})},
+    ctx.inBoard && ctx.onBoardPicker && !isVisitor && {icon: 'minus', label: '从合集移出', run: () => ctx.onBoardPicker([uid], {mode: 'remove'})},
     ctx.onGroupSplit && {icon: 'minus', label: '从合集移出', run: () => ctx.onGroupSplit()},
     ctx.onSimilar && {icon: 'search', label: '找相似资产', run: () => ctx.onSimilar(uid)},
     url && {icon: 'link', label: '复制官方链接', run: () => copyText(url).then(ok => notify(ok ? '链接已复制' : '复制失败，请手动复制'))},
@@ -263,9 +263,10 @@ export function assetMenuItems(ctx) {
   ]);
 }
 
-export function selectionMenuItems({count, trash, onTrash, onRestore, onPurge, onBoard, onEdit, onDelete}) {
+export function selectionMenuItems({count, trash, onTrash, onRestore, onPurge, onBoard, onCanvas, onEdit, onDelete}) {
   return menuSpec(`已选择 ${count} 个资产`, trash ? '回收站' : '', [{items: [
-    onBoard && {icon: 'layers', label: '批量加入画板…', run: onBoard},
+    onCanvas && {icon: 'grid', label: `发送到画布（${count}）`, run: onCanvas},
+    onBoard && {icon: 'layers', label: '批量加入合集…', run: onBoard},
     onEdit && {icon: 'tag', label: '批量整理…', run: onEdit},
     onTrash && {icon: 'trash', label: `移入回收站（${count}）`, run: onTrash},
     onDelete && {icon: 'trash', label: '批量删除…', run: onDelete, danger: true},
@@ -282,7 +283,7 @@ export function packageMenuItems(ctx) {
   const key = `${pkg?.root}|${pkg?.rel}`;
   const open = [
     {icon: 'eye', label: '打开素材包', run: ctx.onPreview || (() => clickInside(ctx.card, '.preview-hit'))},
-    ctx.onAlbumBoard && {icon:'layers',label:'图集加入画板…',run:()=>ctx.onAlbumBoard()},
+    ctx.onAlbumBoard && {icon:'layers',label:'图集加入合集…',run:()=>ctx.onAlbumBoard()},
     {icon: 'download', label: '下载为 ZIP', run: () => clickInside(ctx.card, '[data-package-download]')},
     pkg?.remote && {icon: 'download', label: '下载原图', run: () => ctx.onPackageAction?.(key, 'fetch')},
     // 素材包的 rel 就是它在磁盘上的目录：直接让资源管理器打开这个目录。
@@ -316,7 +317,7 @@ export function sequenceMenuItems(ctx) {
   // 序列是同一个目录里的一批帧：定位第一帧，打开的就是那个目录，且选中了一张图。
   if (onReveal) items.push({icon: 'folder', label: '打开所在文件夹', run: () => onReveal()});
   if (onSendToCanvas) items.push({icon: 'grid', label: '发送到画布', run: () => onSendToCanvas([uid])});
-  if (onBoardPicker) items.push({icon: 'layers', label: '加入画板…', run: () => onBoardPicker([uid], {mode: 'add'})});
+    if (onBoardPicker) items.push({icon: 'layers', label: '加入合集…', run: () => onBoardPicker([uid], {mode: 'add'})});
   if (onCopyPath) items.push({icon: 'link', label: '复制路径', run: () => onCopyPath()});
   // 序列菜单项少、无需分组，直接返回扁平条目（避免 menuSpec 拍平时空分组头）。
   return {title: seq?.label || '图片序列', subtitle: `${seq?.count || ''} 帧`, items};
@@ -347,15 +348,20 @@ export function fileMenuItems(ctx) {
 /** 图站图片卡（.picture-site-results 里的 figure.model-card）。
  *  没有 uid，动作仍从缩略图的 data-* 和卡片里现成的按钮取，菜单只负责分组摆出来。 */
 export function pictureMenuItems(ctx) {
-  const {card, img, notify = () => {}} = ctx;
+  const {card, img, notify = () => {}, onSendToCanvas, canvasReference} = ctx;
   const data = img?.dataset || {};
   const original = data.url || '';
+  const isAudio = data.type === 'audio';
   const isVideo = data.type === 'video' || /\.(mp4|webm|mov)(\?|$)/i.test(original);
   const page = absoluteUrl(data.pageUrl || (/^https?:\/\//i.test(data.source || '') ? data.source : ''));
   const author = absoluteUrl(data.authorUrl || '');
   const open = [
-    {icon: 'eye', label: isVideo ? '播放视频' : '打开大图预览', run: () => img.click()},
-    original && {icon: 'download', label: isVideo ? '视频另存到本机…' : '原图另存到本机…', run: () => saveOriginal(original, data.title || '', isVideo).catch(error=>notify(`保存失败：${error.message}`))},
+    {icon: 'eye', label: isAudio ? '试听音频' : isVideo ? '播放视频' : '打开大图预览', run: () => img.click()},
+    onSendToCanvas && {icon: 'grid', label: '发送到画布', run: () => {
+      const reference=canvasReference?.();
+      if(reference)void onSendToCanvas([reference]);
+    }},
+    original && {icon: 'download', label: isAudio ? '音频另存到本机…' : isVideo ? '视频另存到本机…' : '原图另存到本机…', run: () => saveOriginal(original, data.title || '', isVideo).catch(error=>notify(`保存失败：${error.message}`))},
     ctx.onBookmark && {icon: 'save', label: '只入库不下载', run: () => ctx.onBookmark()},
   ];
   const organize = [
@@ -369,7 +375,8 @@ export function pictureMenuItems(ctx) {
     author && card?.querySelector('.pic-author') && {icon: 'user', label: '查看该作者的作品', run: () => clickInside(card, '.pic-author')},
   ];
   const size = Number(data.w) && Number(data.h) ? `${data.w} × ${data.h}` : '';
-  return menuSpec(data.title || (isVideo ? '视频' : '图片'), [data.author, size].filter(Boolean).join(' · ') || (isVideo ? '视频' : '图片'), [
+  const typeLabel=isAudio?'音频':isVideo?'视频':'图片';
+  return menuSpec(data.title || typeLabel, [data.author, size].filter(Boolean).join(' · ') || typeLabel, [
     {label: '打开与获取', items: open},
     {label: '整理', items: organize},
   ]);
@@ -382,7 +389,8 @@ export function pictureMenuItems(ctx) {
 /** 存原图：走本地代理（图站校验 Referer，直连会 403），full=1 取原始像素。
  *  视频没有 full 概念，走 /api/video 直通原文件。 */
 export async function saveOriginal(url, title, video = false) {
-  const href = new URL(video ? `/api/video?url=${encodeURIComponent(url)}` : `/api/image?url=${encodeURIComponent(url)}&full=1`, location.origin).href;
+  const audio=/\.(mp3|wav|ogg|flac|m4a|aac|opus)(?:$|\?)/i.test(url);
+  const href = new URL(audio ? `/api/audio?url=${encodeURIComponent(url)}` : video ? `/api/video?url=${encodeURIComponent(url)}` : `/api/image?url=${encodeURIComponent(url)}&full=1`, location.origin).href;
   const response=await fetch(href,{headers:{'X-SFX-Local':'1'}});
   if(!response.ok)throw new Error(`原图请求失败（HTTP ${response.status}）`);
   const blob=await response.blob();

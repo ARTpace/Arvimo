@@ -10,9 +10,15 @@
 - `persistent-storage.js` / `server/library-storage.mjs` — 将资产列表、收藏、搜索快照和界面偏好持久化至应用数据目录，首次迁移恢复实际存在的已下载资产，跨启动端口保持一致。
 - `app-updates.js` — 桌面版签名更新：自动检查提示、下载进度、任务保护、重启安装；浏览器模式只显示说明。
 - `src/library/material-groups.js`、`server/material-pixels.mjs` — 本地材质卡、贴图槽位和拖入时的像素辅助识别。归组保存原文件引用。
+- `src/library/description-links.js` — 从笔记正文提取参考链接，供媒体解析和小红书个人内容索引共用。
 - `app.js` — 主入口。持有 `state`、路由、事件绑定，把各工厂拼起来。重构后只保留装配 + 顶层交互，渲染/检索已下移到子模块。检索词组相关：`termSources()` 整理今日主题 / 相近词给浮层，`refreshTopicStrip()` 退化为「通知浮层重画」的薄封装，`pickTerm()` 是推荐词的统一检索入口。
   - **本地库活动图片轮询（`liveImageKey` 那一段）已改自适应**：图片下载活跃时新任务露头先 5s 快速出卡（强制重扫绕过缓存），`key` 稳定后自动降到 15s 低频（`pollSteady`），并加 `pollRunning` 防 `setTimeout` 重入、隐藏页不扫只排期。目的——后台每轮 `rootsSignature` 要对全部下载根做 stat+readdir，长时间批量下载时稳态降频能省下大半扫描开销，单张图晚一二十秒被画廊捕获对用户无感。
   - **启动扫描不阻塞首屏（#5 已达成，无需再改）**：`scanLibraryFiles()` 在启动时 `const initialScan=scanLibraryFiles()` 未 await（fire-and-forget），且 `state.route` 初始为 `discover`、`scanLibraryFiles` 内 `if(state.route!=='discover')renderGrid()`——discover 首屏直接靠 `loadLibrary(storage)` 从 localStorage 渲染，扫描在后台跑；`createLocalFiles` 初始化时也已从 `sfx-local-index-v1` 恢复本地索引（`local-files.js` 顶部），切到资产库瞬间有内容、后台扫描只做刷新。服务端 `/api/library/scan` 还走 `cachedScan` 缓存命中即返回。§255 那条「`/api/library-state` 整块 GET」是另一回事（牵动 `models` 写入从 blob 迁 DB 权威），与本地库扫描路径无关。
+
+## 桌面开发自动刷新
+- `Start-Arvimo-Dev.cmd` — 读取 `_local/desktop-dev/source-root.txt` 固定开发源码，快捷方式始终启动当前 Orca 工作树；数据继续落在主工作区的 `_local/desktop-dev`。
+- `sketchfab-exporter-tauri/scripts/dev.mjs` — 使用原子 `dev-instance.json` 锁阻止重复开发实例，崩溃残留锁按 PID 自动回收；监听 `src/library` 与 `apps/artflow` 后重建并通知 WebView reload，重复启动不会拉起第二套 Tauri、Node 或端口。
+- `sketchfab-exporter-tauri/src-tauri/src/main.rs` — 开发模式让后端以 `node --watch` 自动重启；debug 原生线程监听 Rust watcher 写入的重启标记，走正常 `app.exit(0)` 与 NodeGuard 回收后再由启动器拉起新版，避免强杀后端中断写入。
 
 ## 本次重构从 app.js 切块拆出的模块
 - `card-view.js` — `createCardView`：单张模型卡片的 HTML（封面 / 统计 / 操作按钮 / Blender 标记 📦）。卡片上的**来源标签**一律经 `platformLabel`（从 `platforms.js` 注入）取，绝不写死 `Sketchfab`——Poly Haven 资产（无面数无点赞）此前因此误标。统计末格（浏览/点赞）仅在 `m.views||m.likes` 有时才渲染，避免空统计。单测见 `test/library-card-view.test.js`。

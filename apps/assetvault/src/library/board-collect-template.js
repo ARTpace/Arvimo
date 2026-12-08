@@ -3,17 +3,17 @@
 export function boardCollectHtml({icon, esc}) {
   return `
   <div class="bd-head"><span class="bd-head-ic">${icon('zap')}</span>
-    <strong>智能收集画板</strong><span class="bd-engine" role="status"></span>
+    <strong>智能收集合集</strong><span class="bd-engine" role="status"></span>
     <button type="button" class="icon-button" data-act="close" aria-label="关闭">${icon('close')}</button></div>
   <div class="bd-alert" hidden><span></span></div>
   <div class="bd-collect-body">
     <div class="bd-form">
       <div class="bd-row-line">
-        <label class="bd-field bd-grow"><span>目标画板</span>
-          <select class="bd-board" aria-label="目标画板"></select></label>
-        <button type="button" class="icon-button" data-act="new-board" title="新建画板" aria-label="新建画板">${icon('plus')}</button>
+        <label class="bd-field bd-grow"><span>目标合集</span>
+          <select class="bd-board" aria-label="目标合集"></select></label>
+        <button type="button" class="icon-button" data-act="new-board" title="新建合集" aria-label="新建合集">${icon('plus')}</button>
       </div>
-      <div class="bd-inline-new" hidden><input type="text" class="bd-new-board-name" maxlength="60" placeholder="新画板名称" aria-label="新画板名称">
+      <div class="bd-inline-new" hidden><input type="text" class="bd-new-board-name" maxlength="60" placeholder="新合集名称" aria-label="新合集名称">
         <button type="button" class="primary" data-act="create-board">创建</button></div>
       <label class="bd-field"><span>收集关键词</span>
         <input type="text" class="bd-query" maxlength="300" placeholder="stone texture / 角色原画" aria-label="收集关键词"></label>
@@ -62,7 +62,7 @@ export function ruleCardHtml({rule, icon, esc}) {
   return `<article class="bd-rule" data-id="${esc(rule.id)}" data-status="${esc(status)}">
     <div class="bd-rule-top"><i class="bd-status-dot"></i>
       <strong title="${esc(rule.name)}">${esc(rule.name)}</strong>
-      <small class="bd-rule-meta" title="${esc((rule.platforms || []).join(' / '))}">${esc(rule.boardName || '画板')} · ${esc(freq)} · ${rule.scope==='local'?'资产库':`${rule.scope==='both'?'资产库 + ':''}${rule.platforms?.length || 0} 站`} · ${rule.totalAdded || 0} 条</small>
+      <small class="bd-rule-meta" title="${esc((rule.platforms || []).join(' / '))}">${esc(rule.boardName || '合集')} · ${esc(freq)} · ${rule.scope==='local'?'资产库':`${rule.scope==='both'?'资产库 + ':''}${rule.platforms?.length || 0} 站`} · ${rule.totalAdded || 0} 条</small>
       <span class="bd-rule-actions">
         <button type="button" class="icon-button" data-act="dry" data-id="${esc(rule.id)}" title="试运行预览（不写入）" aria-label="试运行">${icon('eye')}</button>
         <button type="button" class="icon-button" data-act="run" data-id="${esc(rule.id)}" title="立即收集一次" aria-label="立即收集">${icon('zap')}</button>

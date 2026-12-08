@@ -79,7 +79,7 @@ export function createLibraryPaging({$, state, onMore, onRemoteMore, icon}) {
     if (remote) {
       bar.hidden = false;
       moreButton.hidden = !remote.hasMore;
-      info.textContent = `已显示 ${rows.length} / ${remote.total} 项 · ${remote.hasMore ? '服务端按需取数' : '已取完'}`;
+      info.textContent = `已加载 ${rows.length} / ${remote.total} 项 · ${remote.hasMore ? '继续向下滚动' : '已取完'}`;
       if (!busy) observe();
       return rows;
     }
@@ -87,7 +87,7 @@ export function createLibraryPaging({$, state, onMore, onRemoteMore, icon}) {
     moreButton.hidden = false;
     const shown = rows.slice(0, visible);
     bar.hidden = rows.length <= visible;
-    if (!bar.hidden) info.textContent = `已显示 ${shown.length} / ${rows.length} 项 · 大库分批绘制`;
+    if (!bar.hidden) info.textContent = `本页已绘制 ${shown.length} / ${rows.length} 张卡 · 继续向下滚动`;
     if (!busy) observe();
     return shown;
   }

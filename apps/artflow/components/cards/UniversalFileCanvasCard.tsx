@@ -148,7 +148,7 @@ export const UniversalFileCanvasCard: React.FC<UniversalFileCanvasCardProps> = (
 
     return (
         <div
-            className={`w-full h-full rounded-2xl border shadow-[0_12px_36px_rgba(0,0,0,0.6)] flex flex-col justify-between select-none backdrop-blur-xl relative overflow-hidden group cursor-grab active:cursor-grabbing transition-all p-3`}
+            className={`bp-canvas-card bp-card-file w-full h-full rounded-2xl border shadow-[0_12px_36px_rgba(0,0,0,0.6)] flex flex-col justify-between select-none backdrop-blur-xl relative overflow-hidden group cursor-grab active:cursor-grabbing transition-all p-3`}
             style={{ background: 'var(--bp-card-bg)', borderColor: 'var(--bp-border)', borderRadius: 'var(--bp-radius-card)', color: 'var(--bp-text-primary)' }}
             draggable={false}
         >
@@ -156,7 +156,7 @@ export const UniversalFileCanvasCard: React.FC<UniversalFileCanvasCardProps> = (
             <div className={`absolute -top-8 -right-8 w-28 h-28 ${visual.glow} rounded-full blur-2xl pointer-events-none`} />
 
             {/* Top Bar */}
-            <div className="flex items-center justify-between gap-2 pb-2 border-b border-white/10 relative z-10" style={{ borderColor: 'var(--bp-border)' }}>
+            <div className="bp-card-header flex items-center justify-between gap-2 pb-2 border-b border-white/10 relative z-10" style={{ borderColor: 'var(--bp-border)' }}>
                 <div className="flex items-center gap-2 pointer-events-none">
                     <span className={`px-2 py-0.5 rounded-full bg-gradient-to-r ${visual.badgeBg} border text-[10px] font-bold ${visual.badgeText} uppercase tracking-wide shadow-sm`}>
                         {ext}
@@ -197,7 +197,7 @@ export const UniversalFileCanvasCard: React.FC<UniversalFileCanvasCardProps> = (
             </div>
 
             {/* Bottom Footer */}
-            <div className="flex items-center justify-between text-[9px] pt-1.5 border-t border-white/10 relative z-10 pointer-events-none" style={{ borderColor: 'var(--bp-border)', color: 'var(--bp-text-muted)' }}>
+            <div className="bp-card-footer flex items-center justify-between text-[9px] pt-1.5 border-t border-white/10 relative z-10 pointer-events-none" style={{ borderColor: 'var(--bp-border)', color: 'var(--bp-text-muted)' }}>
                 <span>{element.mimeType || t('fileCard.asset', ext)}</span>
                 <span className="font-mono" style={{ color: 'var(--bp-text-muted)' }}>{t('fileCard.canvasNode')}</span>
             </div>

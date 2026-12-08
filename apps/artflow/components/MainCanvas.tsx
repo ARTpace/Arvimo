@@ -42,6 +42,7 @@ import { applyDragPreview } from '../utils/drag-offset';
 import { applyGesturePreview } from '../utils/gesture-transform';
 import { recordProfilerRender } from '../utils/perfTelemetry';
 import { captureViewportCullEntries, cullViewportEntries, CULL_HIDE_SCREEN, viewportQueryRect } from '../utils/viewport-culling';
+import { isCardContentEvent } from '../utils/canvas-event-boundary';
 import { paintScreenLayer } from '../utils/canvas-screen-layer';
 import { createImportRevealController, type ImportRevealRequest } from '../utils/importReveal';
 import { useProgressiveMount } from '../hooks/useProgressiveMount';
@@ -84,7 +85,7 @@ interface MainCanvasProps {
     onCanvasBlankPointerDown?: () => void;
     windowPlatform: HostPlatformService | null;
     activeTool: Tool;
-    focusImage: (id: string) => void;
+    focusCard: (id: string) => void;
     
     editingElement: { id: string; text: string } | null;
     croppingState: { elementId: string; originalElement: ImageElement; cropBox: Rect } | null;
@@ -180,7 +181,7 @@ const MainCanvasBase: React.FC<MainCanvasProps> = ({
     onCanvasBlankPointerDown,
     windowPlatform,
     activeTool,
-    focusImage,
+    focusCard,
     editingElement,
     croppingState,
     aiRotationState,
@@ -690,27 +691,57 @@ const MainCanvasBase: React.FC<MainCanvasProps> = ({
             ? target.closest('g[data-id]')?.getAttribute('data-id') : null;
         return (elements.find((element): element is ImageElement => element.id === id && element.type === 'image') ?? null);
     };
+    const focusHitRef = useRef<string | null>(null);
     const handleCanvasDownCapture = (event: React.MouseEvent<SVGSVGElement>) => {
+        const target = event.target as globalThis.Element;
+        if (event.button === 0 && event.detail === 1) {
+            focusHitRef.current = target.closest('[data-card-selection-hit]')
+                ?.closest('[data-card-event-owner]')?.getAttribute('data-id') ?? null;
+        }
+        if (isCardContentEvent(event)) { handleMouseDown(event); return; }
         if (event.button === 2) { windowMove.onMouseDownCapture(event); return; }
         // The second mousedown in a double-click must not start a new image
         // drag/resize; the subsequent dblclick will commit the camera once.
         if (event.button === 0 && event.detail >= 2 && activeTool === 'select'
             && !event.altKey && !croppingState && !editingElement && !isActivePresentation
-            && imageAtEvent(event.target)) {
+            && (imageAtEvent(event.target) || (event.target as globalThis.Element).closest('[data-card-selection-hit]'))) {
             event.preventDefault();
             event.stopPropagation();
             return;
         }
         handleAltDragOutCapture(event);
     };
+    // React wheel listeners are passive. Cancel browser page pinch zoom without
+    // cancelling ordinary wheel scrolling or the player's own target listeners.
+    useEffect(() => {
+        const svg = svgRef.current;
+        if (!svg) return;
+        const wheel = (event: WheelEvent) => {
+            if (event.ctrlKey && isCardContentEvent(event, true)) event.preventDefault();
+        };
+        svg.addEventListener('wheel', wheel, { passive: false, capture: true });
+        return () => svg.removeEventListener('wheel', wheel, true);
+    }, [svgRef]);
     const handleCanvasDoubleClick = (event: React.MouseEvent<SVGSVGElement>) => {
+        const target = event.target as globalThis.Element;
+        const ownerId = target.closest('[data-card-event-owner]')?.getAttribute('data-id');
+        // The first click can remove the hit layer when selection renders.
+        const startedOnHit = !!ownerId && focusHitRef.current === ownerId;
+        focusHitRef.current = null;
+        if (!startedOnHit && target.closest('input, textarea, select, button, a, [contenteditable="true"], [data-card-actions]')) return;
+        const selectionHit = target.closest('[data-card-selection-hit]');
+        if (!startedOnHit && !selectionHit && isCardContentEvent(event)) return;
         if (event.button !== 0 || event.altKey || activeTool !== 'select'
             || croppingState || editingElement || isActivePresentation) return;
-        const image = imageAtEvent(event.target);
-        if (!image) return; // frame/text's original double-click behavior remains intact
+        // Only the transparent selection surface claims card double-clicks.
+        // Selected content keeps its own editing/player handlers.
+        const id = (startedOnHit ? ownerId : null)
+            ?? selectionHit?.closest('[data-card-event-owner]')?.getAttribute('data-id')
+            ?? imageAtEvent(event.target)?.id;
+        if (!id) return;
         event.preventDefault();
         event.stopPropagation();
-        focusImage(image.id);
+        focusCard(id);
     };
 
     const toolbarKernel = tryKernel();
@@ -760,11 +791,17 @@ const MainCanvasBase: React.FC<MainCanvasProps> = ({
                     if (event.button === 0 && event.target === event.currentTarget) onCanvasBlankPointerDown?.();
                 }}
                 onMouseDownCapture={handleCanvasDownCapture}
-                onDoubleClick={handleCanvasDoubleClick}
+                onDoubleClickCapture={handleCanvasDoubleClick}
                 onMouseDown={handleMouseDown}
                 onMouseMove={handleMouseMove}
                 onMouseUp={handleMouseUp}
                 onMouseLeave={handleMouseLeave}
+                onWheelCapture={event => {
+                    if ((event.target as globalThis.Element).closest('[data-card-event-owner]') && !isCardContentEvent(event, true)) {
+                        handleWheel(event);
+                        event.stopPropagation();
+                    }
+                }}
                 onWheel={handleWheel}
                 onContextMenu={handleContextMenu}
                 style={{ cursor, touchAction: 'none' }}

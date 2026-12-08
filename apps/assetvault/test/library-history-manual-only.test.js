@@ -39,6 +39,35 @@ test('最近检索默认单行，展开显示辅助分组，收起和重新打�
  }
 });
 
+test('灵动岛里的最近检索从岛底展开纸条，并保留展开、收起与记录选择',()=>{
+ const {document,window}=parseHTML('<html><body><div class="search-sticky" data-search-layout="island"><section id="search-panel"><div class="global-search"><input id="asset-query"></div></section></div></body></html>');
+ const originals=new Map(['document','window','requestAnimationFrame','cancelAnimationFrame','ResizeObserver'].map(key=>[key,Object.getOwnPropertyDescriptor(globalThis,key)]));
+ Object.assign(globalThis,{document,window,requestAnimationFrame:callback=>{callback();return 0;},cancelAnimationFrame:()=>{},ResizeObserver:class{observe(){}}});
+ window.innerWidth=1200;window.innerHeight=900;
+ window.matchMedia=()=>({matches:false});
+ const input=document.querySelector('input');
+ document.querySelector('#search-panel').getBoundingClientRect=()=>({width:720,height:48,left:240,top:0,bottom:48});
+ input.closest('.global-search').getBoundingClientRect=()=>({width:620,height:38,left:250,top:5,bottom:43});
+ try{
+  const ui=createSearchHistory({$:selector=>document.querySelector(selector),icon:()=>'',state:{route:'discover',history:[{kind:'search',platform:'xiaohongshu',params:{q:'配色'}}]},persist(){},toast(){},onPick(){},onTerm(){},sources:()=>({daily:[{term:'house',label:'house'}]})});
+  ui.setup();input.dispatchEvent(new window.Event('focus'));
+  const box=document.querySelector('#history-pop');
+  assert.equal(box.classList.contains('history-island'),true);
+  assert.equal(box.querySelector('.pv-island-drawer').classList.contains('open'),true);
+  assert.equal(box.querySelector('.pv-island-print').textContent.includes('最近检索'),true);
+  assert.equal(box.style.width,'460px');
+  box.querySelector('[data-history-expand]').click();
+  assert.equal(box.querySelectorAll('.term-groups').length,1);
+  assert.equal(box.querySelectorAll('.pv-island-print').length,1);
+  assert.equal(box.textContent.includes('今日主题'),true);
+  box.querySelector('[data-history-expand]').click();
+  assert.equal(box.classList.contains('history-compact'),true);
+  assert.equal(box.querySelectorAll('[data-history]').length,1);
+ }finally{
+  for(const [key,descriptor] of originals)if(descriptor)Object.defineProperty(globalThis,key,descriptor);else delete globalThis[key];
+ }
+});
+
 const read=path=>fs.readFileSync(new URL(`../${path}`,import.meta.url),'utf8');
 /** 断言看代码，不看注释：解释这些坑的注释里会出现同样的字样，先剥掉再匹配。 */
 const code=src=>src.replace(/\/\*[\s\S]*?\*\//g,'').replace(/^\s*\/\/.*$/gm,'');
@@ -104,11 +133,12 @@ test('requestFeed defaults record to false, so no caller forgets the flag and st
 
 test('only the search box submit turns recording on — filters, tags and replay never do',()=>{
  const app=code(read('src/library/app.js'));
- const hits=app.match(/startSearch\(\{record:true\}\)/g)||[];
+ const hits=app.split('\n').filter(line=>!line.includes("addEventListener('submit'")&&line.includes('startSearch({record:true})')).length;
+ const submitRecords=app.split('\n').filter(line=>line.includes("addEventListener('submit'")&&line.includes('startSearch({record:true})')).length;
  // 只有两个入口：搜索框回车提交，以及点浮层里的推荐词（后者等同用户在框里敲了那个词）。
  // 其余入口（分类/排序/复选、标签点选、重置筛选、浏览全部、历史回放）一律走默认的不记录。
- assert.equal(hits.length,2,`只允许「搜索框提交」与「推荐词」两处开启记录，实际 ${hits.length} 处`);
- assert.ok(/\$\('#asset-search-form'\)\.addEventListener\('submit'[\s\S]{0,120}startSearch\(\{record:true\}\)/.test(app),
+ assert.equal(hits+submitRecords,2,`只允许「搜索框提交」与「推荐词」两处开启记录，实际 ${hits+submitRecords} 处`);
+ assert.ok(/\$\('#asset-search-form'\)\.addEventListener\('submit'[\s\S]{0,400}startSearch\(\{record:true\}\)/.test(app),
   '开启记录的一处必须是搜索表单的 submit');
  assert.ok(/function pickTerm\(term\)\{[\s\S]{0,200}startSearch\(\{record:true\}\)/.test(app),
   '另一处必须是浮层推荐词的统一入口：它等同用户自己输入关键词');
@@ -117,7 +147,7 @@ test('only the search box submit turns recording on — filters, tags and replay
  for(const [pattern,label] of [
   [/const tag=e\.target\.closest\('\[data-tag\]'\)[\s\S]{0,240}?startSearch\(\);/, '标签点选'],
   [/\$\('#reset-search-filters'\)\.onclick[\s\S]{0,160}?startSearch\(\);/, '重置筛选'],
-  [/\$\('#empty-explore'\)\.onclick[\s\S]{0,180}?startSearch\(\);/, '浏览全部'],
+  [/\$\('#empty-explore'\)\.onclick[\s\S]{0,400}?startSearch\(\);/, '浏览全部'],
  ])assert.ok(pattern.test(app),`${label} 应保持不带 record`);
 });
 
@@ -155,4 +185,21 @@ test('the two popovers are layered and laid out so they cannot cover each other'
  const zOf=text=>Number((text.match(/z-index:(\d+)/)||[])[1]||0);
  assert.ok(zOf(menu)>zOf(pop),
   '平台菜单要压在历史浮层之上：万一两者同时开着，也是菜单可点');
+});
+
+test('island history reuses the AI drawer and keeps normal mode on the wide popover',()=>{
+ const ui=code(read('src/library/search-history.js'));
+ const css=read('src/library/search-island.css');
+ const island=code(read('src/library/search-island.js'));
+ assert.ok(ui.includes("input.closest('[data-search-layout=island]')"),'要按当前搜索布局切换历史浮层形态');
+ assert.ok(ui.includes('pv-island-drawer history-island-drawer'),'岛模式要复用 AI 解析的抽屉结构');
+ assert.ok(ui.includes('pv-island-print history-island-print'),'历史内容要落在纸条内部');
+ assert.ok(ui.includes("const body=expanded?expandedBody:compact;"),'普通模式仍使用原有展开与单行结构');
+ assert.ok(ui.includes("box.addEventListener('history-close',close)"),'切换搜索布局时要主动收起历史纸条');
+ assert.ok(island.includes("doc.getElementById('history-pop')?.dispatchEvent(new CustomEvent('history-close'"),'搜索布局切换后不能保留旧纸条');
+ const esc=island.slice(island.indexOf("doc.addEventListener('keydown'"),island.indexOf("// ⌘/Ctrl+K"));
+ assert.ok(esc.indexOf("if(history&&!history.hidden)")<esc.indexOf("if(!panel.classList.contains('island-open')"),
+  '焦点在纸条内时 Esc 要优先关闭纸条，再收起搜索岛');
+ assert.match(css,/#history-pop\.history-island\{[^}]*padding:0[^}]*background:transparent/s,'岛模式不能保留独立横栏底板');
+ assert.match(css,/#history-pop\.history-island \.pv-island-print\{[^}]*max-height:var\(--history-island-max-height/s,'纸条高度要按岛底剩余空间收口');
 });

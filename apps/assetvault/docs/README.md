@@ -4,6 +4,8 @@
 
 ## 开发与维护
 
+- [工作区统一与恢复点](workspace-unification.md)
+
 - [项目目录与清理清单](project-structure.md)
 - [构建缓存占用与清理命令](build-cleanup.md)
 - [用户数据目录与历史数据迁移](user-data-storage.md)
@@ -29,7 +31,7 @@
 - [ArtStation Marmoset 搜索](artstation-marmoset-search.md)
 - [小猫助手](mascot-assistant.md)
 - [AI 场景助手方案](ai-scene-assistant.md)
-- [AI 桥接：MCP server 与 CLI](ai-bridge.md)
+- [AI 桥接：MCP 模型与媒体搜索、下载及 CLI](ai-bridge.md)
 
 ## 性能与界面
 

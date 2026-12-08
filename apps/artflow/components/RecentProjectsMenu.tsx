@@ -93,6 +93,7 @@ export const RecentProjectsMenu: React.FC<RecentProjectsMenuProps> = ({ t, onOpe
       {open && (
         <div
           data-bp-recent-projects-menu=""
+          data-bp-dock-popup=""
           style={{ backgroundColor: 'var(--ui-bg-color)' }}
           className="absolute left-0 top-12 z-30 w-72 overflow-hidden rounded-[14px] border border-[var(--ui-border)] shadow-xl"
         >

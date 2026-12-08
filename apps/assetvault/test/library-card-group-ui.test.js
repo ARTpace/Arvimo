@@ -13,6 +13,16 @@ test('FBX集合封面接入模型缩略图生成，不把模型当普通图片�
  assert.equal(new URL(image.getAttribute('src'),'http://local').searchParams.get('rel'),'a.FBX');
 });
 
+test('旧导入组英文名在资产库中显示为导入组，不冒充画布画板',()=>{
+ const {document}=parseHTML('<html><body><div id="grid"></div></body></html>');
+ const state={route:'library',filter:'all',options:{cardGroups:[{id:'legacy',type:'album',name:'Board 1 · 导入',children:[]}]},search:'',selected:new Set()};
+ const ui=createCardGroupUI({state,doc:document,localFiles:{entries:()=>[],packages:()=>[]},cardView:{imageUrl:()=>''},findModel:()=>null,esc:String,icon:()=>'',persist(){},render(){},toast(){}});
+ const card=ui.extras()[0];
+ assert.match(card.html,/导入组 1/);
+ assert.doesNotMatch(card.html,/>Board 1</);
+ assert.equal(card.name,'导入组 1');
+});
+
 test('普通模型拖到材质卡生成集合，单击进入后成员可见，返回与解散恢复原卡',async()=>{
  const {document,window}=parseHTML('<html><body><div id="grid"><article data-uid="a"></article><article data-uid="b"></article></div></body></html>');
  const models=[{uid:'a',name:'模型',assetType:'models'},{uid:'b',name:'材质',assetType:'textures'}];

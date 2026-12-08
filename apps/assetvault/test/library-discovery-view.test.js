@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {interleave,combine,statusText,subtitleText,pageInfoNote,loadMoreLabel,describeRequest,feedErrorMessage,discoveryFeedback,discoveryWarningSummary,compactWarnings,SOURCE_LABELS} from '../src/library/discovery-view.js';
+import {interleave,combine,statusText,subtitleText,pageInfoNote,loadMoreLabel,describeRequest,feedErrorMessage,discoveryFeedback,discoveryWarningSummary,compactWarnings,isPictureContinuationWarning,SOURCE_LABELS} from '../src/library/discovery-view.js';
 
 const feed=({rows=[],busy=false,error=false,status='',next=null,pending=[],pages=1,warnings=[],request=null}={})=>({rows,busy,error,status,next,pending,pages,warnings,request,controller:{abort:()=>{}}});
 
@@ -76,6 +76,16 @@ test('a single platform keeps its own wording and category label',()=>{
  assert.ok(art.includes('12 个 Marmoset 作品')&&art.includes('第 3 页'),`实际：${art}`);
  const sketchfab=subtitleText({source:'search',platform:'sketchfab',feeds:{},count:24,pages:1,request:{q:'',category:'characters-creatures'},categories});
  assert.ok(sketchfab.includes('24 个公开模型')&&sketchfab.includes('角色与生物'),`实际：${sketchfab}`);
+});
+
+test('图站可重试续载警告进入灵动岛，不占用普通状态行',()=>{
+ const warning='小红书暂未返回后续推荐内容，可点击重试继续加载。';
+ const picture={url:'https://www.xiaohongshu.com/explore',items:[{}],warning};
+ assert.equal(isPictureContinuationWarning(picture),true);
+ assert.deepEqual(discoveryFeedback({picture}),[]);
+ const other={...picture,warning:'补充检索失败：上游超时'};
+ assert.equal(isPictureContinuationWarning(other),false);
+ assert.deepEqual(discoveryFeedback({picture:other}),['补充检索失败：上游超时']);
 });
 
 test('a link parse says so instead of pretending to be a platform search',()=>{
