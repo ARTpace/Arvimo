@@ -136,6 +136,7 @@ export const ReaderCanvasCard: React.FC<ReaderCanvasCardProps> = ({ element, isS
             increaseTitle={t('更大的字', 'Larger text')}
             canDecrease={canShrink}
             canIncrease={canGrow}
+            value={`${FONT_SIZES[fontIndex]}`}
             onDecrease={() => {
               const next = Math.max(0, fontIndex - 1);
               setFontIndex(next);

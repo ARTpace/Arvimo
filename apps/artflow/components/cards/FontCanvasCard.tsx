@@ -1,11 +1,16 @@
 import React, { useState } from 'react';
 import type { FontElement } from '../../types';
 import { formatBytes } from '../../utils/docUtils';
-import { CardBadge, CARD_TEXT_BTN, cardActionsClass } from './card-ui';
+import { CardBadge, CardStepper, CARD_TEXT_BTN, cardActionsClass } from './card-ui';
 
 interface FontCanvasCardProps {
     element: FontElement;
 }
+
+/** 字号档位：与阅读卡同一套步进控件，保留"预览字体大小"的连续感。 */
+const FONT_SIZE_MIN = 14;
+const FONT_SIZE_MAX = 42;
+const FONT_SIZE_STEP = 2;
 
 const PRESETS = [
     '灵感无限 空间画布 2026',
@@ -32,8 +37,7 @@ export const FontCanvasCard: React.FC<FontCanvasCardProps> = ({ element }) => {
         setSampleText(PRESETS[next]);
     };
 
-    // 皮肤 token：个性强调色可被皮肤覆盖（--bp-card-accent-font），未定义回落全局 accent
-    const accent = 'var(--bp-card-accent-font, var(--bp-accent))';
+    // 字号控件与阅读卡共用 CardStepper：强调色不进控件，留给"当前操作"。
 
     return (
         <div
@@ -88,20 +92,18 @@ export const FontCanvasCard: React.FC<FontCanvasCardProps> = ({ element }) => {
                     <span>{element.fileSize ? formatBytes(element.fileSize) : 'Vector Glyph'}</span>
                 </div>
 
-                {/* Font Size Adjuster */}
-                <div className="flex items-center gap-1.5" {...stopEvents}>
-                    <span className="text-[9px] pointer-events-none" style={{ color: 'var(--bp-text-muted)' }}>字号</span>
-                    <input
-                        type="range"
-                        min={14}
-                        max={42}
-                        step={2}
-                        value={fontSize}
-                        onChange={(e) => setFontSize(parseInt(e.target.value))}
-                        className="w-16 h-1 bg-white/20 rounded appearance-none cursor-pointer"
-                        style={{ accentColor: accent }}
+                {/* Font Size Adjuster — 与阅读卡共用 CardStepper */}
+                <div className="flex items-center" {...stopEvents}>
+                    <CardStepper
+                        label="字号"
+                        decreaseTitle="更小的字"
+                        increaseTitle="更大的字"
+                        canDecrease={fontSize > FONT_SIZE_MIN}
+                        canIncrease={fontSize < FONT_SIZE_MAX}
+                        value={`${fontSize}`}
+                        onDecrease={() => setFontSize(size => Math.max(FONT_SIZE_MIN, size - FONT_SIZE_STEP))}
+                        onIncrease={() => setFontSize(size => Math.min(FONT_SIZE_MAX, size + FONT_SIZE_STEP))}
                     />
-                    <span className="text-[9px] font-mono pointer-events-none w-4" style={{ color: accent }}>{fontSize}</span>
                 </div>
             </div>
         </div>

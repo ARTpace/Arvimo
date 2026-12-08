@@ -48,7 +48,8 @@ export const CardFooter: React.FC<{ revealed?: boolean; children?: React.ReactNo
   </footer>
 );
 
-/** 字号步进器：一组胶囊，替代两个独立的方形按钮。 */
+/** 字号步进器：一组胶囊，替代两个独立的方形按钮。
+ *  传 `value` 时中间多一格数值 —— 字体卡和阅读卡共用同一个控件，别各画一套。 */
 export const CardStepper: React.FC<{
   label: string;
   onDecrease: () => void;
@@ -57,7 +58,8 @@ export const CardStepper: React.FC<{
   canIncrease: boolean;
   decreaseTitle?: string;
   increaseTitle?: string;
-}> = ({ label, onDecrease, onIncrease, canDecrease, canIncrease, decreaseTitle, increaseTitle }) => (
+  value?: string;
+}> = ({ label, onDecrease, onIncrease, canDecrease, canIncrease, decreaseTitle, increaseTitle, value }) => (
   <div className="flex h-6 shrink-0 items-center overflow-hidden rounded-md border" style={{ borderColor: 'var(--bp-border)' }}>
     <button
       type="button"
@@ -67,6 +69,16 @@ export const CardStepper: React.FC<{
       aria-label={`${label} −`}
       className="grid h-full w-6 place-items-center text-[11px] font-semibold leading-none transition-colors hover:bg-white/10 disabled:opacity-30 disabled:hover:bg-transparent"
     >A−</button>
+    {value !== undefined && (
+      <>
+        <span className="h-3 w-px shrink-0" style={{ background: 'var(--bp-border)' }} aria-hidden="true" />
+        <span
+          className="grid h-full min-w-[22px] place-items-center px-1 text-[10px] font-medium leading-none tabular-nums"
+          style={{ color: 'var(--bp-text-primary)' }}
+          aria-live="polite"
+        >{value}</span>
+      </>
+    )}
     <span className="h-3 w-px shrink-0" style={{ background: 'var(--bp-border)' }} aria-hidden="true" />
     <button
       type="button"
