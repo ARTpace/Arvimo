@@ -2243,6 +2243,9 @@ syncSelectionUI=()=>{
   if(label&&visible)button.textContent=`${label} (${count})`;
  };
  show('#send-to-canvas-selected',count>0&&!trash,'发送到画布');
+ // 在画板里选中资产时，最直接的出口是「从画板移出」：以前只有右键菜单里那颗，
+ // 批量选中后反而只能看到「移入回收站」，很容易被当成"只能删掉"。
+ show('#remove-from-collection',count>0&&!trash&&!!boardHub?.store.activeId,'从画板移出');
  show('#delete-selected',count>0&&!trash,'移入回收站');
  show('#restore-selected',count>0&&trash,'恢复到资产库');
  show('#purge-selected',count>0&&trash,'彻底删除记录');
@@ -2911,6 +2914,13 @@ $('#load-more').onclick=()=>more({more:true});$('#load-all').onclick=()=>more({m
  const handleSelectionAction=action=>()=>Promise.resolve(action([...state.selected])).catch(error=>toast(error.message));
  $('#delete-selected')?.addEventListener('click',handleSelectionAction(removeAssetCard));
  $('#send-to-canvas-selected')?.addEventListener('click',handleSelectionAction(sendToCanvas));
+ // 只解除「属于这个画板」的关系：走 picker 的 remove 分支（当前画板直接移出，资产本体不动）。
+ $('#remove-from-collection')?.addEventListener('click',()=>{
+  if(!boardHub?.store.activeId||!state.selected.size)return;
+  const uids=[...ownedSelection(state.selected,false)];
+  if(!uids.length)return;
+  Promise.resolve(boardHub.pickBoards(uids,{mode:'remove'})).catch(error=>toast(error.message));
+ });
  $('#restore-selected')?.addEventListener('click',handleSelectionAction(restoreAssetCards));
  $('#purge-selected')?.addEventListener('click',handleSelectionAction(purgeAssetCards));
  bindLibraryShortcuts({enabled:()=>state.route==='library',getBindings:()=>state.options.libraryShortcuts||{},commands:{
