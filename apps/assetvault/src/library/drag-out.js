@@ -15,7 +15,7 @@
 //
 // 还没导出到本地的 3D 资产也让它拖：这时只有一段文字格式，但落点窗口照样认得出来，
 // 松手后自动开始下载，下完再导入到刚才那个软件里。
-import {createDragPayload} from './drag-payload.js';
+import {createDragPayload, MAX_DRAG_FILES} from './drag-payload.js';
 
 /** exe 名（小写，含 .exe）→ 导出目标 id。查不到就是拖到了不归我们管的软件。 */
 const EXE_TARGETS = [
@@ -117,6 +117,34 @@ export function setupDragOut({toast, jobs, download, send, targetById,
   let sequence = 0;
   let suppressClickUntil = 0;
   let busy = false;
+
+  /** 当前选中的卡片（框选 / Ctrl / Shift / 长按都只改 .selected 与复选框）。 */
+  const selectedCards = () => [...(document.getElementById('grid')?.querySelectorAll('.model-card.selected') || [])];
+
+  /**
+   * 从「已选中的卡片」上起拖就要整组拖走（资源管理器口径）：按下点在选中项里、
+   * 选中项 ≥2 张时，把每张卡的可拖描述拼成一批；否则还是只拖按下的那一张。
+   * 起拖时把选中集合冻进 press，拖动过程中别跟着变化。
+   */
+  function sourceForPress(target, primary) {
+    if (!primary?.uid) return primary;
+    const card = target?.closest?.('.model-card');
+    if (!card || !card.classList?.contains?.('selected')) return primary;
+    const cards = selectedCards();
+    if (cards.length < 2) return primary;
+    const items = [];
+    for (const each of cards) {
+      const described = payload.describeCard(each);
+      if (described?.items?.length) items.push(...described.items);
+      if (items.length >= MAX_DRAG_FILES) break;
+    }
+    if (items.length < 2) return primary;
+    return {
+      uid: primary.uid,
+      label: `${primary.label} 等 ${cards.length} 项`,
+      items: items.slice(0, MAX_DRAG_FILES),
+    };
+  }
 
   function resetPress() {
     releaseCapture();
@@ -252,7 +280,7 @@ export function setupDragOut({toast, jobs, download, send, targetById,
     const target = event.target;
     // 卡片上的按钮（下载 / 导出 / 预览热区）按下去就是按钮，别抢。
     if (target?.closest?.(NO_DRAG)) return;
-    const source = payload.sourceOf(target);
+    const source = sourceForPress(target, payload.sourceOf(target));
     if (!source) return;
     // 页面内落点（画板 / 以图搜图）成立时让位给站内拖放；按住 Alt 强制拖出到外部软件。
     // internalDropOf 给的是「这一次按下」的判断（如 Shift + 拖到画板卡），
@@ -271,7 +299,9 @@ export function setupDragOut({toast, jobs, download, send, targetById,
       try { target.setPointerCapture(event.pointerId);press.captureTarget=target; } catch { /* 目标已卸载 */ }
     }
     // 按下即预热。资产卡只是本地路径换算，几十毫秒就绪；图站原图要落盘，等指针真移动了再算。
-    payload.warm(target, {delay: source.items?.[0]?.type === 'asset' ? 0 : 120});
+    // 整组拖时直接按这一批 items 预热，别只热按下的那一张。
+    if (source.items.length > 1) void payload.resolve(source.items).catch(() => {});
+    else payload.warm(target, {delay: source.items?.[0]?.type === 'asset' ? 0 : 120});
   }
 
   function onPointerMove(event) {

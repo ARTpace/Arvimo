@@ -100,11 +100,8 @@ export function createDragPayload({packages = () => [], post = defaultPost, warm
   const cache = new Map();
   let warmTimer = null;
 
-  function sourceOf(target) {
-    if (target?.closest?.('[data-preview-pan]')) return null;
-    const preview = target?.closest?.('.local-gallery-photo[data-drag-url], .local-gallery-photo[data-drag-root]');
-    if (preview) return previewSource(preview);
-    const card = target?.closest?.('.model-card');
+  /** 一张卡（已定位到 .model-card 元素本身）能拖出什么。整组拖时按卡片逐个取。 */
+  function describeCard(card) {
     if (!card) return null;
     for (const source of CARD_SOURCES) {
       if (!source.match(card)) continue;
@@ -112,6 +109,15 @@ export function createDragPayload({packages = () => [], post = defaultPost, warm
       if (described) return described;
     }
     return null;
+  }
+
+  function sourceOf(target) {
+    if (target?.closest?.('[data-preview-pan]')) return null;
+    const preview = target?.closest?.('.local-gallery-photo[data-drag-url], .local-gallery-photo[data-drag-root]');
+    if (preview) return previewSource(preview);
+    const card = target?.closest?.('.model-card');
+    if (!card) return null;
+    return describeCard(card);
   }
 
   /** 描述 → 绝对路径。同一批描述复用同一个 Promise：预热与真正拖拽只回源一次。 */
@@ -150,5 +156,5 @@ export function createDragPayload({packages = () => [], post = defaultPost, warm
     void resolve(source.items).catch(() => {});
   }
 
-  return {sourceOf, resolve, warm, prefetch, cancelWarm};
+  return {sourceOf, describeCard, resolve, warm, prefetch, cancelWarm};
 }

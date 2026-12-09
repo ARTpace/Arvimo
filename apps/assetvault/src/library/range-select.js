@@ -128,6 +128,9 @@ export function createRangeSelect({grid, state, renderGrid = () => {}, onSelecti
   function startHold(event){
     cancelHold();releaseHeldClick();
     if(event.button!==0||event.isPrimary===false||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return;
+    // 鼠标没有「长按」这个语言：桌面端靠单击/Ctrl/Shift/框选就够，按住不动反而容易被
+    // 误判成多选，还会和拖出抢同一次按下。长按只留给触屏（pointerType === 'touch'）。
+    if(event.pointerType==='mouse')return;
     const card=selectableCard(event.target);
     if(!card||selectionMode)return;
     hold={card,id:event.pointerId,x:event.clientX,y:event.clientY,timer:0};

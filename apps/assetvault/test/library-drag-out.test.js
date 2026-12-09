@@ -43,13 +43,13 @@ function fakeCard(uid) {
 }
 
 /** 装一次最小 window/document，返回派发事件的工具。 */
-function mount({post, jobs = () => [], download = async () => {}, deferNativeDrag} = {}) {
+function mount({post, jobs = () => [], download = async () => {}, deferNativeDrag, selected = () => []} = {}) {
   const handlers = new Map();
   const calls = [];
   const classList = new Set();
   const document = {
     documentElement: {classList: {add: name => classList.add(name), remove: (...names) => names.forEach(n => classList.delete(n))}},
-    getElementById: () => null,
+    getElementById: id => (id === 'grid' ? {querySelectorAll: () => selected()} : null),
     addEventListener(type, handler) { handlers.set(type, handler); },
     removeEventListener(type) { handlers.delete(type); },
   };
@@ -199,8 +199,7 @@ test('长按进入多选后取消待拖出状态，继续移动不触发系统�
   }finally{h.teardown();}
 });
 
-test('解析好的路径会被缓存，同一张卡第二次拖不再回源', async () => {
-  let hits = 0;
+test('解析好的路径会被缓存，同一张卡第二次拖不再回源', async () => {  let hits = 0;
   const card = fakeCard('e'.repeat(32));
   const target = fakeTarget({card});
   const {fire, calls, teardown} = mount({post: async () => { hits += 1; return {files: ['H:/x.png']}; }});
@@ -214,4 +213,46 @@ test('解析好的路径会被缓存，同一张卡第二次拖不再回源', as
     assert.equal(hits, 1, '缓存 30 秒内同一批描述只解析一次');
     assert.equal(calls.length, 2);
   } finally { teardown(); }
+});
+
+/** 带 .selected 的卡片：框选 / Ctrl / Shift 只改这两个标记。 */
+function selectedCard(uid) {
+  const card = fakeCard(uid);
+  card.classList = {contains: name => name === 'selected'};
+  return card;
+}
+
+test('从已选中的卡片起拖走整组，从没选中的卡起拖只拖一张', async () => {
+  const a = selectedCard('a'.repeat(32));
+  const b = selectedCard('b'.repeat(32));
+  const posted = [];
+  const group = mount({
+    selected: () => [a, b],
+    post: async items => { posted.push(items); return {files: ['H:/packs/foo/01.png', 'H:/packs/foo/02.png']}; },
+  });
+  try {
+    const target = fakeTarget({card: a});
+    group.fire('pointerdown', {target});
+    group.fire('pointermove', {target, clientX: 40});
+    await flush();
+    assert.equal(posted[0].length, 2, '按下点在选中项里，要把整组的 item 一起解析');
+    const drag = group.calls.find(call => call.name === 'start_file_drag');
+    assert.ok(drag, '应发起一次系统拖放');
+    assert.equal(drag.args.files.length, 2, '交给 Rust 的应是整组的全部文件');
+    assert.equal(drag.args.text, '', '有文件时仍只发布文件格式');
+  } finally { group.teardown(); }
+
+  const lonely = fakeCard('c'.repeat(32)); // 未选中
+  const single = [];
+  const solo = mount({
+    selected: () => [a, b],
+    post: async items => { single.push(items); return {files: ['H:/packs/foo/01.png']}; },
+  });
+  try {
+    const target = fakeTarget({card: lonely});
+    solo.fire('pointerdown', {target});
+    solo.fire('pointermove', {target, clientX: 40});
+    await flush();
+    assert.equal(single[0].length, 1, '没选中的卡起拖只拖这一张');
+  } finally { solo.teardown(); }
 });
