@@ -281,6 +281,10 @@ export function selectionMenuItems({count, trash, onTrash, onRestore, onPurge, o
 export function packageMenuItems(ctx) {
   const {pkg, canRegister, notify = () => {}} = ctx;
   const key = `${pkg?.root}|${pkg?.rel}`;
+  // 图集不是要登记的素材包：自定义子类与 info.json 登记对它没意义，别塞进菜单；
+  // 已在画板里时也只留「从画板移出」，不重复出现「从合集移出」。
+  const isAlbum = pkg?.category === 'images';
+  const inBoard = !!ctx.inBoard;
   const open = [
     {icon: 'eye', label: '打开素材包', run: ctx.onPreview || (() => clickInside(ctx.card, '.preview-hit'))},
     ctx.onAlbumBoard && {icon:'layers',label:'图集加入合集…',run:()=>ctx.onAlbumBoard()},
@@ -288,14 +292,14 @@ export function packageMenuItems(ctx) {
     pkg?.remote && {icon: 'download', label: '下载原图', run: () => ctx.onPackageAction?.(key, 'fetch')},
     // 素材包的 rel 就是它在磁盘上的目录：直接让资源管理器打开这个目录。
     ctx.onReveal && {icon: 'folder', label: '打开所在文件夹', run: () => ctx.onReveal()},
-    ctx.onCustomCategory && {icon:'layers',label:'归入自定义子类…',run:()=>ctx.onCustomCategory()},
+    !isAlbum && ctx.onCustomCategory && {icon:'layers',label:'归入自定义子类…',run:()=>ctx.onCustomCategory()},
   ];
   const organize = [
     // 图集 / 素材包也能进画板（图集加入合集…），所以必须给同一条出口：
     // 成员 uid 由调用方算（图集整包 = 一条引用 uid，拆开的图集 = 每个成员 uid）。
-    ctx.inBoard && ctx.boardUids?.length && ctx.onBoardRemove && {icon: 'minus', label: '从画板移出', run: () => ctx.onBoardRemove(ctx.boardUids)},
-    ctx.onGroupSplit && {icon: 'minus', label: '从合集移出', run: () => ctx.onGroupSplit()},
-    canRegister && {icon: 'tag', label: '登记 info.json', run: () => ctx.onPackageAction?.(key, 'register')},
+    inBoard && ctx.boardUids?.length && ctx.onBoardRemove && {icon: 'minus', label: '从画板移出', run: () => ctx.onBoardRemove(ctx.boardUids)},
+    !inBoard && ctx.onGroupSplit && {icon: 'minus', label: '从合集移出', run: () => ctx.onGroupSplit()},
+    !isAlbum && canRegister && {icon: 'tag', label: '登记 info.json', run: () => ctx.onPackageAction?.(key, 'register')},
     pkg?.rel && {icon: 'link', label: '复制路径', run: () => copyText(pkg.rel).then(ok => notify(ok ? '路径已复制' : '复制失败，请手动复制'))},
   ];
   const danger = [
