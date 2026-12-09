@@ -383,7 +383,9 @@ export function createRangeSelect({grid, state, renderGrid = () => {}, onSelecti
     doc.addEventListener('pointerup', finish, true);
     doc.addEventListener('pointerout', event => {
       if(!event.relatedTarget)cancelHold();
-      if (session && !event.relatedTarget) cleanup();
+      // 指针离开本文档（划到画布 iframe、拖到窗口外）时收不到 pointerup：
+      // 已经画出来的框要按当前命中提交，不能整段白做。
+      if (session && !event.relatedTarget) finish();
     }, true);
 
     win.addEventListener('pointercancel', () => { if (session) cleanup(); });

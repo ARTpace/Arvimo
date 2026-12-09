@@ -249,8 +249,6 @@ export function setupDragOut({toast, jobs, download, send, targetById,
     if (event.pointerType === 'mouse' && (event.buttons & 1) === 0) return;
     // 按住 Alt 是「从卡片上起框选」的入口，别在这里抢成拖出。
     if (event.altKey) return;
-    // 已经进入多选模式（长按成立）：这一轮操作是选卡片，不是拖出。
-    if (document.body?.hasAttribute?.('data-selection-mode')) return;
     const target = event.target;
     // 卡片上的按钮（下载 / 导出 / 预览热区）按下去就是按钮，别抢。
     if (target?.closest?.(NO_DRAG)) return;
