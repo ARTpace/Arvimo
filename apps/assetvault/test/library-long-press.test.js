@@ -60,3 +60,25 @@ test('library clicks select and a double-click previews once',t=>{
  f.fire(f.document.getElementById('favorite'),'click',{detail:1});
  assert.equal(f.stats().opens,1);
 });
+
+test('鼠标长按不再进多选，长按只留给触屏',t=>{
+ const f=fixture(t);
+ f.fire(f.card,'pointerdown',{pointerType:'mouse'});f.tick(600);
+ assert.equal(f.state.selected.size,0,'鼠标按住不动不该被当成多选');
+ assert.equal(f.card.hasAttribute('data-long-press'),false);
+ f.fire(f.card,'pointerup');
+ f.fire(f.card,'pointerdown',{pointerType:'touch'});f.tick(600);
+ assert.deepEqual([...f.state.selected],['a'],'触屏长按仍进多选');
+});
+
+test('Shift 再点已整段选中的卡撤掉这一段，点未选中的卡仍整段加选',t=>{
+ const f=fixture(t,()=>{}),cover=f.document.getElementById('cover');
+ f.fire(cover,'click',{detail:1});
+ f.fire(f.second,'click',{detail:1,shiftKey:true});
+ assert.deepEqual([...f.state.selected],['a','b'],'Shift 点未选中的卡整段加选');
+ f.fire(cover,'click',{detail:1,shiftKey:true});
+ assert.equal(f.state.selected.size,0,'Shift 再点回已选中的一端应把这一段撤掉');
+ f.fire(cover,'click',{detail:1});
+ f.fire(f.second,'click',{detail:1,shiftKey:true});
+ assert.deepEqual([...f.state.selected],['a','b']);
+});

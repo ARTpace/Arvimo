@@ -3535,6 +3535,8 @@ html.native-drag.drag-out-active *{cursor:grabbing!important;user-select:none!im
 /* 「来源 / 分类」面板与网格框选：前者复用 fv-* 弹层，后者只在拖动期加 class。 */
 #grid{position:relative}
 .rs-box{position:fixed;z-index:60;border:1.5px solid #C9F581;background:rgba(201,245,129,.14);box-shadow:0 0 0 1px rgba(201,245,129,.35),inset 0 0 22px rgba(201,245,129,.1);border-radius:4px;pointer-events:none}
+/* 框选跟随计数：贴在框右下角，拖动中就知道这一下命中几张。 */
+.rs-box-count{position:absolute;right:4px;bottom:4px;padding:2px 7px;border-radius:6px;background:rgba(14,20,16,.82);border:1px solid rgba(201,245,129,.45);color:#d8f7a8;font:600 11px/1.5 'Segoe UI',system-ui,sans-serif;letter-spacing:.02em;white-space:nowrap;pointer-events:none}
 /* @card-style asset-card/part-253 */
 /* 已选中（松手后）：描边常驻，比原来那点淡绿清楚得多。 */
 /* @card-style asset-card/part-254 */

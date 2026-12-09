@@ -91,6 +91,7 @@ export function createRangeSelect({grid, state, renderGrid = () => {}, onSelecti
   let session = null;          // {x, y, additive, surface}
   let pointer = {x: 0, y: 0};  // 当前指针（自动滚动时指针不动，要靠它重算）
   let box = null;
+  let boxCount = null;
   let dragging = false;
   let raf = 0;
   let suppressClick = false;
@@ -149,6 +150,7 @@ export function createRangeSelect({grid, state, renderGrid = () => {}, onSelecti
     if (raf) { cancelAnimationFrame(raf); raf = 0; }
     box?.remove();
     box = null;
+    boxCount = null;
     doc.body.classList.remove('rs-dragging');
     // 用 data 属性而不是 class：瀑布流的 MutationObserver 只盯 class 变化，
     // 框选时每帧给几十张卡切 class 会把整块网格重排一遍，卡片看起来在闪、还在互相挤位置。
@@ -193,9 +195,25 @@ export function createRangeSelect({grid, state, renderGrid = () => {}, onSelecti
     box.style.height = `${bottom - top}px`;
     ensureSnapshot();
     const shift = snapScroll - (session.surface?.scrollTop || 0);
+    let hits = 0;
     for (const entry of snapshot) {
       const hit = entry.l < right && entry.r > left && entry.t + shift < bottom && entry.b + shift > top;
       if (hit !== entry.card.hasAttribute('data-rs-hit')) entry.card.toggleAttribute('data-rs-hit', hit);
+      if (hit) hits += 1;
+    }
+    // 框里到底框住了几张，得跟着框一起动 —— 只有底部计数条的话，手还在拖的时候
+    // 根本不知道这一下能选中多少，容易一直框过头再回退。
+    if (hits) {
+      if (!boxCount) {
+        boxCount = doc.createElement('span');
+        boxCount.className = 'rs-box-count';
+        box.appendChild(boxCount);
+      }
+      const text = `${hits} 项`;
+      if (boxCount.textContent !== text) boxCount.textContent = text;
+    } else if (boxCount) {
+      boxCount.remove();
+      boxCount = null;
     }
   }
 
@@ -249,7 +267,13 @@ export function createRangeSelect({grid, state, renderGrid = () => {}, onSelecti
       if(event.detail>1)return;
       if(event.shiftKey&&anchor){
         const list=uids(),from=list.indexOf(anchor),to=list.indexOf(uid);
-        if(from>=0&&to>=0)for(const value of list.slice(Math.min(from,to),Math.max(from,to)+1))state.selected.add(value);
+        if(from>=0&&to>=0){
+          const range=list.slice(Math.min(from,to),Math.max(from,to)+1);
+          // Shift 点在「已经整段选中」的卡上 = 把 anchor→这张这一段原路撤掉：
+          // 连选连过头了不用切 Ctrl 一张张点。点没选中的卡仍是整段加选。
+          const undo=state.selected.has(uid)&&range.every(value=>state.selected.has(value));
+          for(const value of range){if(undo)state.selected.delete(value);else state.selected.add(value);}
+        }
       }else if(selectionMode||event.ctrlKey||event.metaKey){
         if(state.selected.has(uid))state.selected.delete(uid);else state.selected.add(uid);
       }else{
