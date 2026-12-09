@@ -1102,7 +1102,11 @@ function cardContextItems(card){
    // 图集进画板有两条路：整包一条「图集引用」uid，或拆成每个成员 uid 加进去。
    // 移出要把两条都覆盖到，所以这里把「包本身的 uid + 已生成成员 uid」合成一份。
    boardUids:(()=>{
-    const list=/^[a-f0-9]{32}$/i.test(pkg.uid||'')?[pkg.uid]:[];
+    // 画板里的图集是按「图集引用」资产渲染的，真正登记在画板上的是卡片自己的 data-uid；
+    // pkg.uid 只对应登记过的素材包，legacyAlbumMembers 只对应旧版整包导入的成员。
+    const own=card.dataset.uid||'';
+    const list=/^[a-f0-9]{32}$/i.test(own)?[own]:[];
+    if(/^[a-f0-9]{32}$/i.test(pkg.uid||'')&&!list.includes(pkg.uid))list.push(pkg.uid);
     list.push(...legacyAlbumMembers(pkg,state.models,state.options.albumMemberUids));
     return [...new Set(list)];
    })(),
