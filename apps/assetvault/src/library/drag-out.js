@@ -35,8 +35,9 @@ const DRAGGABLE = '.model-card[data-uid],.model-card[data-package],.model-card[d
  *  唯一的例外是封面上的 `.preview-hit` —— 它铺满整张图，若也排除，资产卡就再也按不到图上了；
  *  点它仍然是点（我们从不取消 pointerdown），只有移过阈值才算拖。 */
 const NO_DRAG = 'button:not(.preview-hit),a,input,select,textarea,label,[data-no-drag]';
-/** 位移超过这个距离才算拖；低于它一律当点击，别让点卡片变成拖拽。 */
-const DRAG_THRESHOLD = 5;
+/** 位移超过这个距离才算拖；低于它一律当点击，别让点卡片变成拖拽。
+ *  与 range-select 的框选阈值保持同一个数：同一个位移在两边必须是同一个结论。 */
+const DRAG_THRESHOLD = 4;
 /** 已经判定为拖拽后，最多等这么久把路径解析出来（手一直按着，系统拖放还能接上）。 */
 const RESOLVE_LIMIT = 4000;
 
@@ -246,6 +247,10 @@ export function setupDragOut({toast, jobs, download, send, targetById,
   function onPointerDown(event) {
     if (event.button !== 0 || busy) return;
     if (event.pointerType === 'mouse' && (event.buttons & 1) === 0) return;
+    // 按住 Alt 是「从卡片上起框选」的入口，别在这里抢成拖出。
+    if (event.altKey) return;
+    // 已经进入多选模式（长按成立）：这一轮操作是选卡片，不是拖出。
+    if (document.body?.hasAttribute?.('data-selection-mode')) return;
     const target = event.target;
     // 卡片上的按钮（下载 / 导出 / 预览热区）按下去就是按钮，别抢。
     if (target?.closest?.(NO_DRAG)) return;

@@ -9,22 +9,43 @@
 // 纪律：拖动期间只在 DOM 上加高亮 class，绝不调 renderGrid() —— 网格是增量绘制的，
 // 一重绘节点就换了，框选几何会跟着乱。pointerup 才把命中集合提交给 state.selected。
 // 选择真值始终只有 state.selected 这一份，和「全选 / 批量整理 / 加入画板」共用。
-const THRESHOLD = 5;
+const THRESHOLD = 4;
 /** 拖到滚动容器上下边缘多少像素内开始自动滚动，以及每帧最多滚多少。 */
 const EDGE = 64;
 const MAX_SPEED = 26;
-/** 卡片：按住是拖动卡片本身，不是框选起点。 */
-const CARD = '.model-card,.local-file-card,.bd-card,.local-gallery-photo,.local-gallery-thumb,.cv-img';
-/** 真控件：按下去要留给它自己（点按钮 / 拖滑块 / 选文本）。 */
-const CONTROL = 'button,a,input,select,textarea,label,[contenteditable="true"],[contenteditable=""],[role="button"],[role="slider"],[data-action]';
-/** 资产区里不属于「资产展示」的区块：检索面板、命令条、画板区、面包屑、页脚、空状态、筛选抽屉。 */
-const BLOCKED = '.search-sticky,#content-kind-tabs,.search-panel,#local-toolbar,.library-heading,.discovery-controls,.bd-deck,.bd-crumb,.gallery-footer,#empty,#selection-bar,.filter-drawer,.filter-rows,#sidebar,.sidebar,dialog,#downloads-view,#canvas-view';
+/**
+ * 卡片：按住是拖动卡片本身（拖出到软件 / 打开画板），不是框选起点。
+ * 这里必须覆盖所有卡型 + 网格里带这些数据属性的节点 —— 少列一种，那种卡周围的
+ * 缝隙就会被判成空白，框选从那里起手（用户感知是「框选和拖卡片打架」）。
+ */
+const CARD = '.model-card,.local-file-card,.bd-card,.board-card,.local-gallery-photo,.local-gallery-thumb,.cv-img,[data-file],[data-package],[data-uid]';
+/**
+ * 真控件：按下去要留给它自己（点按钮 / 拖滑块 / 选文本）。
+ * 只留「真的会消费这个手势」的节点。以前把 label / [role="button"] / [data-action]
+ * 也列进来，结果是卡片外侧的包裹层、分组标题上的小控件整片拒绝起框。
+ */
+const CONTROL = 'button:not(.preview-hit),a,input,select,textarea,[contenteditable="true"],[contenteditable=""],[role="slider"]';
+/**
+ * 资产展示区之外的容器：这些不是资产，按下去不该起框。
+ * 收窄到「真的压在整个资产区上」的几块 —— 页脚、空态、面包屑、分组标题这些
+ * 要么本身就是地面，要么里面还有可框的空白，不能再整体拒绝。
+ */
+const BLOCKED = '.search-sticky,#content-kind-tabs,.search-panel,#local-toolbar,.discovery-controls,.filter-drawer,.filter-rows,#sidebar,.sidebar,dialog,#downloads-view,#canvas-view';
 
-/** 仅允许在网格及其下方空白开始框选；顶部留白也不属于资产操作区。 */
-export function rangeSelectionArea(target,grid,y){
-  if(!target?.closest||target.closest(CARD)||target.closest(CONTROL)||target.closest(BLOCKED))return false;
+/**
+ * 能否在这里起框：起点在资产区里、不在卡片上、不在真控件上、不在固定工具条里。
+ *
+ * 2026-12 调整：不再要求 `y >= 网格顶边` —— 那条线把「固定栏到底第一排卡之间」
+ * 的整条内边距都判成禁区（缩略图小、留白多时特别明显）。现在只挡固定栏本身：
+ * 指针在搜索栏底边以左/以上才不算资产区。
+ *
+ * 卡片上按 Alt 再拖 = 从卡片上开始框选（应急入口；卡片本身仍然是「按住就拖」）。
+ */
+export function rangeSelectionArea(target,grid,y,altKey=false){
+  if(!target?.closest||target.closest(CONTROL)||target.closest(BLOCKED))return false;
+  if(!altKey&&target.closest(CARD))return false;
   const sticky=grid.ownerDocument?.querySelector('.search-sticky');
-  const top=Math.max(grid.getBoundingClientRect().top,sticky&&!sticky.hidden?sticky.getBoundingClientRect().bottom:0);
+  const top=sticky&&!sticky.hidden?sticky.getBoundingClientRect().bottom:0;
   return y>=top;
 }
 
@@ -295,10 +316,11 @@ export function createRangeSelect({grid, state, renderGrid = () => {}, onSelecti
       if (session || event.button !== 0) return;
       const target = event.target;
       if (!target?.closest) return;
-      if(!rangeSelectionArea(target,grid,event.clientY))return;
+      if(!rangeSelectionArea(target,grid,event.clientY,event.altKey))return;
       // 卡片上按住 = 拖卡片（拖出到软件 / 打开画板），不抢。
-      if (target.closest(CARD)) return;
-      // 真控件、命令条、画板区、页脚、抽屉：都不是框选的地盘。
+      // 例外：按住 Alt 是有意从卡片上起框（卡片被整片铺满、周围没空白时的唯一入口）。
+      if (target.closest(CARD) && !event.altKey) return;
+      // 真控件、固定工具条、抽屉：都不是框选的地盘。
       if (target.closest(CONTROL) || target.closest(BLOCKED)) return;
       // 画布页（iframe）里一律不接管。
       if (onCanvas()) return;
