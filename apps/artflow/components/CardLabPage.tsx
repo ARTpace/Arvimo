@@ -256,7 +256,7 @@ export const CardLabPage: React.FC<CardLabPageProps> = ({onClose}) => {
                                     <p>样式：{entry.styles}</p>
                                 </div>
                                 <div
-                                    className="grid place-items-center rounded-lg border border-dashed border-white/10 p-4"
+                                    className="grid place-items-center rounded-lg border border-solid border-white/[0.06] p-4"
                                     style={{background: 'var(--bp-canvas-bg, #111827)'}}
                                 >
                                     <div style={{width, height}}>

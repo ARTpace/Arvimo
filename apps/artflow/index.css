@@ -397,21 +397,14 @@ select optgroup {
   border-radius: 50%;
   background: var(--bp-accent, #4f8cff);
 }
-/* ── 卡片 hover 微亮描边 ───────────────────────────────────────────────────
-   鼠标悬到卡片上时给一条很淡的强调色内描边，提示"这块可操作"；用 outline 而不是
-   box-shadow，因为各卡片的内联 boxShadow 各写了一套投影，改它会把层次打乱。
-   已选中的卡片不叠加（选中框本身就是强调色，再描一圈会糊）。 */
-.bp-canvas-card {
-  transition: outline-color 140ms ease;
-  outline: 1px solid transparent;
-  outline-offset: -1px;
-}
-.bp-canvas-card:hover {
-  outline-color: color-mix(in srgb, var(--bp-accent, #4f8cff) 42%, transparent);
-}
-[data-card-selected] .bp-canvas-card:hover,
-[data-card-selected].bp-canvas-card:hover {
-  outline-color: transparent;
+/* ── 卡片 hover：只改边框颜色，不再叠 outline 环 ──────────────────────────
+   以前 hover 在边框内侧又叠了一条 1px 的 outline（offset -1）。边框本来就在同一条线上，
+   两条线一旦落在半像素（卡片缩放、非整数宽度、120%/150% 系统缩放）就会互相啃掉一段，
+   看起来就是"卡片的边线断断续续"。hover 用边框变色表达就够，不额外画第二圈。 */
+.bp-canvas-card,
+.bp-canvas-card:focus,
+.bp-canvas-card:focus-visible {
+  outline: none !important;
 }
 /* ── 画布顶部拖拽条 ───────────────────────────────────────────────────────
    贴画布上沿的一条 10px 命中带：平时完全透明、什么都不挡；鼠标进来才浮出一条
