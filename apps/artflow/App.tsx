@@ -12,6 +12,7 @@ import React, { useState, useRef, useCallback, useEffect, useMemo } from 'react'
 import { Toolbar } from './components/Toolbar';
 import { Loader } from './components/Loader';
 import { CanvasSettings } from './components/CanvasSettings';
+import { CardLabPage } from './components/CardLabPage';
 import { LayerPanel } from './components/LayerPanel';
 import { BoardPanel } from './components/BoardPanel';
 import { ContextMenu } from './components/ContextMenu';
@@ -311,6 +312,8 @@ const App: React.FC = () => {
     const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [isSettingsPanelOpen, setIsSettingsPanelOpen] = useState(false);
+    // 卡片实验室：把每类卡片单独拎出来调样式，不建工程也不往画布塞测试元素。
+    const [isCardLabOpen, setIsCardLabOpen] = useState(false);
     const [requestedSettingsSectionId, setRequestedSettingsSectionId] = useState<string | null>(null);
     // 悬浮扩展面板宿主（主题工作台 / 插件管理）：非模态、可拖拽，背景界面实时可见。
     const [isPanelHostOpen, setIsPanelHostOpen] = useState(false);
@@ -1303,6 +1306,11 @@ const App: React.FC = () => {
                 e.preventDefault();
                 handleSaveProjectClick();
             }
+            // 卡片实验室：Ctrl/Cmd+Shift+L 开关，Esc 关闭。只在没有输入焦点时响应组合键。
+            if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'l' || e.key === 'L')) {
+                e.preventDefault();
+                setIsCardLabOpen(value => !value);
+            }
         };
         window.addEventListener('keydown', handleKeyDown);
         return () => window.removeEventListener('keydown', handleKeyDown);
@@ -1483,6 +1491,7 @@ const App: React.FC = () => {
         referenceMenuItem('文字注释','Text note','create',() => handleSetActiveTool('text')),
         referenceMenuItem('自由绘制','Draw','create',() => handleSetActiveTool('draw')),
         referenceMenuItem('操作帮助','Help','workspace',() => setIsReferenceHelpOpen(true)),
+        referenceMenuItem('卡片实验室','Card lab','workspace',() => setIsCardLabOpen(true),true,'Ctrl+Shift+L'),
         referenceMenuItem('图层列表','Layers','workspace',() => handleToggleSidePanel('layers')),
         referenceMenuItem('设置','Settings','workspace',() => setIsSettingsPanelOpen(true)),
         referenceMenuItem('适配全部内容','Fit all','canvas',handleFitCanvas,elements.length > 0),
@@ -2146,6 +2155,8 @@ const App: React.FC = () => {
             )}
             {isLoading && <Loader progressMessage={progressMessage} />}
             <ErrorOverlay error={error} setError={setError} />
+            {/* 卡片实验室整页接管：不参与画布交互，也不进放映流程。 */}
+            {isCardLabOpen && <CardLabPage onClose={() => setIsCardLabOpen(false)} />}
             {!presentationState?.isActive && (
                 <>
                     <CommandPalette
