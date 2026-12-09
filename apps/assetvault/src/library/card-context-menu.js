@@ -232,12 +232,14 @@ export function assetMenuItems(ctx) {
     canExport && {icon: 'share', label: '发送到其它软件…', run: () => clickInside(ctx.card, '.export-toggle')},
     url && {icon: 'external', label: '在浏览器打开官方页面', run: () => openExternalLink(url)},
   ];
-  // 整理：发现页只做「存进库 + 记元数据 + 取源链接」，不给画板 / 重新定位（都依赖本地资产身份）。
+  // 整理：发现页只做「存进库 + 记元数据」，不给画板 / 重新定位（都依赖本地资产身份）。
+  // 统一口径：能在画板里撤出的就用画板移出，否则才用组拆分那颗，不再同名两条并排。
   const organize = isDiscover ? [
     {icon: 'heart', label: favorite ? '取消收藏' : '收藏', action: 'favorite', attrs: {uid}},
     // 发现页只给「加入模型库」（把在线资产收进库）；已在库里就不给「移除」——那是库内管理动作。
     !isVisitor && !inLibrary && {icon: 'save', label: '加入模型库', action: 'collect', attrs: {uid}},
     {icon: 'tag', label: '标签与评分…', action: 'asset-tags', attrs: {uid}},
+    // 发现页要的是「把源地址拿走」；库内已经在磁盘上，只留「打开官方页面」，不重复给复制。
     url && {icon: 'link', label: '复制官方链接', run: () => copyText(url).then(ok => notify(ok ? '链接已复制' : '复制失败，请手动复制'))},
   ] : [
     {icon: 'heart', label: favorite ? '取消收藏' : '收藏', action: 'favorite', attrs: {uid}},
@@ -246,12 +248,10 @@ export function assetMenuItems(ctx) {
     ctx.onCustomCategory && {icon:'layers',label:'归入自定义子类…',run:()=>ctx.onCustomCategory()},
     ctx.onBoardPicker && !isVisitor && {icon: 'layers', label: '加入合集…', run: () => ctx.onBoardPicker([uid], {mode: 'add'})},
     ctx.inBoard && ctx.onBoardPicker && !isVisitor && {icon: 'minus', label: '从合集移出', run: () => ctx.onBoardPicker([uid], {mode: 'remove'})},
-    ctx.onGroupSplit && {icon: 'minus', label: '从合集移出', run: () => ctx.onGroupSplit()},
+    !ctx.inBoard && ctx.onGroupSplit && {icon: 'minus', label: '从合集移出', run: () => ctx.onGroupSplit()},
     ctx.onSimilar && {icon: 'search', label: '找相似资产', run: () => ctx.onSimilar(uid)},
-    url && {icon: 'link', label: '复制官方链接', run: () => copyText(url).then(ok => notify(ok ? '链接已复制' : '复制失败，请手动复制'))},
     ctx.canRelink && {icon: 'folder', label: '重新定位链接文件…', run: () => ctx.onRelink?.()},
-  ];
-  // 危险操作：仅资产库（发现页不提供本地删除 / 回收站操作）。
+  ];  // 危险操作：仅资产库（发现页不提供本地删除 / 回收站操作）。
   const danger = isDiscover ? [] : [
     !isVisitor && inLibrary && {icon:'trash',label:'移入回收站（保留文件）',action:'remove',attrs:{uid}},
     ctx.onDelete && !isVisitor && {icon: 'trash', label: ctx.deleteLabel || '删除资产及本地文件…', confirm: ctx.deleteConfirm || '再点一次，连本地文件一起删除', danger: true, run: () => ctx.onDelete()},
@@ -380,7 +380,6 @@ export function pictureMenuItems(ctx) {
     ctx.xhsCollection && {icon:'star',label:ctx.xhsCollection.collected?'取消小红书收藏':'收藏到小红书',hint:ctx.xhsCollection.collected?'同时从小红书所属专辑移出':'收藏到当前小红书账号',run:ctx.xhsCollection.run},
     original && {icon: 'link', label: isVideo ? '复制视频地址' : '复制原图地址', run: () => copyText(original).then(ok => notify(ok ? '地址已复制' : '复制失败，请手动复制'))},
     page && {icon: 'external', label: '在浏览器打开作品页', run: () => openExternalLink(page)},
-    author && card?.querySelector('.pic-author') && {icon: 'user', label: '查看该作者的作品', run: () => clickInside(card, '.pic-author')},
   ];
   const size = Number(data.w) && Number(data.h) ? `${data.w} × ${data.h}` : '';
   const typeLabel=isAudio?'音频':isVideo?'视频':'图片';

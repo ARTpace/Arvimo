@@ -96,17 +96,25 @@ test('回收站里的卡片：给「恢复到资产库」和「彻底删除」',
  assert.equal(purge.danger,true,'删除类动作应标 danger');
 });
 
-test('有官方链接时给「复制链接」和「打开官方页面」',()=>{
+test('官方链接：库内只留「打开官方页面」，发现页才给「复制官方链接」',()=>{
  const spec=assetMenuItems({card:{},model,uid,canDownload:true,revealId:'',canExport:false,favorite:false,inLibrary:false,isTrash:false,isVisitor:false});
  const names=labels(spec.items);
- assert.ok(names.includes('复制官方链接'));
  assert.ok(names.includes('在浏览器打开官方页面'));
+ assert.ok(!names.includes('复制官方链接'),'库内不重复给复制链接');
  // ArtStation 的作品链接在 artworkUrl 上
  const art=assetMenuItems({card:{},model:{...model,url:'',artworkUrl:'https://x/art/1'},uid,canDownload:true,revealId:'',canExport:false,favorite:false,inLibrary:false,isTrash:false,isVisitor:false});
- assert.ok(labels(art.items).includes('复制官方链接'),'artworkUrl 也应被认作官方链接');
- // 没有链接就不给这两项
+ assert.ok(labels(art.items).includes('在浏览器打开官方页面'),'artworkUrl 也应被认作官方链接');
+ // 没有链接就不给这一项
  const none=assetMenuItems({card:{},model:{...model,url:'',artworkUrl:''},uid,canDownload:true,revealId:'',canExport:false,favorite:false,inLibrary:false,isTrash:false,isVisitor:false});
- assert.ok(!labels(none.items).includes('复制官方链接'));
+ assert.ok(!labels(none.items).includes('在浏览器打开官方页面'));
+});
+
+test('同名入口只出现一条：画板里给「从合集移出」就不再加组拆分那颗',()=>{
+ const base={card:{},model,uid,canDownload:true,revealId:'',canExport:false,favorite:false,inLibrary:true,isTrash:false,isVisitor:false,onBoardPicker(){},onGroupSplit(){}};
+ const inBoard=labels(assetMenuItems({...base,inBoard:true}).items).filter(name=>name==='从合集移出');
+ assert.equal(inBoard.length,1);
+ const outside=labels(assetMenuItems({...base,inBoard:false}).items).filter(name=>name==='从合集移出');
+ assert.equal(outside.length,1);
 });
 
 test('素材包菜单：打开素材包 / 下载 ZIP / 复制路径',()=>{
