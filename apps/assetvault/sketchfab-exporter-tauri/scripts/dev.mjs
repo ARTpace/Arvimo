@@ -5,6 +5,7 @@ import os from 'node:os';
 import http from 'node:http';
 import {fileURLToPath} from 'node:url';
 import {spawn} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import {sourceStamp,needsBuild} from './dev-cache.mjs';
 const startedAt=Date.now();
 const desktop=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
@@ -108,13 +109,59 @@ async function rebuild(){
 }
 const watchers=[];
 let appProcess,nativeRestartTimer,nativeRestartInFlight=false;
-function restartDesktop(reason){
- if(nativeRestartInFlight||!appProcess)return;
+/* Rust 热重启：以前只要 src-tauri/src 下有任何 .rs 写盘就重启窗口 —— 编辑器保存一下、
+   格式化、git 切分支、另一个 agent 动文件都会命中，看起来就是「工具自己重启了」。
+   现在三层收口：
+   1) 内容 sha1 比对，内容没变直接忽略；
+   2) 防抖 350ms → 1200ms，避开保存瞬间的连续写；
+   3) ARVIMO_NO_HOT_RESTART=1 可整体关掉（关掉后改 Rust 需自己重跑启动脚本）；
+   每次请求/被抑制都记一行到 _local/desktop-dev/restart.log，事后能查是谁触发的。 */
+const rustDir=path.join(desktop,'src-tauri/src');
+const restartLogFile=path.join(instanceDir,'restart.log');
+const hotRestartDisabled=env.ARVIMO_NO_HOT_RESTART==='1';
+const rustHashes=new Map();
+const hashFile=file=>{try{return createHash('sha1').update(fs.readFileSync(file)).digest('hex').slice(0,12);}catch{return '';}};
+const primeRustHashes=()=>{
+ try{
+  for(const rel of fs.readdirSync(rustDir,{recursive:true})){
+   const name=String(rel).replaceAll('\\','/');
+   if(!/\.rs$/.test(name))continue;
+   rustHashes.set(name,hashFile(path.join(rustDir,name)));
+  }
+ }catch{}
+};
+const appendRestartLog=(kind,reason,detail)=>{
+ try{
+  fs.mkdirSync(instanceDir,{recursive:true});
+  fs.appendFileSync(restartLogFile,`${new Date().toISOString()}\t${kind}\t${reason}\t${detail||''}\n`);
+ }catch{}
+};
+function restartDesktop(reason,detail){
+ if(!appProcess)return;
+ if(hotRestartDisabled){
+  console.log(`[dev] ${reason} changed; hot restart disabled (ARVIMO_NO_HOT_RESTART=1)`);
+  appendRestartLog('suppressed',reason,detail);
+  return;
+ }
+ if(nativeRestartInFlight)return;
  nativeRestartInFlight=true;
- console.log(`[dev] ${reason} changed; restarting desktop`);
+ console.log(`[dev] ${reason} changed${detail?` (${detail})`:''}; restarting desktop`);
+ appendRestartLog('restart',reason,detail);
  try{fs.writeFileSync(restartFile,'restart');}
  catch(error){nativeRestartInFlight=false;console.error('[dev] unable to request desktop restart:',error);}
 }
+const pendingRustFiles=new Set();
+const rustContentChanged=()=>{
+ let changed=null;
+ for(const rel of pendingRustFiles){
+  const next=hashFile(path.join(rustDir,rel));
+  // 读不到（删除中/半写）就不算变化，等下一次保存
+  if(!next)continue;
+  if(rustHashes.get(rel)!==next){rustHashes.set(rel,next);changed=rel;}
+ }
+ pendingRustFiles.clear();
+ return changed;
+};
 function watch(dir,isCanvas=false){
  watchers.push(fs.watch(dir,{recursive:true},(_event,file)=>{
   const rel=String(file||'').replaceAll('\\','/');
@@ -124,10 +171,17 @@ function watch(dir,isCanvas=false){
  }));
 }
 function watchRust(){
- watchers.push(fs.watch(path.join(desktop,'src-tauri/src'),{recursive:true},(_event,file)=>{
-  if(!/\.rs$/.test(String(file||'')))return;
+ primeRustHashes();
+ watchers.push(fs.watch(rustDir,{recursive:true},(_event,file)=>{
+  const rel=String(file||'').replaceAll('\\','/');
+  if(!/\.rs$/.test(rel))return;
+  // 先把事件攒起来，防抖结束后按内容哈希判断到底变没变
+  pendingRustFiles.add(rel);
   clearTimeout(nativeRestartTimer);
-  nativeRestartTimer=setTimeout(()=>restartDesktop('Rust source'),350);
+  nativeRestartTimer=setTimeout(()=>{
+   const changed=rustContentChanged();
+   if(changed)restartDesktop('Rust source',changed);
+  },1200);
  }));
 }
 try{
