@@ -1053,6 +1053,7 @@ function cardContextItems(card){
   const path=`${seq.dir?seq.dir+'/':''}${seq.prefix}*`;
   return sequenceMenuItems({
    seq,uid:seqUid,notify:toast,
+   inBoard:!!boardHub?.store.activeId,
    onOpen:()=>previewResourceCard(card),
    onReveal:()=>revealLocal(seq.root,seq.cover?.rel||''),
    onSendToCanvas:sendToCanvas,
@@ -1096,7 +1097,17 @@ function cardContextItems(card){
  // 本地素材包卡：key 是「根目录|相对路径」，回列表里找回对象才能拿到标题与路径。
  if(resource?.pkg){
   const {pkg}=resource;
-  return packageMenuItems({card,pkg,onPreview:()=>previewResourceCard(card),onGroupSplit:groupSplitOf(card),onAlbumBoard:!visitor&&pkg.category==='images'?()=>addAlbumToBoard(pkg):null,onCustomCategory:!visitor?()=>categorizeAsset({...pkg,assetType:pkg.category}):null,notify:toast,canRegister:pkg.type==='folder'&&!pkg.hasMeta,onPackageAction:(key,action)=>localFiles.packageAction(key,action),onReveal:()=>revealLocal(pkg.root,pkg.rel),onDelete:state.route==='library'&&!visitor&&resource.indexed?()=>deleteLibraryAsset({root:pkg.root,rel:pkg.rel,uid:pkg.uid}):null});
+  return packageMenuItems({card,pkg,
+   inBoard:!!boardHub?.store.activeId,
+   // 图集进画板有两条路：整包一条「图集引用」uid，或拆成每个成员 uid 加进去。
+   // 移出要把两条都覆盖到，所以这里把「包本身的 uid + 已生成成员 uid」合成一份。
+   boardUids:(()=>{
+    const list=/^[a-f0-9]{32}$/i.test(pkg.uid||'')?[pkg.uid]:[];
+    list.push(...legacyAlbumMembers(pkg,state.models,state.options.albumMemberUids));
+    return [...new Set(list)];
+   })(),
+   onBoardRemove:uids=>boardHub?.pickBoards?.(uids,{mode:'remove'}),
+   onPreview:()=>previewResourceCard(card),onGroupSplit:groupSplitOf(card),onAlbumBoard:!visitor&&pkg.category==='images'?()=>addAlbumToBoard(pkg):null,onCustomCategory:!visitor?()=>categorizeAsset({...pkg,assetType:pkg.category}):null,notify:toast,canRegister:pkg.type==='folder'&&!pkg.hasMeta,onPackageAction:(key,action)=>localFiles.packageAction(key,action),onReveal:()=>revealLocal(pkg.root,pkg.rel),onDelete:state.route==='library'&&!visitor&&resource.indexed?()=>deleteLibraryAsset({root:pkg.root,rel:pkg.rel,uid:pkg.uid}):null});
  }
  // 资产库里没登记成任务的文件（用户自己拷进来的素材）。
  if(resource?.file){

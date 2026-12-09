@@ -202,3 +202,19 @@ test('imported model menu shares preview, folder and removal without unsupported
  assert.equal(items.filter(item=>item.run).length,3);
  assert.equal(items.some(item=>item.action),false);
 });
+
+test('素材包 / 图片序列在画板里也有「从画板移出」',()=>{
+ const pkg={title:'Pack',root:'C:\\Assets',rel:'assets/pack'};
+ const off=labels(packageMenuItems({card:{},pkg}).items);
+ assert.ok(!off.includes('从画板移出'),'不在画板里不给移出');
+ const removed=[];
+ const on=labels(packageMenuItems({card:{},pkg,inBoard:true,boardUids:['a'.repeat(32)],onBoardRemove:uids=>removed.push(uids)}).items);
+ assert.ok(on.includes('从画板移出'),'画板里必须能移出图集');
+ const seqOff=labels(sequenceMenuItems({seq:{label:'frames',count:3},uid:'seq:1',onBoardPicker(){}}).items);
+ assert.ok(!seqOff.includes('从画板移出'));
+ let mode='';
+ const seqOn=sequenceMenuItems({seq:{label:'frames',count:3},uid:'seq:1',inBoard:true,onBoardPicker:(uids,options)=>{mode=options?.mode;}});
+ assert.ok(labels(seqOn.items).includes('从画板移出'));
+ seqOn.items.find(item=>item.label==='从画板移出').run();
+ assert.equal(mode,'remove');
+});

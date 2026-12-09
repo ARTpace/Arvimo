@@ -291,6 +291,9 @@ export function packageMenuItems(ctx) {
     ctx.onCustomCategory && {icon:'layers',label:'归入自定义子类…',run:()=>ctx.onCustomCategory()},
   ];
   const organize = [
+    // 图集 / 素材包也能进画板（图集加入合集…），所以必须给同一条出口：
+    // 成员 uid 由调用方算（图集整包 = 一条引用 uid，拆开的图集 = 每个成员 uid）。
+    ctx.inBoard && ctx.boardUids?.length && ctx.onBoardRemove && {icon: 'minus', label: '从画板移出', run: () => ctx.onBoardRemove(ctx.boardUids)},
     ctx.onGroupSplit && {icon: 'minus', label: '从合集移出', run: () => ctx.onGroupSplit()},
     canRegister && {icon: 'tag', label: '登记 info.json', run: () => ctx.onPackageAction?.(key, 'register')},
     pkg?.rel && {icon: 'link', label: '复制路径', run: () => copyText(pkg.rel).then(ok => notify(ok ? '路径已复制' : '复制失败，请手动复制'))},
@@ -310,14 +313,15 @@ export function packageMenuItems(ctx) {
  *  序列是资产、画板是容器——除了「播放」也给「加入画板」，与模型卡同一套组织逻辑；
  *  不再在卡片上摆多余按钮，低频动作全收进右键。 */
 export function sequenceMenuItems(ctx) {
-  const {seq, uid, onOpen, onBoardPicker, onCopyPath, onSendToCanvas, onReveal, notify = () => {}} = ctx;
-  const items = [
+  const {seq, uid, onOpen, onBoardPicker, onCopyPath, onSendToCanvas, onReveal, notify = () => {}} = ctx;  const items = [
     {icon: 'eye', label: '播放序列', run: () => onOpen?.(uid)},
   ];
   // 序列是同一个目录里的一批帧：定位第一帧，打开的就是那个目录，且选中了一张图。
   if (onReveal) items.push({icon: 'folder', label: '打开所在文件夹', run: () => onReveal()});
   if (onSendToCanvas) items.push({icon: 'grid', label: '发送到画布', run: () => onSendToCanvas([uid])});
     if (onBoardPicker) items.push({icon: 'layers', label: '加入合集…', run: () => onBoardPicker([uid], {mode: 'add'})});
+  // 能加就得能撤：序列被加进画板后，同一处给「从画板移出」。
+  if (ctx.inBoard && onBoardPicker) items.push({icon: 'minus', label: '从画板移出', run: () => onBoardPicker([uid], {mode: 'remove'})});
   if (onCopyPath) items.push({icon: 'link', label: '复制路径', run: () => onCopyPath()});
   // 序列菜单项少、无需分组，直接返回扁平条目（避免 menuSpec 拍平时空分组头）。
   return {title: seq?.label || '图片序列', subtitle: `${seq?.count || ''} 帧`, items};
