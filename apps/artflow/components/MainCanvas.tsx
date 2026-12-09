@@ -823,7 +823,7 @@ const MainCanvasBase: React.FC<MainCanvasProps> = ({
                 onMouseUp={handleMouseUp}
                 onMouseLeave={handleMouseLeave}
                 onContextMenu={handleContextMenu}
-                style={{ cursor, touchAction: 'none' }}
+                style={{ cursor, touchAction: 'none', '--bp-zoom': String(elementZoom) } as React.CSSProperties}
             >
                 {/* defs 里的 clipPath 是绝对坐标：必须拿呈现层，否则拖动圆角图片时裁剪区留在原地。 */}
                 <SVGDefs elements={presentElements} />

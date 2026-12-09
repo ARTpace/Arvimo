@@ -16,6 +16,12 @@
   padding: 0 !important;
 }
 .bp-canvas-card:hover { border-color: color-mix(in srgb, var(--bp-text-muted) 45%, var(--bp-border)) !important; }
+/* 卡片在 <foreignObject> 里跟着相机缩放，1px 边框缩到 0.6~0.9 倍时会落在半像素上，
+   光栅化后就是一条一段有一段的线（看起来"边框断断续续"）。这里按 --bp-zoom 反向补偿：
+   缩小时把世界宽度加厚到屏幕上仍是 1px；放大时不小于 1 世界像素，免得被舍成 0。 */
+.bp-canvas-card {
+  border-width: calc(1px / min(var(--bp-zoom, 1), 1)) !important;
+}
 /* Keep scroll chaining inside cards, including when a reader hits either end. */
 .bp-canvas-card, .bp-canvas-card * { overscroll-behavior: contain; }
 [data-card-selection-hit] { pointer-events: all; }
@@ -98,6 +104,9 @@
   font-size: 10px !important;
 }
 .bp-canvas-card > .bp-card-header ~ .relative:not(.bp-card-footer):not(.absolute) { min-height: 0; }
+/* 卡内分隔线同样跟着相机缩放，一起做像素补偿（放在 header/footer 规则之后才盖得住）。 */
+.bp-card-header { border-bottom-width: calc(1px / min(var(--bp-zoom, 1), 1)) !important; }
+.bp-card-footer { border-top-width: calc(1px / min(var(--bp-zoom, 1), 1)) !important; }
 .bp-canvas-card:not(.bp-card-model):not(.bp-card-reader) > .bp-card-header + div:not(.absolute) {
   margin: 8px 10px;
 }
