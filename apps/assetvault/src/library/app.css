@@ -3801,13 +3801,19 @@ body[data-route="canvas"]{overflow:hidden}
 html:has(body[data-route="canvas"]){scrollbar-gutter:auto;overflow:hidden}
 body[data-route="canvas"]{--canvas-side-space:190px}
 html.side-collapsed body[data-route="canvas"]{--canvas-side-space:54px}
-body[data-route="canvas"] main{height:100dvh;min-height:0;overflow:hidden;margin-left:0!important;transition:margin-left var(--dur-2) ease-out}
-/* 侧栏显示时同步让出其实际宽度，iframe 内的工具栏随视口移动，不再被覆盖。 */
-html:not(.nav-top).canvas-nav-open body[data-route="canvas"] main,html:not(.nav-top) body[data-route="canvas"]:has(#sidebar :focus-visible) main{margin-left:var(--canvas-side-space)!important}
+body[data-route="canvas"] main{height:100dvh;min-height:0;overflow:hidden;margin-left:0!important}
+/* 画布页的侧栏是浮层：展开时不再给 main 让出 --canvas-side-space。
+   main 一让位，iframe 的视口宽度就变，画布相机要重算一整套坐标，卡片跟着整体位移，
+   看起来就是「一展开侧栏画布就被推走了」。现在展开只覆盖左上角一小块，画布尺寸不动；
+   靠描边+投影和画布分开，指针靠近左缘 72px 仍然会自动浮出。 */
+html:not(.nav-top).canvas-nav-open body[data-route="canvas"] main,
+html:not(.nav-top) body[data-route="canvas"]:has(#sidebar :focus-visible) main{margin-left:0!important}
 @media(max-width:780px){body[data-route="canvas"]{--canvas-side-space:54px}}
 /* 指针靠近左缘 72px 即可展开；JS 提供进出缓冲，键盘焦点仍可直接展开。 */
 /* 高于后续折叠栏的 width 过渡优先级，确保图标模式也保留位移和淡入。 */
 html body[data-route="canvas"] #sidebar.sidebar{transform:translateX(-12px);opacity:0;pointer-events:none;transition:transform var(--dur-2) ease-out,opacity var(--dur-2) ease-out;z-index:700}
+/* 浮在画布上就得看起来像一块浮起来的板：实心底 + 右侧投影，半透明主题下也不会和卡片糊在一起。 */
+html body[data-route="canvas"] #sidebar.sidebar{background:var(--av-panel-solid,var(--av-panel-raised,#10151d));box-shadow:18px 0 46px #000000a6}
 html.canvas-nav-open body[data-route="canvas"] #sidebar.sidebar,html body[data-route="canvas"] #sidebar.sidebar:has(:focus-visible){transform:translateX(0);opacity:1;pointer-events:auto}
 @media(prefers-reduced-motion:reduce){html body[data-route="canvas"] #sidebar.sidebar,body[data-route="canvas"] main{transition:none}}
 body[data-route="canvas"] .content{max-width:none;width:100%;height:100%;padding:0;margin:0;overflow:hidden}
