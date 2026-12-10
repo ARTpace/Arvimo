@@ -5552,7 +5552,6 @@ body.bd-drop-active,body.bd-drop-active *{cursor:grabbing!important}
   .bd-drop-ghost{animation:none}
 }
 
-/* 发现页最左那颗「分类与筛选」（漏斗）：资产库用的是 dock 里的同一颗 #fd-expand，
-   发现页没有 dock，只有这颗 —— 中间态里它被 #filter-drawer-trigger{display:none}
-   整颗藏掉了，结果发现页左段只剩环和条数。这里只在发现页把它放回来。 */
-body[data-route="discover"] .search-refinements #filter-drawer-trigger{display:inline-flex}
+/* 横条左段第一颗「分类」键：两页共用一个 32×32 / 圆角 6 的口径，和 dock 里那颗筛选键一样大，
+   不再比旁边一圈 36px 高一圈。 */
+body .search-refinements #local-category-trigger{width:32px;height:32px;flex:0 0 32px;padding:7px;border-radius:6px}

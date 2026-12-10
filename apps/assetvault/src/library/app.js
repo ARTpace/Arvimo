@@ -1375,9 +1375,11 @@ function renderPlatformOptions(){
 function refreshSearchRefinements(){
  const discover=state.route==='discover';
  const local=['library','favorites'].includes(state.route);
- const host=$('#search-refinements'), trigger=$('#filter-drawer-trigger');
+ const host=$('#search-refinements'), trigger=$('#filter-drawer-trigger'), category=$('#local-category-trigger');
  host.hidden=!discover&&!local;
- trigger.hidden=!discover;
+ trigger.hidden=!host.hidden;
+ // 分类抽屉入口两页都要：发现页的侧栏那颗在窄屏/折叠态才出现，横条左段没有它左段就只剩条数。
+ if(category)category.hidden=!host.hidden;
  // 左段的圆环只有资产库有：发现页的环由它自己的图站进度负责，两页都塞会变成两个环。
  const ring=$('#local-rescan');
  if(ring){
