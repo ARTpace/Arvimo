@@ -50,18 +50,20 @@ export function createFilterDock({
       <div class="fd-sort-menu" role="listbox" hidden></div>
     </div>
     <div class="fd-pop" id="fd-pop" hidden></div>`;
-  actions.append(dock);
+  // 命令条改三段式（2026-12-10）：左段只放「筛」，右段放「排序 + 条数 + 视图」。
+  // 以前两边反着来 —— 漏斗在最右、排序在最左，一眼看不出哪边是筛、哪边是排。
+  toolbar.append(dock);
 
   const pop = dock.querySelector('#fd-pop');
   const sortLabelNode = dock.querySelector('.fd-sort-label');
   const sortWrap = dock.querySelector('.fd-sort');
   const sortTrigger = dock.querySelector('.fd-sort-trigger');
   const sortMenu = dock.querySelector('.fd-sort-menu');
-  // 排序从 dock 里搬到命令条顶层：dock 只留「筛选键 + 激活 chip」这一簇，
-  // 排序与右侧的画板 / 视图调节自成另一簇，中间由 CSS 的 auto 外边距留白。
+  // 排序从 dock 里搬出来：dock 只留「筛选键 + 激活 chip」这一簇，
+  // 排序与右侧的画板 / 视图调节自成另一簇：插在视图键之前，右段就是「排序 · 条数 · 视图」。
   sortWrap.remove();
   dock.querySelectorAll('.fd-sep').forEach(sep => sep.remove());
-  toolbar.append(sortWrap);
+  actions.insertBefore(sortWrap, actions.querySelector('.display-tools'));
   let sortMenuOpen = false;
   let openId = '', drawer = null;
 

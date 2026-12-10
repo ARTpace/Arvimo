@@ -133,6 +133,7 @@ import {createAdvancedQuery} from './advanced-query.js';
 import {createLibraryEvents} from './library-events.js';
 import {applyRemoteDetails} from './remote-sync.js';
 import {createFilterDock} from './filter-dock.js';
+import {initToolbarMore} from './toolbar-more.js';
 import {folderOf} from './filter-dimensions.js';
 import {openLocalHealth} from './local-health.js';
 import {sizeText} from './download-card.js';
@@ -3061,6 +3062,8 @@ settingsPanel=createSettingsPanel({$,libraryShortcuts:{getBindings:()=>state.opt
    onProgress:()=>window.dispatchEvent(new CustomEvent('assetvault:probe-progress'))});
   // 常驻筛选图标条：与高级检索共用同一份控件与状态，点击图标展开对应维度面板。
   filterDock=createFilterDock({$,state,esc,toast,controls:query.controls,probe,packages:()=>localFiles.packages()});
+  // 命令条右侧的「⋯」：低频动作收进一层，右侧只留排序 / 条数 / 视图。
+  initToolbarMore(document);
   // 画板中枢：右键/批量加入画板 + 智能收集规则面板 + 待合并队列合并。
   // 自建 DOM，不改 index.html；纯文件模式下画板路由 503，中枢只提示不崩。
   boardHub=createBoardHub({$,state,esc,icon,toast,storage,persistNow,renderGrid,controls:query.controls});

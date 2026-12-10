@@ -166,6 +166,11 @@
         </div>
         <nav id="content-kind-tabs" class="ck-tabs" aria-label="内容模式切换" role="group"></nav>
         <div class="heading-right" id="heading-right">
+          <!-- 命令条右侧只留「排序 / 条数 / 视图」。导入、扫描、合集、标签这些低频动作
+               收进这颗 ⋯ 里，按键高度与间距才对得上参考图的三分区。 -->
+          <div class="tb-more" id="tb-more">
+            <button id="tb-more-btn" class="icon-button tb-more-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="tb-more-pop" title="更多：导入 / 扫描 / 合集 / 标签 / 清除筛选" aria-label="更多操作"><i data-icon="more"></i></button>
+            <div class="tb-more-pop" id="tb-more-pop" role="menu" aria-label="更多操作" hidden>
           <div id="local-toolbar" class="result-toolbar-actions" role="group" aria-label="资产操作" hidden>
         <button id="local-import" class="tb-btn" type="button" title="导入已有素材文件夹，里面的资产包会自动进库" aria-label="导入本地文件夹"><i data-icon="plus"></i><span class="tb-label">导入</span></button>
         <button id="local-rescan" class="tb-btn" type="button" title="重新扫描资产库文件夹里的素材" aria-label="扫描本地文件"><i data-icon="rotate"></i><span class="tb-label">扫描</span><span id="local-file-status" role="status" aria-live="polite" hidden></span></button>
@@ -189,6 +194,8 @@
         </div>
         <button id="reset-local-filters" class="text-button" type="button" hidden>清除筛选</button>
         </div>
+            </div>
+          </div>
           <div id="picture-site-toolbar" class="picture-site-bar" hidden></div>
           <div id="discovery-controls" class="discovery-controls" hidden><div id="result-actions" class="result-actions" hidden><button class="dc-btn dc-collect" id="collect-visible" type="button" title="把当前筛选结果全部加入模型库 · 只保存记录，不下载文件"><i data-icon="folder"></i><span>全部入库</span><b id="result-collectible">0</b></button></div><button class="dc-btn dc-more" id="load-more" type="button" hidden>加载更多 <i data-icon="arrow-down"></i></button><button class="dc-btn dc-all" id="load-all" type="button" hidden title="继续检索至上限（按设置里的上限一次检索完）">至上限</button></div><div class="display-tools"><label class="page-size dc-size" title="每次滚动到底自动加载多少条卡片"><i data-icon="list"></i><select id="page-size" aria-label="每次加载数量"><option value="24">24 条</option><option value="48">48 条</option><option value="96">96 条</option><option value="192">192 条</option></select></label><label class="heading-select" id="unified-sort-wrap" hidden><select id="unified-sort" aria-label="排序"><option value="relevance">相关度</option><option value="newest">最新发布</option><option value="popular">最多点赞</option><option value="views">最多浏览</option><option value="name">名称</option></select></label><div class="display-size" id="display-size"><button class="icon-button active" id="display-mode" type="button" aria-label="切换网格或瀑布流" title="网格"><i data-icon="grid"></i></button><div class="size-pop"><input id="card-size" type="range" min="110" max="240" step="4" value="150" aria-label="卡片尺寸" title="卡片尺寸"></div></div></div></div>
       </div>

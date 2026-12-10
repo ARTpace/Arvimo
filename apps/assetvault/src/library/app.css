@@ -5378,3 +5378,71 @@ background:var(--fd-surface);border-top:0;border-bottom:1px solid var(--fd-line)
 #heading-right #filter-dock{position:relative;flex:none;padding:0;border:0;background:none}
 #filter-dock .fd-expand{position:relative}
 #filter-dock .fd-expand.is-active,#local-category-trigger[aria-expanded="true"]{color:var(--accent)}
+
+/* 命令条三分区（2026-12-10 反馈「很多功能按键排版需要对齐」）：
+   左 = 分类 + 筛选；中 = 内容类型段；右 = 排序 · 条数 · 视图 · 更多。
+   以前漏斗在最右、排序在最左、中间夹着一串动作键，右端被挤成一条密集图标带。 */
+#result-toolbar:not([hidden]){grid-template-columns:minmax(0,1fr) max-content minmax(0,1fr);gap:4px 18px}
+#result-toolbar .heading-left{gap:6px;flex-wrap:nowrap}
+#result-toolbar #search-refinements{gap:2px;flex-wrap:nowrap;min-width:0}
+/* 漏斗归到左段，弹层跟着往右展开，不再贴右边缘 */
+#result-toolbar #search-refinements #filter-dock{order:0;margin:0}
+#result-toolbar #search-refinements #filter-dock .fd-pop{left:0;right:auto}
+#result-toolbar #result-count{font-variant-numeric:tabular-nums;height:34px}
+
+/* 右段：排序 → 条数 → 视图 → 更多，顺序由 order 固定，不受 DOM 位置影响 */
+#heading-right{gap:6px;align-items:center;flex-wrap:nowrap}
+#heading-right>.fd-sort{order:10;flex:0 0 auto}
+#heading-right>.display-tools{order:20;flex:0 0 auto}
+#heading-right>#tb-more{order:30;flex:0 0 auto}
+#heading-right .fd-sort-trigger,#heading-right .dc-size{height:34px;box-sizing:border-box;
+ border:1px solid var(--av-line,#27303d);border-radius:9px;background:var(--av-panel-raised,#151b24)}
+#heading-right .fd-sort-trigger{padding:0 11px;gap:6px;color:#c7d3e0}
+#heading-right .fd-sort-trigger:hover{border-color:var(--av-line,#34465a);color:#eef3fa}
+#heading-right .fd-sort-label{font-size:12px;font-weight:500}
+#heading-right .fd-sort-trigger i{width:15px;height:15px;color:#8b9aab}
+#heading-right .dc-size{display:inline-flex;align-items:center;gap:5px;padding:0 10px;color:#aebbcb;font-size:12px}
+#heading-right .dc-size i{width:15px;height:15px;color:#8b9aab}
+#heading-right .dc-size select{border:0;background:none;padding:0;font-size:12px;color:inherit;height:auto}
+#heading-right .display-tools{gap:3px;padding:0;border:0;height:34px}
+#heading-right .display-tools .icon-button{width:34px;height:34px;border-radius:9px}
+
+/* 「更多」：一颗 ⋯ 收住导入 / 扫描 / 合集 / 标签 / 清除筛选 */
+#tb-more{position:relative}
+#tb-more .tb-more-btn{width:34px;height:34px;padding:8px;border-radius:9px;color:#94a2b5;
+ border:1px solid transparent;background:transparent}
+#tb-more .tb-more-btn i{width:18px;height:18px}
+#tb-more .tb-more-btn:hover,#tb-more .tb-more-btn[aria-expanded="true"]{color:#eef3fa;
+ background:var(--av-panel-raised,#242f3c);border-color:var(--av-line,#27303d)}
+#tb-more .tb-more-btn[aria-expanded="true"]{color:var(--accent)}
+#tb-more:has(#local-toolbar[hidden]){display:none}
+#tb-more .tb-more-pop{position:absolute;top:calc(100% + 8px);right:0;z-index:80;min-width:212px;
+ padding:6px;border:1px solid var(--av-line,#27303d);border-radius:12px;
+ background:var(--av-panel,#141c26);box-shadow:0 18px 46px #0009}
+#tb-more .tb-more-pop[hidden]{display:none!important}
+#tb-more-pop #local-toolbar{display:flex!important;flex-direction:column!important;align-items:stretch;
+ flex-wrap:nowrap!important;justify-content:flex-start!important;gap:2px;padding:0}
+#tb-more-pop #local-toolbar .tb-btn,#tb-more-pop #local-toolbar .text-button{
+ width:100%!important;height:34px;padding:0 10px!important;justify-content:flex-start;gap:9px;
+ border-radius:8px;font-size:12px;color:#bcc8d6;text-align:left}
+#tb-more-pop #local-toolbar .tb-btn i{width:16px;height:16px;color:#8b9aab}
+#tb-more-pop #local-toolbar .tb-btn:hover:not(:disabled),
+#tb-more-pop #local-toolbar .text-button:hover:not(:disabled){background:var(--av-panel-raised,#232e3b);color:#fff}
+/* 命令条上 .tb-label 是悬停出的小气泡；到了浮层里它就是行标题，得变成静态文字，
+   否则只剩图标、一排看不懂的符号。 */
+#tb-more-pop #local-toolbar .tb-label{position:static;left:auto;top:auto;opacity:1!important;
+ transform:none!important;height:auto;padding:0;border:0;border-radius:0;background:none;
+ box-shadow:none;font-size:12px;font-weight:400;color:inherit;display:inline!important}
+#tb-more-pop #local-toolbar .text-button{white-space:nowrap;flex:0 0 auto;padding-left:34px!important}
+#tb-more-pop #local-toolbar .bd-quick,#tb-more-pop #local-toolbar .tag-quick{display:block;width:100%}
+#tb-more-pop #local-toolbar .bd-deck-count{margin-left:auto;font-size:11px;color:#8b98a9}
+#tb-more-pop .bd-quick-menu{position:static;display:flex;flex-direction:column;gap:2px;
+ min-width:0;margin:2px 0 4px;padding:0 0 0 10px;border:0;background:none;box-shadow:none}
+#tb-more-pop .bd-quick-menu[hidden]{display:none!important}
+#tb-more-pop .bd-quick-menu button{height:30px;justify-content:flex-start;border-radius:7px;font-size:12px;color:#a9b7c6}
+#tb-more-pop .bd-quick-menu button:hover{background:var(--av-panel-raised,#232e3b);color:#fff}
+#tb-more-pop #local-toolbar .translation-hint,#tb-more-pop #local-file-status{font-size:10px}
+@media(max-width:1050px){
+ #result-toolbar:not([hidden]){gap:6px 10px}
+ #heading-right{flex-wrap:wrap;justify-content:flex-end}
+}
