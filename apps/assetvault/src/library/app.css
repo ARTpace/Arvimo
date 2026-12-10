@@ -2870,21 +2870,25 @@ textarea{font-size:var(--ui-body);line-height:1.6}
 #local-toolbar .display-tools{order:15; margin-left:6px}
 
 /* ---- 排序：按键 + 下拉菜单（替换原来高亮的「最近」文字） ---- */
-#search-refinements .fd-sort{position:relative; flex:0 0 auto; display:flex; align-items:center}
+#search-refinements .fd-sort,#heading-right .fd-sort{position:relative; flex:0 0 auto; display:flex; align-items:center}
 /* 去胶囊底：默认态与左边 7 颗图标同一种「无框」语言，一行才不会被切成一截一截的。
-   当前排序名仍然常显（2 字），只是不再靠一块灰底强调。 */
-#search-refinements .fd-sort-trigger{
+   当前排序名仍然常显（2 字），只是不再靠一块灰底强调。
+   资产库把同一个 .fd-sort 挪到右段，所以选择器带上 #heading-right —— 两页共用这一份声明，
+   谁都不许在别处再写一遍尺寸，否则一边 36 一边 34，切页就跳。 */
+:is(#search-refinements,#heading-right) .fd-sort-trigger{
   display:inline-flex; align-items:center; gap:5px;
   height:36px; padding:0 9px; border-radius:10px;
   border:1px solid transparent; background:transparent; color:#8493a6;
   font-size:12px; font-weight:600; cursor:pointer; white-space:nowrap;
 }
-#search-refinements .fd-sort-trigger:hover{background:var(--av-panel-raised,#242f3c); border-color:var(--av-line,#27303d); color:#eef3fa}
-#search-refinements .fd-sort-trigger[aria-expanded="true"]{background:var(--av-panel-raised,#242f3c); border-color:var(--av-line,#34465a); color:#eef3fa}
-#search-refinements .fd-sort-trigger.is-active{color:#eef3fa}
-#search-refinements .fd-sort-trigger.is-active i{color:var(--accent)}
-#search-refinements .fd-sort-trigger i{width:16px; height:16px; flex:0 0 auto; color:#94a2b5}
-#search-refinements .fd-sort-trigger .fd-sort-label{color:inherit; font-weight:600}
+:is(#search-refinements,#heading-right) .fd-sort-trigger:hover{background:var(--av-panel-raised,#242f3c); border-color:var(--av-line,#27303d); color:#eef3fa}
+:is(#search-refinements,#heading-right) .fd-sort-trigger[aria-expanded="true"]{background:var(--av-panel-raised,#242f3c); border-color:var(--av-line,#34465a); color:#eef3fa}
+:is(#search-refinements,#heading-right) .fd-sort-trigger.is-active{color:#eef3fa}
+:is(#search-refinements,#heading-right) .fd-sort-trigger.is-active i{color:var(--accent)}
+:is(#search-refinements,#heading-right) .fd-sort-trigger i{width:16px; height:16px; flex:0 0 auto; color:#94a2b5}
+:is(#search-refinements,#heading-right) .fd-sort-trigger .fd-sort-label{color:inherit; font-weight:600}
+/* 资产库那颗在最右边，菜单往左开才不会顶出窗口。 */
+#heading-right .fd-sort-menu{left:auto; right:0}
 #search-refinements .fd-sort-menu{
   /* 排序在最左，菜单必须向右展开，否则会顶出窗口左边缘。 */
   position:absolute; top:calc(100% + 10px); left:0; right:auto; z-index:60;
@@ -2957,7 +2961,7 @@ textarea{font-size:var(--ui-body);line-height:1.6}
 @media(max-width:780px){
   #local-toolbar{padding:0 0 12px; gap:6px}
   #local-toolbar .fd-icon{width:34px; height:34px; padding:7px}
-  #search-refinements .fd-sort-trigger{height:34px; padding:0 9px}
+  :is(#search-refinements,#heading-right) .fd-sort-trigger{height:34px; padding:0 9px}
   #local-toolbar .tb-btn,#local-toolbar #advanced-query-button{width:34px; height:34px}
 }
 
@@ -5375,38 +5379,47 @@ background:var(--fd-surface);border-top:0;border-bottom:1px solid var(--fd-line)
  .ck-tab:active,.fd-expand:active,.fd-rail-btn:active,.fv-btn:active,.fv-chip:active{transform:scale(.94);transition-duration:70ms}
 }
 
-#heading-right #filter-dock{position:relative;flex:none;padding:0;border:0;background:none}
+#filter-dock{position:relative}
 #filter-dock .fd-expand{position:relative}
-#filter-dock .fd-expand.is-active,#local-category-trigger[aria-expanded="true"]{color:var(--accent)}
+#filter-dock .fd-expand.is-active{color:var(--accent)}
 
-/* 命令条（2026-12-10 修复版）：左右两段和发现页同构，绝不再动发现页自己的部件。
-   左 = 返回（仅库内）· 筛选 · 圆形刷新 · 数量；中 = 内容类型段；右 = 排序 · 条数 · 视图 · 更多（仅库内）。
-   上一版把漏斗搬到右段、还改了 #heading-right 的换行策略，等于把发现页的工具栏一起重排了 —— 撤掉。 */
+/* 命令条（2026-12-10 第三版）：横条上不另做按键 —— 资产库直接穿发现页那几件现成控件
+   （#filter-dock 的 .icon-button、.fd-sort-trigger、.dc-size、.display-tools .icon-button），
+   尺寸 / 边框 / 圆角 / 悬停全部取它们自己的原生值，所以两页天生一样，切页不跳。
+   这段只声明顺序（order）和必要的结构约束，一律不给按钮写宽高。 */
 #result-toolbar:not([hidden]){grid-template-columns:minmax(0,1fr) max-content minmax(0,1fr);
- gap:0 18px;min-height:34px;align-items:center}
-#result-toolbar .heading-left{gap:10px;flex-wrap:nowrap;align-items:center;min-width:0}
-#result-toolbar #search-refinements{gap:6px;flex-wrap:nowrap;min-width:0;align-items:center}
-#result-toolbar #result-count{font-variant-numeric:tabular-nums;height:34px;font-size:12px}
+ gap:0 18px;align-items:center}
+#result-toolbar .heading-left{flex-wrap:nowrap;align-items:center;min-width:0}
+#result-toolbar #search-refinements{flex-wrap:nowrap;min-width:0;align-items:center}
+#result-toolbar #result-count{font-variant-numeric:tabular-nums;font-size:12px}
 
 /* 左段第一件（只有资产库会出现）：进合集后的返回。以前它单独占一行、把网格往下推 40px，
-   现在收成 30px 圆角箭头键，名称跟在后面。 */
-#result-toolbar .heading-left .bd-crumb{margin:0;gap:8px;flex:0 1 auto;min-width:0;height:34px}
+   现在收进横条，和预览弹窗那颗返回键同尺寸。 */
+#result-toolbar .heading-left .bd-crumb{margin:0;gap:8px;flex:0 1 auto;min-width:0;align-items:center}
 #result-toolbar .bd-crumb[hidden]{display:none!important}
-#result-toolbar .bd-crumb-back{width:30px;height:30px;padding:0;gap:0;border-radius:9px;justify-content:center}
-#result-toolbar .bd-crumb-back i{width:15px;height:15px}
+#result-toolbar .bd-crumb-back{width:30px;height:30px;min-width:30px;min-height:30px;padding:0;gap:0;
+ border-radius:6px;line-height:0;
+ border:1px solid var(--av-line,#212c38);background:var(--av-panel-raised,#0f161e);
+ justify-content:center;color:#c5d0dc}
+#result-toolbar .bd-crumb-back:hover{border-color:#3c4e39;color:var(--accent)}
+#result-toolbar .bd-crumb-back i{width:14px;height:14px}
 #result-toolbar .bd-crumb-name{font-size:12px;max-width:22ch}
 /* 右邻就是「匹配 N / 共 M 项」，合集里再报一遍条数只是重复；只留「智能合集」这类提示。 */
 #result-toolbar .bd-crumb-meta{font-size:11px;color:#7b8797;white-space:nowrap}
 #result-toolbar .bd-crumb:not(.is-smart) .bd-crumb-meta{display:none}
 
-/* 左段第二件：圆形刷新键。图三那个环就是它 —— 外圈 2px 描边，扫描时环上跑一段绿弧。 */
-#result-toolbar #local-rescan{width:26px;height:26px;min-width:26px;padding:0;border-radius:50%;
+/* 筛选键就是发现页那颗 .fd-expand（同一个元素、同一个类），这里只脱掉 dock 的外壳。 */
+#result-toolbar #filter-dock{flex:0 0 auto;margin:0;padding:0;border:0;background:none}
+
+/* 圆形刷新键：图三那个环。外圈 2px 描边，扫描时环上跑一段绿弧。
+   只有资产库有 —— 发现页的环由它自己的 psb-stat 进度负责，别塞两个环进去。 */
+#result-toolbar #local-rescan{position:relative;width:26px;height:26px;min-width:26px;padding:0;border-radius:50%;
  border:2px solid #2f3a48;background:transparent;color:#7d8b9c;flex:0 0 auto;
  display:inline-flex;align-items:center;justify-content:center;
  transition:border-color var(--dur-2) ease,color var(--dur-2) ease}
+#result-toolbar #local-rescan[hidden]{display:none!important}
 #result-toolbar #local-rescan i{width:12px;height:12px}
 #result-toolbar #local-rescan:hover:not(:disabled){border-color:#4a5a6d;color:#d7e0e9}
-#result-toolbar #local-rescan:disabled{cursor:default;opacity:1;color:#5d6a79}
 #result-toolbar #local-rescan.is-scanning{border-color:#2f3a48;border-top-color:var(--accent);
  animation:av-spin 1s linear infinite}
 #result-toolbar #local-rescan.is-scanning i{opacity:0}
@@ -5414,37 +5427,19 @@ background:var(--fd-surface);border-top:0;border-bottom:1px solid var(--fd-line)
 #result-toolbar #local-file-status{top:-3px;right:-5px}
 @media(prefers-reduced-motion:reduce){#result-toolbar #local-rescan.is-scanning{animation:none;border-top-color:var(--accent)}}
 
-/* 右段顺序固定，不受 DOM 位置影响：筛选 → 排序 → 条数 → 视图 → 更多。 */
-#heading-right{gap:6px;align-items:center;flex-wrap:nowrap}
-#heading-right>#filter-dock{order:5;flex:0 0 auto;margin:0;padding:0;border:0;background:none}
-#heading-right>#filter-dock .fd-expand{width:34px;height:34px;padding:8px;border-radius:9px;
- border:1px solid var(--av-line,#27303d);background:var(--av-panel-raised,#151b24);color:#aebbcb}
-#heading-right>#filter-dock .fd-expand i{width:17px;height:17px}
-#heading-right>#filter-dock .fd-expand:hover{border-color:var(--av-line,#34465a);color:#eef3fa}
-#heading-right>#filter-dock .fd-expand.is-active,
-#heading-right>#filter-dock .fd-expand[aria-expanded="true"]{color:var(--accent);border-color:#3c4e39}
-#heading-right>.fd-sort{order:20;flex:0 0 auto}
-#heading-right>.display-tools{order:40;flex:0 0 auto}
-#heading-right>#tb-more{order:50;flex:0 0 auto}
-#heading-right .fd-sort-trigger,#heading-right .dc-size{height:34px;box-sizing:border-box;
- border:1px solid var(--av-line,#27303d);border-radius:9px;background:var(--av-panel-raised,#151b24)}
-#heading-right .fd-sort-trigger{padding:0 11px;gap:6px;color:#c7d3e0}
-#heading-right .fd-sort-trigger:hover{border-color:var(--av-line,#34465a);color:#eef3fa}
-#heading-right .fd-sort-label{font-size:12px;font-weight:500}
-#heading-right .fd-sort-trigger i{width:15px;height:15px;color:#8b9aab}
-#heading-right .dc-size{display:inline-flex;align-items:center;gap:5px;padding:0 10px;color:#aebbcb;font-size:12px}
-#heading-right .dc-size i{width:15px;height:15px;color:#8b9aab}
-#heading-right .dc-size select{border:0;background:none;padding:0;font-size:12px;color:inherit;height:auto}
-#heading-right .display-tools{gap:3px;padding:0;border:0;height:34px}
-#heading-right .display-tools .icon-button{width:34px;height:34px;border-radius:9px}
+/* 右段：排序 → 视图 →「更多」。三件都用发现页那套原生外观，这里只定顺序。 */
+#result-toolbar .fd-sort{order:20;flex:0 0 auto}
+#result-toolbar .display-tools{order:40;flex:0 0 auto;gap:3px;padding:0;border:0;background:none}
+#result-toolbar #tb-more{order:50;flex:0 0 auto}
 
-/* 「更多」：一颗 ⋯ 收住导入 / 扫描 / 合集 / 标签 / 清除筛选 */
+/* 「更多」：一颗 ⋯ 收住导入 / 翻译 / 合集 / 标签 / 清除筛选。形状直接照发现页的 .dc-btn
+   （30px 高、1px 描边、6px 圆角），保证它是资产库右段的最后一颗、和左边几颗同一高度。 */
 #tb-more{position:relative}
-#tb-more .tb-more-btn{width:34px;height:34px;padding:8px;border-radius:9px;color:#94a2b5;
- border:1px solid transparent;background:transparent}
-#tb-more .tb-more-btn i{width:18px;height:18px}
-#tb-more .tb-more-btn:hover,#tb-more .tb-more-btn[aria-expanded="true"]{color:#eef3fa;
- background:var(--av-panel-raised,#242f3c);border-color:var(--av-line,#27303d)}
+#tb-more .tb-more-btn{width:30px;height:30px;padding:0;border-radius:6px;color:#c5d0dc;
+ border:1px solid var(--av-line,#212c38);background:var(--av-panel-raised,#0f161e)}
+#tb-more .tb-more-btn i{width:14px;height:14px}
+#tb-more .tb-more-btn:hover,#tb-more .tb-more-btn[aria-expanded="true"]{color:var(--accent);
+ border-color:#3c4e39;background:var(--av-panel-raised,#151f28)}
 #tb-more .tb-more-btn[aria-expanded="true"]{color:var(--accent)}
 #tb-more:has(#local-toolbar[hidden]){display:none}
 #tb-more .tb-more-pop{position:absolute;top:calc(100% + 8px);right:0;z-index:80;min-width:212px;
@@ -5459,8 +5454,7 @@ background:var(--fd-surface);border-top:0;border-bottom:1px solid var(--fd-line)
 #tb-more-pop #local-toolbar .tb-btn i{width:16px;height:16px;color:#8b9aab}
 #tb-more-pop #local-toolbar .tb-btn:hover:not(:disabled),
 #tb-more-pop #local-toolbar .text-button:hover:not(:disabled){background:var(--av-panel-raised,#232e3b);color:#fff}
-/* 命令条上 .tb-label 是悬停出的小气泡；到了浮层里它就是行标题，得变成静态文字，
-   否则只剩图标、一排看不懂的符号。 */
+/* 命令条上 .tb-label 是悬停出的小气泡；到了浮层里它就是行标题，得变成静态文字。 */
 #tb-more-pop #local-toolbar .tb-label{position:static;left:auto;top:auto;opacity:1!important;
  transform:none!important;height:auto;padding:0;border:0;border-radius:0;background:none;
  box-shadow:none;font-size:12px;font-weight:400;color:inherit;display:inline!important}
