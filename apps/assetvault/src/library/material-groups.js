@@ -108,7 +108,9 @@ export function materialGroupUI({state, $, esc, icon, toast, persist, render, se
   document.body.append(dialog);
   const suggest=document.createElement('button');
   suggest.className='text-button';suggest.type='button';suggest.hidden=true;
-  $('#local-rescan')?.after(suggest);
+  // 扫描键已经搬到命令条左段的圆环里，挂它后面会把「材质建议」插到横条左边；
+  // 挂到「导入」后面，用的还是 #local-toolbar 这个容器，浮层里的顺序不变。
+  ($('#local-import')||$('#local-rescan'))?.after(suggest);
   const rows=()=>state.options.localMaterialGroups||[];
   let suggestions=[];
   const droppedReviews=new Map();

@@ -42,7 +42,7 @@ export function createFilterDock({
   dock.innerHTML = `
     <button type="button" class="icon-button fd-expand" id="fd-expand" aria-expanded="false"
       aria-controls="fd-pop" aria-label="筛选" title="筛选：颜色 / 形状与类型 / 评分等">
-      ${icon('filter')}<b class="fd-expand-count" hidden></b></button>
+      ${icon('filter-lines')}<b class="fd-expand-count" hidden></b></button>
     <div class="fd-sort" data-id="${esc(SORT_DIMENSION.id)}">
       <button type="button" class="fd-sort-trigger" aria-haspopup="listbox" aria-expanded="false"
         title="${esc(PANEL_TIPS.sort)}" aria-label="排序">
@@ -50,9 +50,9 @@ export function createFilterDock({
       <div class="fd-sort-menu" role="listbox" hidden></div>
     </div>
     <div class="fd-pop" id="fd-pop" hidden></div>`;
-  // 命令条改三段式（2026-12-10）：左段只放「筛」，右段放「排序 + 条数 + 视图」。
-  // 以前两边反着来 —— 漏斗在最右、排序在最左，一眼看不出哪边是筛、哪边是排。
-  toolbar.append(dock);
+  // 命令条三段式（2026-12-10 第三版）：左段只留「环 + 数量」，筛选键和排序都归右段。
+  // 按钮图标换成三条横线那种更收敛的漏斗，跟左段的圆环不再抢视觉焦点。
+  actions.append(dock);
 
   const pop = dock.querySelector('#fd-pop');
   const sortLabelNode = dock.querySelector('.fd-sort-label');

@@ -1378,7 +1378,14 @@ function refreshSearchRefinements(){
  const host=$('#search-refinements'), trigger=$('#filter-drawer-trigger');
  host.hidden=!discover&&!local;
  trigger.hidden=!discover;
- $('#local-category-trigger').hidden=!local;
+ // 左段的圆环：资产库里是「重新扫描」键，发现页只当检索进度，不给点击语义。
+ // 两页共用同一个节点，横条上第一件东西的位置和尺寸就不会变。
+ const ring=$('#local-rescan');
+ if(ring){
+  ring.dataset.mode=local?'scan':'progress';
+  ring.disabled=!local;
+  ring.title=local?'重新扫描资产库文件夹里的素材':'正在检索…';
+ }
  for(const id of ['online-sort','art-sort','fab-sort']){
   const row=$('#'+id)?.closest('.side-field');
   if(row)row.hidden=discover;

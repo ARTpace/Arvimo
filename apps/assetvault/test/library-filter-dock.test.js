@@ -104,8 +104,8 @@ test('标签候选：我的标签优先，平台与 AI 标签补位，大库只�
 test('装配契约：图标条 → store → 扩展缝 → 高级检索 → 面板全链接通', () => {
   const dock = read('filter-dock.js');
   for (const pattern of [
-    // 漏斗挂在左段（#search-refinements），排序挂在右段（#heading-right）——2026-12-10 三分区改版。
-    /toolbar\.append\(dock\)/, /createFilterPanelDrawer\(/, /aria-expanded/, /aria-controls="fd-pop"/,
+    // 筛选键挂在右段（#heading-right），和排序 / 条数 / 视图同一簇 —— 2026-12-10 第三版。
+    /actions\.append\(dock\)/, /createFilterPanelDrawer\(/, /aria-expanded/, /aria-controls="fd-pop"/,
     /pointerdown/, /Escape/, /writeDockState\(storage/, /readDockState\(storage/,
     /registerClearHook/, /setExtraFilters/, /setQueryOptions/, /setOnFormatSync/,
     /activeFilterChips/, /assetvault:probe-progress/, /clearDimension/,
@@ -162,7 +162,10 @@ test('命令条：1440 不折行、图标带悬停短标签、长状态压成「
     '窄屏兜底折行要留在 1180 以下');
 
   // 4) 动作键用可见短标签；扫描数并进扫描键，标签整理与管理并进同一菜单。
-  assert.match(html, /id="local-rescan"[\s\S]{0,220}class="tb-label">扫描<[\s\S]{0,120}id="local-file-status"/, '扫描键要合并磁盘计数');
+  // 2026-12-10 第三版：扫描键改成左段的圆形刷新环（和发现页同一个位置），不再带文字标签。
+  assert.match(html, /class="heading-left"[\s\S]{0,2600}id="local-rescan"[\s\S]{0,220}id="local-file-status"/,
+    '圆环要落在左段，磁盘计数并进它');
+  assert.doesNotMatch(html, /id="local-rescan"[^>]*class="tb-btn"/, '扫描不再是浮层里的文字键');
   assert.match(html, /id="tag-quick"[\s\S]{0,260}id="tag-manage"[\s\S]{0,220}class="tb-label">标签</, '标签只能保留一颗常驻入口');
   assert.match(html, /id="tag-quick-menu"[\s\S]{0,420}id="tag-all"[\s\S]{0,240}id="tag-manage-open"/, '标签菜单要同时保留整理和管理');
   assert.doesNotMatch(html, /id="tag-all" class="tb-btn"/, '视觉标签不能再单独占用命令条');

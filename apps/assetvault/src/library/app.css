@@ -5379,22 +5379,56 @@ background:var(--fd-surface);border-top:0;border-bottom:1px solid var(--fd-line)
 #filter-dock .fd-expand{position:relative}
 #filter-dock .fd-expand.is-active,#local-category-trigger[aria-expanded="true"]{color:var(--accent)}
 
-/* 命令条三分区（2026-12-10 反馈「很多功能按键排版需要对齐」）：
-   左 = 分类 + 筛选；中 = 内容类型段；右 = 排序 · 条数 · 视图 · 更多。
-   以前漏斗在最右、排序在最左、中间夹着一串动作键，右端被挤成一条密集图标带。 */
-#result-toolbar:not([hidden]){grid-template-columns:minmax(0,1fr) max-content minmax(0,1fr);gap:4px 18px}
-#result-toolbar .heading-left{gap:6px;flex-wrap:nowrap}
-#result-toolbar #search-refinements{gap:2px;flex-wrap:nowrap;min-width:0}
-/* 漏斗归到左段，弹层跟着往右展开，不再贴右边缘 */
-#result-toolbar #search-refinements #filter-dock{order:0;margin:0}
-#result-toolbar #search-refinements #filter-dock .fd-pop{left:0;right:auto}
-#result-toolbar #result-count{font-variant-numeric:tabular-nums;height:34px}
+/* 命令条三分区 v3（2026-12-10 反馈「两页横条一比一对齐」）：
+   左 = 返回/环形刷新 + 数量；中 = 内容类型段；右 = 筛选 · 排序 · 条数 · 视图 · 更多。
+   资产库与发现页共用这一份度量（34px 键高、6px 间距、9px 圆角），切页时横条不跳尺寸。
 
-/* 右段：排序 → 条数 → 视图 → 更多，顺序由 order 固定，不受 DOM 位置影响 */
+   为什么把筛选挪到右边：左段以前是「文件夹 + 漏斗 + 计数」三件挤在一起，
+   而发现页左段只有「环 + 张数」——同一位置两套内容，换页就像换了一个工具条。 */
+#result-toolbar:not([hidden]){grid-template-columns:minmax(0,1fr) max-content minmax(0,1fr);
+ gap:0 18px;min-height:34px;align-items:center}
+#result-toolbar .heading-left{gap:10px;flex-wrap:nowrap;align-items:center;min-width:0}
+#result-toolbar #search-refinements{gap:2px;flex-wrap:nowrap;min-width:0}
+#result-toolbar #result-count{font-variant-numeric:tabular-nums;height:34px;font-size:12px}
+
+/* 左段第一件：进合集后的返回。以前它单独占一行，整个网格要往下让 40px，
+   现在收成 30px 的圆角箭头键，名称跟在后面，行高与其它键一致。 */
+#result-toolbar .heading-left .bd-crumb{margin:0;gap:8px;flex:0 1 auto;min-width:0;height:34px}
+#result-toolbar .bd-crumb[hidden]{display:none!important}
+#result-toolbar .bd-crumb-back{width:30px;height:30px;padding:0;gap:0;border-radius:9px;justify-content:center}
+#result-toolbar .bd-crumb-back i{width:15px;height:15px}
+#result-toolbar .bd-crumb-name{font-size:12px;max-width:22ch}
+/* 右邻就是「匹配 N / 共 M 项」，合集里再报一遍条数只是重复；只留「智能合集」这类提示。 */
+#result-toolbar .bd-crumb-meta{font-size:11px;color:#7b8797;white-space:nowrap}
+#result-toolbar .bd-crumb:not(.is-smart) .bd-crumb-meta{display:none}
+
+/* 左段第二件：圆形刷新键。图三那个环就是它 —— 外圈 2px 描边，扫描时环上跑一段绿弧。 */
+#result-toolbar #local-rescan{width:26px;height:26px;min-width:26px;padding:0;border-radius:50%;
+ border:2px solid #2f3a48;background:transparent;color:#7d8b9c;flex:0 0 auto;
+ display:inline-flex;align-items:center;justify-content:center;
+ transition:border-color var(--dur-2) ease,color var(--dur-2) ease}
+#result-toolbar #local-rescan i{width:12px;height:12px}
+#result-toolbar #local-rescan:hover:not(:disabled){border-color:#4a5a6d;color:#d7e0e9}
+#result-toolbar #local-rescan:disabled{cursor:default;opacity:1;color:#5d6a79}
+#result-toolbar #local-rescan.is-scanning{border-color:#2f3a48;border-top-color:var(--accent);
+ animation:av-spin 1s linear infinite}
+#result-toolbar #local-rescan.is-scanning i{opacity:0}
+#result-toolbar #local-rescan.is-scanning #local-file-status{display:none!important}
+#result-toolbar #local-file-status{top:-3px;right:-5px}
+@media(prefers-reduced-motion:reduce){#result-toolbar #local-rescan.is-scanning{animation:none;border-top-color:var(--accent)}}
+
+/* 右段顺序固定，不受 DOM 位置影响：筛选 → 排序 → 条数 → 视图 → 更多。 */
 #heading-right{gap:6px;align-items:center;flex-wrap:nowrap}
-#heading-right>.fd-sort{order:10;flex:0 0 auto}
-#heading-right>.display-tools{order:20;flex:0 0 auto}
-#heading-right>#tb-more{order:30;flex:0 0 auto}
+#heading-right>#filter-dock{order:5;flex:0 0 auto;margin:0;padding:0;border:0;background:none}
+#heading-right>#filter-dock .fd-expand{width:34px;height:34px;padding:8px;border-radius:9px;
+ border:1px solid var(--av-line,#27303d);background:var(--av-panel-raised,#151b24);color:#aebbcb}
+#heading-right>#filter-dock .fd-expand i{width:17px;height:17px}
+#heading-right>#filter-dock .fd-expand:hover{border-color:var(--av-line,#34465a);color:#eef3fa}
+#heading-right>#filter-dock .fd-expand.is-active,
+#heading-right>#filter-dock .fd-expand[aria-expanded="true"]{color:var(--accent);border-color:#3c4e39}
+#heading-right>.fd-sort{order:20;flex:0 0 auto}
+#heading-right>.display-tools{order:40;flex:0 0 auto}
+#heading-right>#tb-more{order:50;flex:0 0 auto}
 #heading-right .fd-sort-trigger,#heading-right .dc-size{height:34px;box-sizing:border-box;
  border:1px solid var(--av-line,#27303d);border-radius:9px;background:var(--av-panel-raised,#151b24)}
 #heading-right .fd-sort-trigger{padding:0 11px;gap:6px;color:#c7d3e0}
@@ -5441,8 +5475,16 @@ background:var(--fd-surface);border-top:0;border-bottom:1px solid var(--fd-line)
 #tb-more-pop .bd-quick-menu[hidden]{display:none!important}
 #tb-more-pop .bd-quick-menu button{height:30px;justify-content:flex-start;border-radius:7px;font-size:12px;color:#a9b7c6}
 #tb-more-pop .bd-quick-menu button:hover{background:var(--av-panel-raised,#232e3b);color:#fff}
-#tb-more-pop #local-toolbar .translation-hint,#tb-more-pop #local-file-status{font-size:10px}
+#tb-more-pop #local-toolbar .translation-hint{font-size:10px}
 @media(max-width:1050px){
  #result-toolbar:not([hidden]){gap:6px 10px}
  #heading-right{flex-wrap:wrap;justify-content:flex-end}
 }
+
+/* 预览弹窗的「关闭」也统一成同一颗返回键（2026-12-10）：打开卡片后退回资产库，
+   和命令条左段那颗箭头是同一个形状、同一个位置语义，不用在两处记两种图标。 */
+.preview-dialog .dialog-header .dialog-back{order:-1;width:30px;height:30px;min-width:30px;padding:0;
+ border-radius:9px;margin-right:8px;color:#b6c4d3;border:1px solid var(--av-line,#2b3744);
+ background:var(--av-panel-raised,#141d26)}
+.preview-dialog .dialog-header .dialog-back:hover{color:#fff;border-color:var(--av-line,#46586a)}
+.preview-dialog .dialog-header .dialog-back i{width:15px;height:15px}
