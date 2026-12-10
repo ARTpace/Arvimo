@@ -24,12 +24,12 @@ test('库内菜单合并本地获取入口，并按当前合集上下文显示�
  assert.ok(labels(assetMenuItems({...ctx,inBoard:true}).items).includes('从合集移出'));
 });
 
-test('远端资产卡菜单：预览/下载/收藏/标签/加入模型库都在',()=>{
+test('库内资产卡菜单：预览/下载/标签/加入模型库都在，不再有收藏',()=>{
  const spec=assetMenuItems({card:{},model,uid,canDownload:true,revealId:'',canExport:false,favorite:false,inLibrary:false,isTrash:false,isVisitor:false});
  const names=labels(spec.items);
  assert.ok(names.includes('打开预览'));
  assert.ok(names.includes('下载到本地'));
- assert.ok(names.includes('收藏'));
+ assert.ok(!names.includes('收藏'),'库内不再给收藏：进库本身就是收藏');
  assert.ok(names.some(n=>String(n||'').startsWith('标签与评分')));
  assert.ok(names.includes('加入模型库'));
  assert.equal(spec.title,'Robot');
@@ -61,7 +61,7 @@ test('已下载的卡片：给「打开下载文件夹」而不是「下载到�
  const names=labels(spec.items);
  assert.ok(names.includes('打开下载文件夹'),'已下载应给打开文件夹');
  assert.ok(!names.includes('下载到本地'),'已下载不该再给下载');
- assert.ok(names.includes('取消收藏'),'已收藏时文案应变成取消收藏');
+ assert.ok(!names.includes('收藏')&&!names.includes('取消收藏'),'库内已下载卡也不再挂收藏');
  assert.ok(names.includes('移入回收站（保留文件）'),'明确区分保留文件和连文件删除');
  assert.ok(names.includes('发送到其它软件…'),'已下载才有导出');
  // 打开文件夹要用 reveal-download + data-id，和卡片上的按钮同一套动作
@@ -83,7 +83,7 @@ test('访客不给「加入模型库 / 从模型库移除」',()=>{
  const names=labels(spec.items);
  assert.ok(!names.includes('加入模型库'));
  assert.ok(!names.includes('从模型库移除'));
- assert.ok(names.includes('收藏'),'收藏是本机行为，访客可以有');
+ assert.ok(!names.includes('收藏'),'库内卡片无论谁看都不再给收藏');
 });
 
 test('回收站里的卡片：给「恢复到资产库」和「彻底删除」',()=>{
@@ -200,7 +200,7 @@ test('local material menu exposes only its supported actions',()=>{
  const run=()=>{};
  const {items}=assetMenuItems({model,uid,importedLabel:"本地材质",onPreview:run,onReveal:run,onManage:run,manageLabel:"管理贴图…",onRemoveImported:run});
  assert.deepEqual(items.filter(item=>item.run).map(item=>item.run),[run,run,run,run]);
- assert.deepEqual(items.filter(item=>item.action).map(item=>item.action),['favorite']);
+ assert.deepEqual(items.filter(item=>item.action).map(item=>item.action),[],'库内本地材质不再给收藏动作');
  assert.equal(items.at(-1).danger,true);
 });
 

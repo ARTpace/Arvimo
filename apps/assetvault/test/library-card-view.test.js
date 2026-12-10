@@ -232,7 +232,8 @@ test('compact list view is gone: overlays stay on the thumbnail in both remainin
   assert.equal(html.includes('card-controls'),false,'不应再渲染紧凑视图的独立控件行');
   assert.equal(html.includes('compact-preview'),false,'紧凑视图专属预览键应已移除');
   const media=html.slice(html.indexOf('card-media'),html.indexOf('card-meta'));
-  assert.ok(media.includes('preview-hit')&&media.includes('favorite')&&media.includes('card-facts-btn'),'角标与按键仍叠在缩略图上');
+  assert.ok(media.includes('preview-hit')&&media.includes('card-facts-btn'),'预览热区与信息键仍叠在缩略图上');
+  assert.ok(!media.includes('class="favorite'),'库内卡片不再挂心形键');
   assert.ok(html.includes('thumbnail'),'缩略图本身要保留');
  }
 });
@@ -366,13 +367,13 @@ test('统一心形键：同一份 HTML，已收藏回填高亮与 aria-pressed',
  assert.match(on,/<i class="heart">/);
 });
 
-test('图站单图 / 本地素材包都画心形键，模型卡不再有 pictureMode 例外',()=>{
+test('心形键只在发现页：图站单图有，本地素材包与库内卡片都没有',()=>{
  const view=src('library-view.js'),local=src('local-files.js'),card=src('card-view.js');
  assert.match(view,/favoriteButtonHtml\(\{uid:favUid/,'图站卡片要有收藏键');
  assert.match(view,/registerFavoriteTarget\(favUid/,'图站资产要登记成可收藏目标');
- assert.match(local,/favoriteButtonHtml\(\{uid:favUid/,'素材包卡片要有收藏键');
+ assert.doesNotMatch(local,/favoriteButtonHtml\(\{uid/,'素材包卡片不再挂收藏键');
  assert.match(local,/skipCollect:true/,'素材包不能重复入库');
- assert.match(card,/const favoriteButton=favoriteButtonHtml/);
+ assert.match(card,/state\.route==='discover'\?favoriteButtonHtml/,'心形键只在发现页出现');
  assert.doesNotMatch(card,/favoriteButton=pictureMode/,'收藏键不能被图片模式屏蔽');
 });
 

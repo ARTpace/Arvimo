@@ -604,7 +604,8 @@ function refreshPreviewTags(uid){
  details.querySelectorAll('.preview-actions,.export-control,.export-toggle,.export-go,[data-action="collect"],[data-action="favorite"],[data-action="download"],[data-action="export-pick"],[data-action="export-go"],[data-action="export-toggle"]').forEach(node=>node.remove());
  const exportControl=sendControl({job:findLocalJob(downloads?.jobs||[],uid),className:'secondary preview-blender',isVisitor:visitor});
  const license=details.querySelector('.detail-license');
- const actionsHtml=previewActions({model,favorite:state.favorites.has(uid),icon,exportControl});
+ // 库内不传 favorite：进库即收藏，预览里不再给星标；发现页保留（那是入库动作）。
+ const actionsHtml=previewActions({model,...(state.route==='discover'?{favorite:state.favorites.has(uid)}:{}),icon,exportControl});
  if(license)license.insertAdjacentHTML('afterend',actionsHtml);else details.insertAdjacentHTML('beforeend',actionsHtml);
  const actions=details.querySelector('.preview-actions');
  if(actions)details.querySelectorAll('.material-format,.material-resolution').forEach(node=>actions.insertAdjacentElement('beforebegin',node));

@@ -203,8 +203,9 @@ function card(m,{gallery=false}={}){
  // Sketchfab 是默认来源，占绝大多数，逐张标等于噪声，所以只在非默认来源时出现。
  const sourceName=platformLabel(m.platform)||'';
  const sourceBadge='';
- // 收藏键不再看 pictureMode：所有平台、所有视图共用心形键与同一条 toggleFavorite 链路。
- const favoriteButton=favoriteButtonHtml({uid:m.uid,saved,icon,esc});
+ // 收藏键只在发现页出现：那里点它是「把线上资产收进库」。
+ // 已进库的卡片不再挂心形——进库本身就是收藏，再打星标就是重复状态。
+ const favoriteButton=state.route==='discover'?favoriteButtonHtml({uid:m.uid,saved,icon,esc}):'';
  // 多选方块按 2026-11-12 反馈不再显示（app.css 里 .card-media>.card-select{display:none}）。
  // DOM 与 data-select 仍保留：range-select 的框选 / Shift 连选契约认这个节点，恢复只需改一行样式。
  const selectLabel=`<label class="card-select"><input type="checkbox" data-select="${m.uid}" aria-label="选择 ${esc(m.name)}" ${selected?'checked':''}></label>`;

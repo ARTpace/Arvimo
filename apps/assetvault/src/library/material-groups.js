@@ -285,7 +285,7 @@ export function materialGroupUI({state, $, esc, icon, toast, persist, render, se
         uid,name:row.name,esc,className:'local-material-card',
         media:cardMedia({src:esc(renderedCovers.get(coverKey)||url),alt:esc(row.name)})
           .replace('<img ',coverKey?`<img data-material-cover="${esc(coverKey)}" `:'<img '),
-        overlay:`${favoriteButtonHtml({uid:favoriteId,saved:state.favorites.has(favoriteId),icon,esc})}<button type="button" class="card-facts-btn" data-card-facts aria-label="查看材质信息">${icon('help')}</button><div class="card-facts"><p>${esc(row.name)}</p><p>${row.parts.length} 张贴图</p></div>`,
+        overlay:`<button type="button" class="card-facts-btn" data-card-facts aria-label="查看材质信息">${icon('help')}</button><div class="card-facts"><p>${esc(row.name)}</p><p>${row.parts.length} 张贴图</p></div>`,
         byline:specs?`<span class="card-author">${esc(specs)}</span>`:'',
       });
       return {key:uid,name:row.name,mtime:row.addedAt,html};

@@ -5,7 +5,7 @@ import {isModelName} from '../server/thumb-cache.mjs';
 import {packageCoverOf,createLocalFiles} from '../src/library/local-files.js';
 import {parseHTML} from 'linkedom';
 
-test('本地模型复用标准封面卡片，详情收进信息面板，保留文件预览键和收藏',()=>{
+test('本地模型复用标准封面卡片，详情收进信息面板，保留文件预览键且不再挂收藏',()=>{
  const local=createLocalFiles({$:()=>null,esc:String,icon:()=>'',favorites:()=>new Set()});
  for(const ext of ['FBX','obj','glb','blend']){
   const file={root:'J:/assets',rel:`pack/a.${ext}`,name:`a.${ext}`,kind:'model',ext,bytes:1024,mtime:100};
@@ -13,7 +13,7 @@ test('本地模型复用标准封面卡片，详情收进信息面板，保留�
   assert.ok(card.classList.contains('model-card'));assert.ok(!card.classList.contains('local-file-card'));
   assert.equal(card.dataset.file,`J:/assets|pack/a.${ext}`);
   assert.ok(card.querySelector('.card-media img.thumbnail.model-thumb'));
-  assert.ok(card.querySelector('[data-card-facts]'));assert.ok(card.querySelector('.favorite'));
+  assert.ok(card.querySelector('[data-card-facts]'));assert.equal(card.querySelector('.favorite'),null,'库内卡片不再挂心形键');
   assert.equal(card.querySelector('.card-title').textContent,`a.${ext}`);
   assert.equal(card.querySelector('.local-file-badge'),null);
  }

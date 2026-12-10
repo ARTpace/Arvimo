@@ -207,7 +207,6 @@ export function assetMenuItems(ctx) {
     {label: '常用', items: [
       {icon: 'eye', label: '打开预览', run: ctx.onPreview},
       ctx.onReveal && {icon: 'folder', label: '打开所在文件夹', run: ctx.onReveal},
-      uid && {icon: 'heart', label: favorite ? '取消收藏' : '收藏', action: 'favorite', attrs: {uid}},
     ]},
     {label: '整理', items: [ctx.onManage && {icon: 'tag', label: ctx.manageLabel, run: ctx.onManage}]},
     {label: '删除', items: [{icon: 'trash', label: '移除资源卡…', run: ctx.onRemoveImported, danger: true}]},
@@ -218,7 +217,7 @@ export function assetMenuItems(ctx) {
   const sendToCanvas = ctx.onSendToCanvas && {icon: 'grid', label: '发送到画布', run: () => ctx.onSendToCanvas([uid])};
   // 库内按「常用 / 整理 / 更多 / 删除」四段排：常用是每次都会点的四个动作，
   // 低频的寄托在「更多」里，整理段只留真正改变资产归属与元数据的入口。
-  const favoriteItem = {icon: 'heart', label: favorite ? '取消收藏' : '收藏', action: 'favorite', attrs: {uid}};
+  // 「收藏」已删：进库本身就是收藏，再打星标是重复状态。
   const open = isDiscover ? [
     {icon: 'eye', label: '打开预览', ...(ctx.onPreview ? {run: ctx.onPreview} : {action: 'preview', attrs: {uid}})},
     sendToCanvas,
@@ -232,12 +231,12 @@ export function assetMenuItems(ctx) {
     // 「重新定位」进来的库内资产（storageMode='linked'）在磁盘上有确切路径：直接定位到那个文件。
     // 只给这一种：没下载到本机的资产没有路径可开，硬给一颗键只会点了报错。
     !revealId && ctx.onReveal && {icon: 'folder', label: '打开所在文件夹', run: () => ctx.onReveal()},
-    uid && favoriteItem,
   ];
   // 整理：发现页只做「存进库 + 记元数据」，不给画板 / 重新定位（都依赖本地资产身份）。
   // 统一口径：能在画板里撤出的就用画板移出，否则才用组拆分那颗，不再同名两条并排。
   const organize = isDiscover ? [
-    favoriteItem,
+    // 发现页的「收藏」是入库动作（把线上资产收进库），不是库内打星标，所以要留着。
+    {icon: 'heart', label: favorite ? '取消收藏' : '收藏', action: 'favorite', attrs: {uid}},
     // 发现页只给「加入模型库」（把在线资产收进库）；已在库里就不给「移除」——那是库内管理动作。
     !isVisitor && !inLibrary && {icon: 'save', label: '加入模型库', action: 'collect', attrs: {uid}},
     {icon: 'tag', label: '标签与评分…', action: 'asset-tags', attrs: {uid}},

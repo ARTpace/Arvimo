@@ -140,7 +140,7 @@ function renderStatus(){
  const el=$("#scan-status");
  const online=state.route==="discover",f=composite();
  const warning=online?discoveryWarningSummary({picture:state.pictureSite,sources:f.sources,feeds:state.feeds}):'';
- // 警告只留一行摘要：灵动岛可见时交给岛上的短提示，完整搜索布局保留这一行降级显示。
+ // 警告优先交给灵动岛；其余状态保留在无障碍节点，由状态胶囊读取，不占结果区。
  const inIsland=announceWarning(warning);
  surfacePictureWarning(online?state.pictureSite:null);
  const lines=online?discoveryFeedback({picture:state.pictureSite,sources:f.sources,feeds:state.feeds,starting:state.discoveryStarting&&f.sources.length,includeWarnings:!inIsland}):[];

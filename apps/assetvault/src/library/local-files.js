@@ -387,7 +387,7 @@ export function createLocalFiles({activeBoardId=()=>'',$,icon,esc,gltfPreview,no
   const facts=[`${label} · ${file.ext||'—'}`,fmtBytes(file.bytes),fmtTime(file.mtime),file.rel];
   return assetCard({keyName:'file',keyValue:esc(keyOf(file)),selectionUid:esc(uid),className:`thumb-contain local-asset-card${model?' local-model-card':''}`,
    media:cardMedia({src:esc(src),alt:esc(file.name),className:model?'thumbnail model-thumb':'thumbnail',icon:icon(KIND_ICON[file.kind]||'grid'),text:esc(file.ext||label)}),
-   overlay:`<button class="preview-hit" aria-label="预览 ${esc(file.name)}"></button>${favoriteButtonHtml({uid,saved:favorites().has(uid),icon,esc})}<button type="button" class="card-facts-btn" data-card-facts title="查看信息" aria-label="查看信息">${icon('help')}</button><div class="card-facts">${facts.map(line=>`<p>${esc(line)}</p>`).join('')}</div>`,
+   overlay:`<button class="preview-hit" aria-label="预览 ${esc(file.name)}"></button><button type="button" class="card-facts-btn" data-card-facts title="查看信息" aria-label="查看信息">${icon('help')}</button><div class="card-facts">${facts.map(line=>`<p>${esc(line)}</p>`).join('')}</div>`,
    title:esc(file.name),titleAttrs:`title="${esc(file.rel)}"`});
  }
 
@@ -430,7 +430,7 @@ function packageCard(pkg, referenceUid){
  // skipCollect：只记收藏标记，不再往 state.models 里塞一份会把素材包卡顶掉的模型卡。
  const favUid=/^[a-f0-9]{32}$/i.test(pkg.uid||'')?pkg.uid:favoriteUid('package',packageKey(pkg));
  registerFavoriteTarget(favUid,{uid:favUid,name:pkg.title,platform:pkg.platform||'local',assetType:'images',thumbnail:packageCoverOf(pkg)?.src||pkg.thumb||pkg.cover||''},{skipCollect:true});
- const heart=favoriteButtonHtml({uid:favUid,saved:favorites().has(favUid),icon,esc});
+ const heart='';
   // 漏登记：目录里明明有包内身份（info.json / uid），资产库里却没有对应记录。
   // 不标出来的话，它和「用户刚拷进来还没登记的素材包」长得一模一样，看着就像重复卡。
   const unclaimedBadge=pkg.category!=='images'&&pkg.pendingClaim

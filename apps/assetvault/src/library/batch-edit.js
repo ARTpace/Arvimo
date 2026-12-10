@@ -1,5 +1,5 @@
 import {showActionCard} from './action-card.js';
-// 批量整理：选中一批资产后统一打标 / 评分 / 收藏 / 写备注。
+// 批量整理：选中一批资产后统一打标 / 评分 / 写备注。收藏已撤（进库即收藏）。
 //
 // 为什么不直接 POST /api/library/tags/mutate：那条接口要自己处理 uid 格式校验、
 // 800 条 op 上限、rev 冲突与事件广播。这里只改 state 的用户域，再走既有的
@@ -27,9 +27,6 @@ export function createBatchEdit({
       <div class="be-row">
         <label class="field"><span>评分</span><select class="be-rating" aria-label="评分">
           <option value="">不改</option>${[0, 1, 2, 3, 4, 5].map(n => `<option value="${n}">${n} 星</option>`).join('')}
-        </select></label>
-        <label class="field"><span>收藏</span><select class="be-fav" aria-label="收藏">
-          <option value="">不改</option><option value="yes">设为收藏</option><option value="no">取消收藏</option>
         </select></label>
       </div>
       <label class="field"><span>备注（填 - 清空）</span><textarea class="be-note" rows="2" maxlength="2000" placeholder="留空不改" aria-label="备注"></textarea></label>
@@ -61,7 +58,6 @@ export function createBatchEdit({
     field('.be-status').textContent = '';
     for (const selector of ['.be-add', '.be-remove', '.be-note']) field(selector).value = '';
     field('.be-rating').value = '';
-    field('.be-fav').value = '';
     renderActions();
     showActionCard(dialog);
   }
@@ -70,9 +66,8 @@ export function createBatchEdit({
     const add = tags(field('.be-add').value);
     const remove = tags(field('.be-remove').value);
     const rating = field('.be-rating').value;
-    const favorite = field('.be-fav').value;
     const note = field('.be-note').value;
-    if (!add.length && !remove.length && rating === '' && favorite === '' && note === '') {
+    if (!add.length && !remove.length && rating === '' && note === '') {
       field('.be-status').textContent = '没有填写任何改动';
       return;
     }
@@ -89,8 +84,6 @@ export function createBatchEdit({
           ...(note !== '' ? {note: note === '-' ? '' : note} : {}),
         });
       }
-      if (favorite === 'yes') state.favorites?.add(uid);
-      else if (favorite === 'no') state.favorites?.delete(uid);
     }
     persistNow();
     renderGrid();
@@ -114,7 +107,7 @@ export function createBatchEdit({
     const button = doc.createElement('button');
     button.type = 'button';
     button.className = 'secondary be-open';
-    button.title = '批量给选中资产打标签、改评分与收藏';
+    button.title = '批量给选中资产打标签、改评分与写备注';
     button.textContent = '整理';
     button.addEventListener('click', () => open());
     bar.appendChild(button);

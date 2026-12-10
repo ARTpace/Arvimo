@@ -47,15 +47,15 @@ test('统一心形键：全平台共用同一套类名 / data-action / uid / 无
  assert.match(on,/aria-pressed="true"/);
 });
 
-test('四类卡片都画心形键：模型平台 / ArtStation 图片模式 / 图站单图 / 本地素材包',()=>{
+test('心形键只在发现页：模型平台 / 图站单图有，本地素材包与库内卡片没有',()=>{
  const cardView=read('src/library/card-view.js');
  const view=read('src/library/library-view.js');
  const local=read('src/library/local-files.js');
- assert.ok(cardView.includes('favoriteButtonHtml({uid:m.uid,saved,icon,esc})'),'模型卡片要画心形键');
+ assert.ok(cardView.includes("state.route==='discover'?favoriteButtonHtml({uid:m.uid,saved,icon,esc})"),'模型卡片只在发现页画心形键');
  assert.ok(!cardView.includes("pictureMode?'':favoriteButton"),'ArtStation 图片模式不能再屏蔽收藏键');
  assert.ok(view.includes('const heart=favoriteButtonHtml('),'图站单图 / 视频卡要画心形键');
- assert.ok(local.includes('const heart=favoriteButtonHtml('),'本地素材包卡要画心形键');
- assert.ok(/favorites=\(\)=>new Set\(\)/.test(local),'素材包要知道当前已收藏集合，重绘后仍是实心');
+ assert.ok(!local.includes('const heart=favoriteButtonHtml('),'本地素材包已进库，不再挂心形键');
+ assert.ok(/favorites=\(\)=>new Set\(\)/.test(local),'素材包仍要知道收藏集合，用于收藏筛选');
 });
 
 test('收藏链路真的通：findModel 兜底、toggleFavorite 尊重 skipCollect',()=>{
