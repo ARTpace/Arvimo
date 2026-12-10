@@ -78,6 +78,9 @@ function schedule(anchor, text) {
 
 function titleOf(node) {
   if (!node || node.nodeType !== 1) return null;
+  // 资产库网格里的卡片一悬停就弹一条「打开…」的浮层，整屏都在跳，用户 2026-12-10 要求去掉：
+  // 库内卡片不做悬浮提示（发现页照旧，那里 title 还承担看全名的职责）。
+  if (node.closest?.('#grid') && document.body?.dataset?.route === 'library') return null;
   // 这些标签的 title 是给读屏 / iframe 的可访问名称，不是悬浮提示，别接管。
   if (/^(IFRAME|IMG|INPUT|TEXTAREA|SELECT|OPTION|AREA|VIDEO|AUDIO|SVG)$/.test(node.tagName)) return null;
   // 已有自绘提示（data-tip / .tip）的组件不重复接管。

@@ -220,7 +220,7 @@ export function createLocalFiles({activeBoardId=()=>'',$,icon,esc,gltfPreview,no
  function folderCard(folder){
   const pkg={root:'album-folder',rel:folder.rel,albums:folder.albums};albumFolders.set(folder.rel,pkg);
   const mode=collageCount(pkg),wide=localStorage.getItem(`${collageKey(pkg)}:wide`)==='1';
-  return `<article role="button" tabindex="0" class="model-card album-folder-card pkg-collection pkg-c${mode}${mode===6&&wide?' pkg-wide':''}" data-album-folder="${esc(folder.rel)}" title="打开文件夹：${esc(folder.name)}"><div class="album-folder-stack"><div class="album-folder-covers">${folderMedia(pkg,mode)}</div><div class="album-folder-caption"><strong>${esc(folder.name)}</strong><span class="album-folder-count">${folder.albums.length} 个图集</span></div></div><button type="button" class="pkg-resize" data-pkg-resize data-no-drag title="拖动调整文件夹展示" aria-label="拖动调整文件夹展示"></button></article>`;
+  return `<article role="button" tabindex="0" class="model-card album-folder-card pkg-collection pkg-c${mode}${mode===6&&wide?' pkg-wide':''}" data-album-folder="${esc(folder.rel)}" title="${esc(folder.name)}"><div class="album-folder-stack"><div class="album-folder-covers">${folderMedia(pkg,mode)}</div><div class="album-folder-caption"><strong>${esc(folder.name)}</strong><span class="album-folder-count">${folder.albums.length} 个图集</span></div></div><button type="button" class="pkg-resize" data-pkg-resize data-no-drag title="拖动调整文件夹展示" aria-label="拖动调整文件夹展示"></button></article>`;
  }
  function folderMedia(pkg,count){
   const covers=pkg.albums.slice(0,count).map(album=>packageCoverOf(album)?.src||'');

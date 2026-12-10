@@ -64,7 +64,7 @@ export function createCardGroupUI({state,localFiles,cardView,findModel,esc,icon,
    try{model=hasModelThumbnail(new URL(src,'http://local').searchParams.get('rel')||'');}catch{}
    return `<div>${src?`<img${model?' class="model-thumb"':''} src="${esc(src)}" loading="lazy" decoding="async" alt="">`:icon(row.type==='folder'?'folder':'cube')}</div>`;
   }).join('');
-   return `<article class="model-card drag-collection-card${row.type==='folder'?' drag-collection-folder':''}" data-card-group="${esc(row.id)}" role="button" tabindex="0" title="打开${row.type==='folder'?'合集文件夹':'合集'}：${esc(name)}"><div class="drag-collection-mosaic">${shots}</div><div class="drag-collection-caption"><strong>${esc(name)}</strong><span>${row.children.length} ${row.type==='folder'?'个合集':'项资产'}</span></div></article>`;
+   return `<article class="model-card drag-collection-card${row.type==='folder'?' drag-collection-folder':''}" data-card-group="${esc(row.id)}" role="button" tabindex="0" title="${esc(name)}"><div class="drag-collection-mosaic">${shots}</div><div class="drag-collection-caption"><strong>${esc(name)}</strong><span>${row.children.length} ${row.type==='folder'?'个合集':'项资产'}</span></div></article>`;
  }
  function extras(){
   if(!available())return [];
