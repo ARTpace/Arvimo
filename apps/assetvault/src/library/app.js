@@ -1278,6 +1278,15 @@ $('#downloads-view').hidden=name!=='downloads';$('#search-panel').hidden=name===
  // 只在真的换页时恢复：首次进入（leaving 与 name 相同）保持浏览器自己的行为，
  // 否则每次刷新页面都会被强制拉回顶部。
  if(leaving&&leaving!==name)restoreRouteScroll(routeScroll.get(name)||0);
+ // 换页给新一屏一个入场动画：淡入 + 轻微上浮，替代一帧硬切。
+ // 用 Web Animations 同步播，不改变 route() 的同步语义（后面的 startSearch / renderGrid 照旧）。
+ if(leaving&&leaving!==name)animateRouteIn(name);
+}
+function animateRouteIn(name){
+ if(typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches)return;
+ const host=name==='canvas'?$('#canvas-view'):name==='downloads'?$('#downloads-view'):$('#library-view');
+ if(!host?.animate||host.hidden)return;
+ host.animate([{opacity:0,transform:'translateY(7px)'},{opacity:1,transform:'none'}],{duration:220,easing:'cubic-bezier(.2,.8,.2,1)'});
 }
 /** 平台决定「谁来回答」：标签文案、推荐词、筛选行全部由注册表驱动，不在这里分支。 */
 /**
