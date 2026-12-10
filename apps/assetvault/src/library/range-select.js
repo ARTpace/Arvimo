@@ -95,6 +95,12 @@ export function createRangeSelect({grid, state, renderGrid = () => {}, onSelecti
   let dragging = false;
   let raf = 0;
   let suppressClick = false;
+  // 「点」还是「拖」：按住卡片往别处拖时（拖进画布 / 拖出到软件 / 拖到合集），
+  // 松手后浏览器仍会补一个 click，那一下不该把卡片选上。所以记下按下坐标，
+  // 途中挪开超过阈值就把这次 click 整个吞掉。
+  let pressAt = null;
+  let pressDragged = false;
+  const PRESS_SLOP = 6;
   let selectionMode = false;
   let hold = null;
   let heldCard = null;
@@ -257,6 +263,14 @@ export function createRangeSelect({grid, state, renderGrid = () => {}, onSelecti
 
   /** 接管 click：吞掉框选结束那一下点击，同时记录 Shift（change 事件本身不带 shiftKey）。 */
   function onClick(event) {
+    // 拖完松手补的那一下 click：不选卡、也不当成预览点击。
+    if (pressDragged) {
+      pressDragged = false;
+      pressAt = null;
+      event.stopImmediatePropagation();
+      event.preventDefault();
+      return;
+    }
     const card=selectableCard(event.target);
     if(heldCard&&card===heldCard){
       releaseHeldClick();event.stopImmediatePropagation();event.preventDefault();return;
@@ -340,6 +354,8 @@ export function createRangeSelect({grid, state, renderGrid = () => {}, onSelecti
     doc.addEventListener('pointerdown', event => {
       startHold(event);
       suppressClick = false;
+      pressDragged = false;
+      pressAt = event.button === 0 ? {x: event.clientX, y: event.clientY} : null;
       if (session || event.button !== 0) return;
       const target = event.target;
       if (!target?.closest) return;
@@ -370,17 +386,25 @@ export function createRangeSelect({grid, state, renderGrid = () => {}, onSelecti
     }, true);
 
     doc.addEventListener('pointermove',event=>{
+      if (pressAt && !pressDragged && Math.hypot(event.clientX - pressAt.x, event.clientY - pressAt.y) > PRESS_SLOP) pressDragged = true;
       if(hold&&(event.pointerId!==undefined&&hold.id!==event.pointerId||Math.hypot(event.clientX-hold.x,event.clientY-hold.y)>8))cancelHold();
     },true);
-    doc.addEventListener('pointerup',()=>{
+    doc.addEventListener('pointerup',event=>{
       cancelHold();
       if(heldCard)holdClickTimer=setTimeout(releaseHeldClick,400);
+      // 用松手点再兜一层：有些拖拽实现会 setPointerCapture，pointermove 不一定路过 doc。
+      if (pressAt && Math.hypot(event.clientX - pressAt.x, event.clientY - pressAt.y) > PRESS_SLOP) pressDragged = true;
+      pressAt = null;
+      // 拖开过就留到这一轮 click 用完为止；拖到别处松手不派发 click，靠定时器兜回来。
+      if (pressDragged) setTimeout(() => { pressDragged = false; }, 0);
     },true);
     doc.addEventListener('pointercancel',()=>{cancelHold();releaseHeldClick();},true);
     doc.addEventListener('scroll',cancelHold,true);
     doc.addEventListener('contextmenu',cancelHold,true);
     doc.addEventListener('dragstart',event=>{
       cancelHold();
+      // 浏览器自己起了 HTML5 拖放：这一轮同样算「拖」，别让松手后的 click 选卡。
+      pressDragged = true;
       if(heldCard){event.preventDefault();event.stopImmediatePropagation();}
     },true);
     win.addEventListener('keydown',event=>{
