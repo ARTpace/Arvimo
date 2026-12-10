@@ -576,7 +576,7 @@ const {counts,renderStatus,renderGrid:drawGrid,placeFilters,preview:previewAsset
 let syncSelectionUI=()=>{};
 let libraryVisibility;
 let selectAllRequest=0;
-const renderGrid=(catalogPage=false)=>{if(catalogPage!==true)selectAllRequest++;libraryVisibility?.apply();drawGrid();refreshSearchRefinements();filterDock?.refresh();contentModes?.render();syncSelectionUI();cardGroups?.refresh();};
+const renderGrid=(catalogPage=false)=>{if(catalogPage!==true)selectAllRequest++;const gridNode=$('#grid');if(gridNode?.dataset.skeleton==='1'){gridNode.innerHTML='';delete gridNode.dataset.skeleton;}libraryVisibility?.apply();drawGrid();refreshSearchRefinements();filterDock?.refresh();contentModes?.render();syncSelectionUI();cardGroups?.refresh();};
 let toolCheckPanel=null;
 if(!visitor){
  const resourceEntry=document.createElement('button');resourceEntry.type='button';resourceEntry.className='nav settings-nav';resourceEntry.title='工具检测：运行占用 + 资产一致性检查';resourceEntry.setAttribute('aria-label','工具检测');resourceEntry.innerHTML=icon('scan')+'工具检测';
@@ -1210,6 +1210,35 @@ function restoreRouteScroll(top){
  cancelRouteScroll();
  routeScrollFrame=requestAnimationFrame(()=>{routeScrollFrame=requestAnimationFrame(()=>{routeScrollFrame=0;pageScroller().scrollTo({top:Math.max(0,top),behavior:'instant'});});});
 }
+// 资产库这一屏的「绘制指纹」：查询、筛选、内容类型、布局、当前画板/文件夹…
+// 全都一样就说明这一屏不需要重新检索，切回来直接复用已有卡片。
+let lastLibraryPaintKey='';
+// 复用上一屏的时间点：只在刚离开不久（15s）时复用，隔久了照旧重新检索，避免显示过期清单。
+let lastLibraryPaintAt=0;
+function libraryPaintKey(){
+ return [state.search||'',state.filter||'',state.localCategory||'',state.mode||'',state.contentKind||'',
+  state.queryUids?state.queryUids.size:'',$('#local-kind')?.value||'',$('#local-status')?.value||'',
+  boardHub?.store.activeId||'',localFiles.albumFolderActive?.()?localFiles.albumFolderScope?.():'',
+  displayFor('library'),state.models.length,state.trashed?.length||0].join('|');
+}
+// 首屏骨架：卡片还没画出来时先占住布局，比一屏空白「跳」出内容顺得多。
+// 样式随骨架一起注入一次，不往 app.css 里加（那份文件多人共用）。
+function showGridSkeleton(count=12){
+ const grid=$('#grid');
+ if(!grid||grid.dataset.skeleton==='1')return;
+ if(!document.getElementById('av-skeleton-style')){
+  const style=document.createElement('style');
+  style.id='av-skeleton-style';
+  style.textContent='@keyframes av-sk-shine{0%{background-position:120% 0}100%{background-position:-120% 0}}'
+   +'.av-sk-thumb,.av-sk-line{border-radius:8px;background:linear-gradient(100deg,#18222c 20%,#22303c 38%,#18222c 56%);background-size:220% 100%;animation:av-sk-shine 1.15s linear infinite}'
+   +'.av-sk{pointer-events:none;opacity:.85}.av-sk-thumb{aspect-ratio:4/3;width:100%}'
+   +'.av-sk-line{height:11px;margin-top:10px}.av-sk-line.short{width:52%}'
+   +'@media (prefers-reduced-motion:reduce){.av-sk-thumb,.av-sk-line{animation:none}}';
+  document.head.append(style);
+ }
+ grid.dataset.skeleton='1';
+ grid.innerHTML=Array.from({length:count},()=>'<article class="model-card av-sk" aria-hidden="true"><div class="av-sk-thumb"></div><div class="av-sk-line"></div><div class="av-sk-line short"></div></article>').join('');
+}
 function route(name){
  if(name==='favorites'){name='library';state.filter='favorites';$('#local-feature').value='favorites';}
  // 先读、后动显隐：这一读拿到的还是切走前用户看到的位置。
@@ -1270,10 +1299,25 @@ $('#downloads-view').hidden=name!=='downloads';$('#search-panel').hidden=name===
  refreshTopicStrip();
  if(name==='downloads'){downloads?.render();downloads?.refresh();}
  else if(name==='library'&&leaving!==name&&localSearch){
-  localSearch.search();
+  // 切回资产库不再无条件重跑检索：查询与筛选都没变时只做增量重绘，
+  // 上一屏的卡片原地保留（图片还在缓存里），避免「先空白 → 再一张张长出来」。
+  const key=libraryPaintKey();
+  const fresh=Date.now()-lastLibraryPaintAt<15000;
+  if(key===lastLibraryPaintKey&&fresh&&$('#grid')?.children.length&&$('#grid')?.dataset.skeleton!=='1'){
+   renderGrid();
+  }else{
+   lastLibraryPaintKey=key;
+   lastLibraryPaintAt=Date.now();
+   showGridSkeleton();
+   localSearch.search();
+  }
   if(state.queryUids)void storage.flush?.().then(()=>{if(state.route==='library')return state.onRemoteRefresh?.();});
  }
- else if(name!=='canvas')renderGrid();
+ else if(name!=='canvas'){
+  // 发现页第一次进来时先铺骨架，别让一屏空白顶在淡入动画里。
+  if(leaving!==name&&name==='discover'&&!$('#grid')?.children.length)showGridSkeleton();
+  renderGrid();
+ }
  renderStatus();counts();
  // 只在真的换页时恢复：首次进入（leaving 与 name 相同）保持浏览器自己的行为，
  // 否则每次刷新页面都会被强制拉回顶部。
