@@ -12,7 +12,9 @@ test('卡片落点复用拖放会话，显示合并反馈且不误加入画板',
  createBoardDrop({doc:document,win,api:{boardItems:()=>assert.fail('不应投递画板')},cardDrop:{source:()=>source,canDrop:(ref,node)=>ref===source&&node===target,label:()=> '加入集合',drop:(...args)=>calls.push(args)}}).setup();
  const down=new window.Event('pointerdown',{bubbles:true});Object.assign(down,{button:0,clientX:100,clientY:150});document.querySelector('[data-file]').dispatchEvent(down);
  handlers.get('pointermove')({buttons:1,clientX:150,clientY:200,preventDefault(){}});
- assert.equal(target.classList.contains('card-group-drop'),true);assert.equal(document.querySelector('.bd-drop-ghost').textContent,'加入集合');
+ // 指针标签只说这一下落到哪儿：卡片对卡片是合并，不再贴一句使用说明。
+ assert.equal(target.classList.contains('card-group-drop'),true);
+ assert.equal(document.querySelector('.bd-drop-ghost').textContent,'合并到「这张卡」');
  handlers.get('pointerup')({clientX:150,clientY:200});assert.deepEqual(calls,[[source,target]]);assert.equal(target.classList.contains('card-group-drop'),false);
 });
 
@@ -25,7 +27,11 @@ test('普通封面拖到画板无需Shift；点击不弹拖拽条，Alt让位外
  const down=(extra={})=>{const e=new window.Event('pointerdown',{bubbles:true});Object.assign(e,{button:0,clientX:100,clientY:150,...extra});document.querySelector('.preview-hit').dispatchEvent(e);};
  down();assert.equal(document.querySelector('.bd-drop-dock'),null);
  handlers.get('pointermove')({buttons:1,clientX:150,clientY:200,preventDefault(){}});
- assert.equal(document.querySelector('.bd-drop-dock').hidden,false);
+ // 拖在页面中间不弹「拖到合集」条 —— 它只在指针贴到屏幕上沿时浮出来。
+ assert.equal(document.querySelector('.bd-drop-dock'),null);
+ handlers.get('pointermove')({buttons:1,clientX:150,clientY:60,preventDefault(){}});
+ const dock=document.querySelector('.bd-drop-dock');
+ assert.equal(dock?.hidden,false);
  handlers.get('pointerup')({clientX:150,clientY:200});await Promise.resolve();
  assert.deepEqual(calls,[['board',['asset'],'add']]);
  down({altKey:true});handlers.get('pointerup')({clientX:150,clientY:200});

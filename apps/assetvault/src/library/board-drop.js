@@ -17,6 +17,8 @@ const TARGET = `${CHIP},${BOARD}`;
 const MIME = 'application/x-av-uid';
 const THRESHOLD = 5;
 const MAX_CHIPS = 12;
+/** 指针进到视口顶部这条带子里，「拖到合集」条才浮出来。 */
+const DOCK_ZONE = 140;
 
 export function createBoardDrop({api, toast, selected = () => new Set(), onAdded = () => {},
   boards = () => [], onCanvasDrop, albumKey = () => null, onAlbumDrop, cardDrop, doc = document, win = window} = {}) {
@@ -25,6 +27,7 @@ export function createBoardDrop({api, toast, selected = () => new Set(), onAdded
   let session = null;    // {x, y, x0, y0, uids, active}
   let hovered = null;    // 当前高亮的落点
   let dock = null;
+  let dockHideTimer = 0;
   let ghost = null;
   let dragCard = null;   // HTML5 通道的当前落点
   let hinted = false;    // 「拖到顶部画板条」这句提示只教一次
@@ -94,7 +97,13 @@ export function createBoardDrop({api, toast, selected = () => new Set(), onAdded
   async function openDock() {
     const rows = (boards() || []).filter(row => row?.id);
     paintDock(rows);
-    buildDock().hidden = false;
+    const node = buildDock();
+    clearTimeout(dockHideTimer);
+    if (!node.hidden) return;
+    node.hidden = false;
+    // 先 display 再上透明度，才有淡入；直接切 hidden 会硬闪一下。
+    void node.offsetWidth;
+    node.classList.add('is-in');
     if (rows.length) return;
     // store 还没加载过（刚启动就拖）：问一次接口，别让落点条是空的。
     try {
@@ -106,10 +115,37 @@ export function createBoardDrop({api, toast, selected = () => new Set(), onAdded
   }
 
   function closeDock() {
-    if (dock) dock.hidden = true;
+    if (!dock || dock.hidden) return;
+    dock.classList.remove('is-in');
+    clearTimeout(dockHideTimer);
+    dockHideTimer = setTimeout(() => { if (dock && !dock.classList.contains('is-in')) dock.hidden = true; }, 200);
   }
 
-  /* ── 跟着指针的小标签：让人确信「确实拖起来了」 ─────────────────────────── */
+  /** 落点条只在指针贴到屏幕上沿时浮出来。以前一拖动就弹出，等于在拖拽途中
+   *  用一整条提示盖住搜索栏和顶部工具 —— 那两条本来也没在拖拽中用过。 */
+  function revealDock(y) {
+    if (typeof y !== 'number') return;
+    if (y <= DOCK_ZONE) void openDock();
+    else closeDock();
+  }
+
+  /* ── 跟着指针的小标签：只报这一下会落到哪儿，不再当说明书写 ───────────────── */
+
+  /** 目标的名字：合集卡取底部标题，资产卡直接用卡片自己的 title。 */
+  const targetNameOf = node => {
+    if (!node) return '';
+    if (idOf(node)) return nameOf(node);
+    return (node.getAttribute?.('title') || '').trim().slice(0, 16);
+  };
+
+  function ghostText(count) {
+    if (!hovered) return '';
+    const name = targetNameOf(hovered);
+    if (idOf(hovered)) return count > 1 ? `${count} 个 →「${name}」` : `加入「${name}」`;
+    if (!session?.source) return '';
+    // 卡片对卡片只可能是合并；label 里那几种说法（合成合集 / 放入文件夹）留给 toast。
+    return count > 1 ? `${count} 个 → 合并` : `合并到「${name || '这张卡'}」`;
+  }
 
   function moveGhost(x, y, count) {
     if (!ghost) {
@@ -118,8 +154,11 @@ export function createBoardDrop({api, toast, selected = () => new Set(), onAdded
       ghost.hidden = true;
       doc.body.append(ghost);
     }
+    const text = ghostText(count);
+    // 没命中任何落点就别跟一块牌子：那只是在重复「你正在拖」。
+    if (!text) { ghost.hidden = true; return; }
     ghost.hidden = false;
-    ghost.textContent = hovered&&!idOf(hovered)&&session?.source ? cardDrop.label(session.source,hovered) : count > 1 ? `${count} 个资产` : '拖到卡片合并 / 拖到合集加入';
+    ghost.textContent = text;
     ghost.style.transform = `translate(${x + 14}px,${y + 12}px)`;
   }
 
@@ -243,10 +282,10 @@ export function createBoardDrop({api, toast, selected = () => new Set(), onAdded
         session.active = true;
         suppressClickUntil=Date.now()+1000;
         lift(session.card);
-        void openDock();
       }
       mark(hit(session.x, session.y));
       moveGhost(session.x, session.y, session.uids.length);
+      revealDock(session.y);
       event.preventDefault();
     }, true);
 
@@ -304,12 +343,12 @@ export function createBoardDrop({api, toast, selected = () => new Set(), onAdded
         event.dataTransfer.setData('text/plain', uids.join(','));
         session = {kind: 'html5', source, uids, active: true, x: 0, y: 0, x0: 0, y0: 0, card};
         lift(card);
-        void openDock();
       } catch { /* 个别壳不让写 */ }
     }, true);
 
     doc.addEventListener('dragover', event => {
       const node = hit(event.clientX,event.clientY);
+      revealDock(event.clientY);
       if (!droppable(node)) return;
       const types = event.dataTransfer?.types;
       if (!types || !Array.from(types).includes(MIME)) return;

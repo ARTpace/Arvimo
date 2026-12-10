@@ -3191,7 +3191,12 @@ textarea{font-size:var(--ui-body);line-height:1.6}
 .bd-drop-dock{position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:90;
   display:flex;align-items:center;gap:10px;max-width:min(760px,calc(100vw - 32px));
   padding:8px 12px;border-radius:12px;background:var(--av-panel-solid,#0f1720);
-  border:1px solid var(--av-line,#2b3744);box-shadow:0 18px 40px #00000073;pointer-events:none}
+  border:1px solid var(--av-line,#2b3744);box-shadow:0 18px 40px #00000073;pointer-events:none;
+  /* 只有指针贴到屏幕上沿才浮出来，所以它得有个进来的动作，不是凭空盖在搜索栏上 */
+  opacity:0;transform:translateX(-50%) translateY(-8px);
+  transition:opacity var(--dur-2) var(--ease-out),transform var(--dur-2) var(--ease-out)}
+.bd-drop-dock.is-in{opacity:1;transform:translateX(-50%) translateY(0)}
+@media(prefers-reduced-motion:reduce){.bd-drop-dock{transition:none}}
 .bd-drop-dock[hidden]{display:none}
 .bd-drop-head{flex:0 0 auto;font-size:11px;letter-spacing:.06em;color:#7d8b9a}
 .bd-drop-list{display:flex;align-items:center;gap:6px;overflow-x:auto;scrollbar-width:none}
@@ -5494,7 +5499,9 @@ background:var(--fd-surface);border-top:0;border-bottom:1px solid var(--fd-line)
   opacity:.62;filter:saturate(.8);
   z-index:3;
 }
-body.bd-drop-active,body.bd-drop-active .model-card{cursor:grabbing}
+/* 拖动全程只有一种光标：卡片里那层预览热区自己的放大镜会盖掉卡片根的设置，
+   所以照桌面拖出的做法一刀切到子元素。 */
+body.bd-drop-active,body.bd-drop-active *{cursor:grabbing!important}
 
 /* 2. 落点预告：合集卡整块亮边抬一下；另一张卡（合并目标）亮边 + 一句「松开合并」 */
 .bd-card--drop{
