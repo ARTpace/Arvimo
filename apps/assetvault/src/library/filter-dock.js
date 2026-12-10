@@ -50,9 +50,9 @@ export function createFilterDock({
       <div class="fd-sort-menu" role="listbox" hidden></div>
     </div>
     <div class="fd-pop" id="fd-pop" hidden></div>`;
-  // 命令条三段式（2026-12-10 第三版）：左段只留「环 + 数量」，筛选键和排序都归右段。
-  // 按钮图标换成三条横线那种更收敛的漏斗，跟左段的圆环不再抢视觉焦点。
-  actions.append(dock);
+  // 筛选键留在左段第一颗（和发现页同一个位置），只把图标换成更收敛的三横线；
+  // 排序去右段。上一版把筛选搬到右段，等于让两页的左段不再对齐 —— 撤回。
+  toolbar.append(dock);
 
   const pop = dock.querySelector('#fd-pop');
   const sortLabelNode = dock.querySelector('.fd-sort-label');

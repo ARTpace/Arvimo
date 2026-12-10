@@ -104,8 +104,8 @@ test('标签候选：我的标签优先，平台与 AI 标签补位，大库只�
 test('装配契约：图标条 → store → 扩展缝 → 高级检索 → 面板全链接通', () => {
   const dock = read('filter-dock.js');
   for (const pattern of [
-    // 筛选键挂在右段（#heading-right），和排序 / 条数 / 视图同一簇 —— 2026-12-10 第三版。
-    /actions\.append\(dock\)/, /createFilterPanelDrawer\(/, /aria-expanded/, /aria-controls="fd-pop"/,
+    // 筛选键留在左段（#search-refinements），和发现页同一个位置 —— 2026-12-10 修复版。
+    /toolbar\.append\(dock\)/, /createFilterPanelDrawer\(/, /aria-expanded/, /aria-controls="fd-pop"/,
     /pointerdown/, /Escape/, /writeDockState\(storage/, /readDockState\(storage/,
     /registerClearHook/, /setExtraFilters/, /setQueryOptions/, /setOnFormatSync/,
     /activeFilterChips/, /assetvault:probe-progress/, /clearDimension/,

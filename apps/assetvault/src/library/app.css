@@ -5379,20 +5379,17 @@ background:var(--fd-surface);border-top:0;border-bottom:1px solid var(--fd-line)
 #filter-dock .fd-expand{position:relative}
 #filter-dock .fd-expand.is-active,#local-category-trigger[aria-expanded="true"]{color:var(--accent)}
 
-/* 命令条三分区 v3（2026-12-10 反馈「两页横条一比一对齐」）：
-   左 = 返回/环形刷新 + 数量；中 = 内容类型段；右 = 筛选 · 排序 · 条数 · 视图 · 更多。
-   资产库与发现页共用这一份度量（34px 键高、6px 间距、9px 圆角），切页时横条不跳尺寸。
-
-   为什么把筛选挪到右边：左段以前是「文件夹 + 漏斗 + 计数」三件挤在一起，
-   而发现页左段只有「环 + 张数」——同一位置两套内容，换页就像换了一个工具条。 */
+/* 命令条（2026-12-10 修复版）：左右两段和发现页同构，绝不再动发现页自己的部件。
+   左 = 返回（仅库内）· 筛选 · 圆形刷新 · 数量；中 = 内容类型段；右 = 排序 · 条数 · 视图 · 更多（仅库内）。
+   上一版把漏斗搬到右段、还改了 #heading-right 的换行策略，等于把发现页的工具栏一起重排了 —— 撤掉。 */
 #result-toolbar:not([hidden]){grid-template-columns:minmax(0,1fr) max-content minmax(0,1fr);
  gap:0 18px;min-height:34px;align-items:center}
 #result-toolbar .heading-left{gap:10px;flex-wrap:nowrap;align-items:center;min-width:0}
-#result-toolbar #search-refinements{gap:2px;flex-wrap:nowrap;min-width:0}
+#result-toolbar #search-refinements{gap:6px;flex-wrap:nowrap;min-width:0;align-items:center}
 #result-toolbar #result-count{font-variant-numeric:tabular-nums;height:34px;font-size:12px}
 
-/* 左段第一件：进合集后的返回。以前它单独占一行，整个网格要往下让 40px，
-   现在收成 30px 的圆角箭头键，名称跟在后面，行高与其它键一致。 */
+/* 左段第一件（只有资产库会出现）：进合集后的返回。以前它单独占一行、把网格往下推 40px，
+   现在收成 30px 圆角箭头键，名称跟在后面。 */
 #result-toolbar .heading-left .bd-crumb{margin:0;gap:8px;flex:0 1 auto;min-width:0;height:34px}
 #result-toolbar .bd-crumb[hidden]{display:none!important}
 #result-toolbar .bd-crumb-back{width:30px;height:30px;padding:0;gap:0;border-radius:9px;justify-content:center}
@@ -5478,7 +5475,6 @@ background:var(--fd-surface);border-top:0;border-bottom:1px solid var(--fd-line)
 #tb-more-pop #local-toolbar .translation-hint{font-size:10px}
 @media(max-width:1050px){
  #result-toolbar:not([hidden]){gap:6px 10px}
- #heading-right{flex-wrap:wrap;justify-content:flex-end}
 }
 
 /* 预览弹窗的「关闭」也统一成同一颗返回键（2026-12-10）：打开卡片后退回资产库，
