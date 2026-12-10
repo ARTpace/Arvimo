@@ -5551,3 +5551,8 @@ body.bd-drop-active,body.bd-drop-active *{cursor:grabbing!important}
   .is-drop-done{animation:none}
   .bd-drop-ghost{animation:none}
 }
+
+/* 发现页最左那颗「分类与筛选」（漏斗）：资产库用的是 dock 里的同一颗 #fd-expand，
+   发现页没有 dock，只有这颗 —— 中间态里它被 #filter-drawer-trigger{display:none}
+   整颗藏掉了，结果发现页左段只剩环和条数。这里只在发现页把它放回来。 */
+body[data-route="discover"] .search-refinements #filter-drawer-trigger{display:inline-flex}
