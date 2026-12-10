@@ -216,6 +216,9 @@ export function assetMenuItems(ctx) {
   const url = model?.url || model?.artworkUrl || '';
   // 打开与获取：发现页是「看 / 抓到手」，资产库是「看 / 取本地 / 发到软件」。
   const sendToCanvas = ctx.onSendToCanvas && {icon: 'grid', label: '发送到画布', run: () => ctx.onSendToCanvas([uid])};
+  // 库内按「常用 / 整理 / 更多 / 删除」四段排：常用是每次都会点的四个动作，
+  // 低频的寄托在「更多」里，整理段只留真正改变资产归属与元数据的入口。
+  const favoriteItem = {icon: 'heart', label: favorite ? '取消收藏' : '收藏', action: 'favorite', attrs: {uid}};
   const open = isDiscover ? [
     {icon: 'eye', label: '打开预览', ...(ctx.onPreview ? {run: ctx.onPreview} : {action: 'preview', attrs: {uid}})},
     sendToCanvas,
@@ -229,37 +232,42 @@ export function assetMenuItems(ctx) {
     // 「重新定位」进来的库内资产（storageMode='linked'）在磁盘上有确切路径：直接定位到那个文件。
     // 只给这一种：没下载到本机的资产没有路径可开，硬给一颗键只会点了报错。
     !revealId && ctx.onReveal && {icon: 'folder', label: '打开所在文件夹', run: () => ctx.onReveal()},
-    canExport && {icon: 'share', label: '发送到其它软件…', run: () => clickInside(ctx.card, '.export-toggle')},
-    url && {icon: 'external', label: '在浏览器打开官方页面', run: () => openExternalLink(url)},
+    uid && favoriteItem,
   ];
   // 整理：发现页只做「存进库 + 记元数据」，不给画板 / 重新定位（都依赖本地资产身份）。
   // 统一口径：能在画板里撤出的就用画板移出，否则才用组拆分那颗，不再同名两条并排。
   const organize = isDiscover ? [
-    {icon: 'heart', label: favorite ? '取消收藏' : '收藏', action: 'favorite', attrs: {uid}},
+    favoriteItem,
     // 发现页只给「加入模型库」（把在线资产收进库）；已在库里就不给「移除」——那是库内管理动作。
     !isVisitor && !inLibrary && {icon: 'save', label: '加入模型库', action: 'collect', attrs: {uid}},
     {icon: 'tag', label: '标签与评分…', action: 'asset-tags', attrs: {uid}},
     // 发现页要的是「把源地址拿走」；库内已经在磁盘上，只留「打开官方页面」，不重复给复制。
     url && {icon: 'link', label: '复制官方链接', run: () => copyText(url).then(ok => notify(ok ? '链接已复制' : '复制失败，请手动复制'))},
   ] : [
-    {icon: 'heart', label: favorite ? '取消收藏' : '收藏', action: 'favorite', attrs: {uid}},
-    !isVisitor && !inLibrary && {icon: 'save', label: '加入模型库', action: 'collect', attrs: {uid}},
     {icon: 'tag', label: '标签与评分…', action: 'asset-tags', attrs: {uid}},
     ctx.onCustomCategory && {icon:'layers',label:'归入自定义子类…',run:()=>ctx.onCustomCategory()},
     ctx.onBoardPicker && !isVisitor && {icon: 'layers', label: '加入合集…', run: () => ctx.onBoardPicker([uid], {mode: 'add'})},
     ctx.inBoard && ctx.onBoardPicker && !isVisitor && {icon: 'minus', label: '从合集移出', run: () => ctx.onBoardPicker([uid], {mode: 'remove'})},
     !ctx.inBoard && ctx.onGroupSplit && {icon: 'minus', label: '从合集移出', run: () => ctx.onGroupSplit()},
+    !isVisitor && !inLibrary && {icon: 'save', label: '加入模型库', action: 'collect', attrs: {uid}},
+  ];
+  // 更多：跨应用 / 跨站 / 需要额外条件的动作，用得少但不能丢，收进最后一段。
+  const more = isDiscover ? [] : [
+    canExport && {icon: 'share', label: '发送到其它软件…', run: () => clickInside(ctx.card, '.export-toggle')},
+    url && {icon: 'external', label: '在浏览器打开官方页面', run: () => openExternalLink(url)},
     ctx.onSimilar && {icon: 'search', label: '找相似资产', run: () => ctx.onSimilar(uid)},
     ctx.canRelink && {icon: 'folder', label: '重新定位链接文件…', run: () => ctx.onRelink?.()},
-  ];  // 危险操作：仅资产库（发现页不提供本地删除 / 回收站操作）。
+  ];
+  // 危险操作：仅资产库（发现页不提供本地删除 / 回收站操作）。
   const danger = isDiscover ? [] : [
     !isVisitor && inLibrary && {icon:'trash',label:'移入回收站（保留文件）',action:'remove',attrs:{uid}},
     ctx.onDelete && !isVisitor && {icon: 'trash', label: ctx.deleteLabel || '删除资产及本地文件…', confirm: ctx.deleteConfirm || '再点一次，连本地文件一起删除', danger: true, run: () => ctx.onDelete()},
   ];
   return menuSpec(model?.name || '资产', platformLabel(model?.platform), [
-    {label: '打开与获取', items: open},
+    {label: '常用', items: open},
     {label: '整理', items: organize},
-    {label: '危险操作', items: danger},
+    {label: '更多', items: more},
+    {label: '删除', items: danger},
   ]);
 }
 
