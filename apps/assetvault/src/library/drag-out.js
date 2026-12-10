@@ -146,7 +146,16 @@ export function setupDragOut({toast, jobs, download, send, targetById,
     };
   }
 
+  /** 源卡的「拿起来了」态。个别测试环境里的假节点没有真的 classList，跳过即可。 */
+  function markLift(node, on) {
+    const list = node?.classList;
+    if (!list) return;
+    const fn = list[on ? 'add' : 'remove'];
+    if (typeof fn === 'function') fn.call(list, 'is-drag-source');
+  }
+
   function resetPress() {
+    markLift(press?.card, false);
     releaseCapture();
     press = null;
     // 松手了就别再为一个不会发生的拖拽去拉原图。
@@ -293,7 +302,7 @@ export function setupDragOut({toast, jobs, download, send, targetById,
     if (image) image.draggable = false;
     if (target.matches?.('.local-gallery-photo')) target.draggable = false;
     press = {token: ++sequence, source, x: event.clientX, y: event.clientY, started: false,
-      pointerId:event.pointerId, captureTarget:null};
+      pointerId:event.pointerId, captureTarget:null, card};
     // 必须在按下时捕获：离开 WebView 后仍收到 move/up，才能可靠交给系统拖放。
     if (event.pointerId !== undefined && target?.setPointerCapture) {
       try { target.setPointerCapture(event.pointerId);press.captureTarget=target; } catch { /* 目标已卸载 */ }
@@ -315,6 +324,8 @@ export function setupDragOut({toast, jobs, download, send, targetById,
     // 挡住网页自己的文本选择 / 原生拖拽，接下来这次鼠标动作归系统拖放。
     event.preventDefault();
     document.documentElement.classList.add('drag-out-active');
+    // 交给系统拖放后 WebView 里没有拖影，源卡自己抬一下就是唯一的「拿起来了」的反馈。
+    markLift(press.card, true);
     busy = true;
     const {token, source} = press;
     void startDrag(token, source)

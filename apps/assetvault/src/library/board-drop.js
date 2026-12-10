@@ -125,6 +125,64 @@ export function createBoardDrop({api, toast, selected = () => new Set(), onAdded
 
   function hideGhost() { if (ghost) ghost.hidden = true; }
 
+  /** 落定之后的一下余韵：目标卡轻轻弹一记，告诉人「东西进去了」。
+   *  合并到合集这种动作会把网格整块重绘，手里这个节点已经不在文档里了 ——
+   *  那就按合集 key 找回重绘后的同一张卡，动画才不至于打在一个死节点上。 */
+  function pulse(node) {
+    let target = node;
+    if (target && !target.isConnected) {
+      const key = target.dataset?.cardGroup;
+      target = key ? doc.querySelector(`[data-card-group="${key.replace(/"/g, '\\"')}"]`) : null;
+    }
+    if (!target?.classList) return;
+    target.classList.remove('is-drop-done');
+    // 强制回流一次，连着两次拖到同一张卡上也能重新触发动画。
+    void target.offsetWidth;
+    target.classList.add('is-drop-done');
+    setTimeout(() => target.classList.remove('is-drop-done'), 420);
+  }
+
+  /** 合并/加入的那一刻：源卡的缩略图飞向落点并缩小消失，比只弹一下目标更容易看懂。 */
+  function flyTo(from, to) {
+    if (!from?.isConnected || !to?.getBoundingClientRect) return;
+    const a = from.getBoundingClientRect(), b = to.getBoundingClientRect();
+    if (!a.width || !b.width) return;
+    const fly = doc.createElement('div');
+    fly.className = 'bd-fly';
+    fly.style.left = `${a.left}px`;
+    fly.style.top = `${a.top}px`;
+    fly.style.width = `${a.width}px`;
+    fly.style.height = `${a.height}px`;
+    const src = from.querySelector('img');
+    if (src) {
+      const img = doc.createElement('img');
+      img.src = src.currentSrc || src.src;
+      img.alt = '';
+      fly.append(img);
+    }
+    doc.body.append(fly);
+    const dx = b.left + b.width / 2 - (a.left + a.width / 2);
+    const dy = b.top + b.height / 2 - (a.top + a.height / 2);
+    requestAnimationFrame(() => {
+      fly.style.transform = `translate(${dx}px,${dy}px) scale(.18)`;
+      fly.style.opacity = '0';
+    });
+    setTimeout(() => fly.remove(), 460);
+  }
+
+  /** 拎起来的那张卡：CSS 负责抬高/微倾，这里只管加减类，拖拽途中不重绘网格。 */
+  function lift(card) {
+    if (typeof card?.classList?.add !== 'function') return;
+    if (session?.card && session.card !== card) session.card.classList.remove('is-drag-source');
+    card.classList.add('is-drag-source');
+    if (session) session.card = card;
+  }
+  function dropLift() {
+    const card = session?.card;
+    if (typeof card?.classList?.remove === 'function') card.classList.remove('is-drag-source');
+    if (session) session.card = null;
+  }
+
   /* ── 命中与高亮 ─────────────────────────────────────────────────────────── */
 
   function mark(node) {
@@ -152,6 +210,7 @@ export function createBoardDrop({api, toast, selected = () => new Set(), onAdded
   /* ── 会话 ───────────────────────────────────────────────────────────────── */
 
   function cleanup() {
+    dropLift();
     session = null;
     mark(null);
     hideGhost();
@@ -171,7 +230,7 @@ export function createBoardDrop({api, toast, selected = () => new Set(), onAdded
       const source=cardDrop?.source(card);
       if (!uids.length&&!source) return;
       doc.body.classList.add('bd-drop-active');
-      session = {kind: 'pointer', source, x: event.clientX, y: event.clientY, x0: event.clientX, y0: event.clientY, uids, active: false};
+      session = {kind: 'pointer', source, x: event.clientX, y: event.clientY, x0: event.clientX, y0: event.clientY, uids, active: false, card};
     }, true);
 
     win.addEventListener('pointermove', event => {
@@ -183,6 +242,7 @@ export function createBoardDrop({api, toast, selected = () => new Set(), onAdded
         if (Math.abs(session.x - session.x0) < THRESHOLD && Math.abs(session.y - session.y0) < THRESHOLD) return;
         session.active = true;
         suppressClickUntil=Date.now()+1000;
+        lift(session.card);
         void openDock();
       }
       mark(hit(session.x, session.y));
@@ -195,16 +255,19 @@ export function createBoardDrop({api, toast, selected = () => new Set(), onAdded
       const node = session.active ? hit(event.clientX, event.clientY) : null;
       const uids = session.uids;
       const source=session.source;
+      const sourceCard = session.card;
       const moved = session.active;
       if(moved)suppressClickUntil=Date.now()+500;
+      // 先在还活着的时候量好两张卡的位置，再 cleanup（cleanup 会摘掉拎起态、位置会回弹）。
+      if (moved && node) flyTo(sourceCard, node);
       cleanup();
       const frame=doc.querySelector('.cv-artflow-frame');
       const rect=frame?.getBoundingClientRect();
       if(moved&&rect&&doc.body.dataset.route==='canvas'&&doc.elementFromPoint?.(event.clientX,event.clientY)===frame){
         void onCanvasDrop?.(uids,{x:event.clientX-rect.left,y:event.clientY-rect.top});return;
       }
-      if(node&&!idOf(node)&&cardDrop?.canDrop(source,node)){void cardDrop.drop(source,node);return;}
-      if (droppable(node)) { void addToBoard(node, uids); return; }
+      if(node&&!idOf(node)&&cardDrop?.canDrop(source,node)){void Promise.resolve(cardDrop.drop(source,node)).then(()=>pulse(node)).catch(()=>{});return;}
+      if (droppable(node)) { void addToBoard(node, uids).then(() => pulse(node)); return; }
       if (node) { toast?.('智能合集按规则自动收集，不能手动加成员'); return; }
       // 拖着走了却没落在任何画板上：教一次「往哪儿松手」，别让人以为拖不动。
       if (moved && !hinted) {
@@ -239,7 +302,8 @@ export function createBoardDrop({api, toast, selected = () => new Set(), onAdded
         const uids = cardUids(card),source=cardDrop?.source(card);if(!uids.length&&!source)return;
         event.dataTransfer.setData(MIME, uids.join(',')||'card-group');
         event.dataTransfer.setData('text/plain', uids.join(','));
-        session = {kind: 'html5', source, uids, active: true, x: 0, y: 0, x0: 0, y0: 0};
+        session = {kind: 'html5', source, uids, active: true, x: 0, y: 0, x0: 0, y0: 0, card};
+        lift(card);
         void openDock();
       } catch { /* 个别壳不让写 */ }
     }, true);
@@ -270,8 +334,8 @@ export function createBoardDrop({api, toast, selected = () => new Set(), onAdded
       const source=session?.source;
       dragCard = null;
       cleanup();
-      if(node&&!idOf(node)&&cardDrop?.canDrop(source,node)){void cardDrop.drop(source,node);return;}
-      void addToBoard(node, raw.split(',').filter(Boolean));
+      if(node&&!idOf(node)&&cardDrop?.canDrop(source,node)){void Promise.resolve(cardDrop.drop(source,node)).then(()=>pulse(node)).catch(()=>{});return;}
+      void addToBoard(node, raw.split(',').filter(Boolean)).then(() => pulse(node));
     }, true);
   }
 
