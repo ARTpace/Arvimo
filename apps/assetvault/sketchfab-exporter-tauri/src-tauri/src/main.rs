@@ -606,10 +606,10 @@ fn main() {
             if webview.label() == "main" && payload.event() == tauri::webview::PageLoadEvent::Finished {
                 #[cfg(debug_assertions)]
                 let chrome = std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/desktop-chrome.js"))
-                    .unwrap_or_else(|_| include_str!("desktop-chrome.js").into());
+                    .unwrap_or_else(|_| include_str!("desktop-chrome.js").to_string());
                 #[cfg(not(debug_assertions))]
-                let chrome = include_str!("desktop-chrome.js");
-                if let Err(error) = webview.eval(&chrome) {
+                let chrome: String = include_str!("desktop-chrome.js").to_string();
+                if let Err(error) = webview.eval(chrome) {
                     eprintln!("Window chrome: {error}");
                 }
                 #[cfg(debug_assertions)]
