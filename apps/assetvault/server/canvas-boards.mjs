@@ -9,6 +9,7 @@ import {scanLibraryPackages} from './local-assets.mjs';
 import {groupImageVariants,isAlbumImage} from '../src/library/image-albums.js';
 import {MAIN_STATE_KEY} from './library-schema.mjs';
 import {sizedThumbSrc} from '../src/library/image-src.js';
+import {resolveLocalFile} from './local-browse.mjs';
 
 const clone = value => structuredClone(value);
 const hash = value => createHash('sha256').update(value).digest('hex');
@@ -136,11 +137,16 @@ export function createCanvasBoards({storage,dataDir,dropImporter,localImporter,o
       if (!source) { assets.set(asset.id,asset); continue; }
       // 旧存档的 blob 属于旧 WebView，服务端无法恢复字节。保留节点，不能阻塞其他画板迁移。
       if (source.startsWith('blob:')) { assets.set(asset.id,asset); continue; }
+      const local=source.startsWith('/api/local/') ? new URL(source,'http://local') : null;
+      if(local){
+        try{resolveLocalFile({root:local.searchParams.get('root'),rel:local.searchParams.get('rel')});}
+        catch{assets.set(asset.id,asset);continue;}
+      }
       const key=hash(`${asset.kind}:${source}`);
       const hinted=doc.nodes.find(node=>node.assetId===asset.id)?.properties?.assetRef?.uid;
       let uid=asset.metadata?.libraryUid || hinted || links[key];
       let model=uid ? await assetModel(uid) : null;
-      if (!model && uid?.startsWith('local:') && importNew && localImporter) {
+      if (!model && uid?.startsWith('local:') && importNew && localImporter && !local) {
         const [folder,...parts]=uid.slice(6).split('|');
         const result=await localImporter.importFile({folder,rel:parts.join('|'),mode:'linked',duplicate:'skip',nameConflict:'keep-both'});
         uid=result.asset?.uid;model=result.asset;
@@ -161,6 +167,11 @@ export function createCanvasBoards({storage,dataDir,dropImporter,localImporter,o
           if (!uid) throw Error('画布素材入库失败');
           model=await assetModel(uid);
           asset.metadata={...asset.metadata,canvasImportBoard:node?.boardId};
+        } else if (local) {
+          // 缩略图只是缓存视图；真实文件必须通过正常导入器建立完整位置记录。
+          if(local.pathname!=='/api/local/file'||!localImporter) {assets.set(asset.id,asset);continue;}
+          const result=await localImporter.importFile({folder:local.searchParams.get('root'),rel:local.searchParams.get('rel'),mode:'linked',duplicate:'skip',nameConflict:'keep-both'});
+          uid=result.asset?.uid;model=result.asset;
         } else if (/^(https?:\/\/|\/api\/)/.test(source)) {
           uid=key.slice(0,32);
           model={uid,name,url:source,previewUrl:source,thumbnail:asset.locator.thumbnailRef || asset.locator.previewRef || '',assetType:asset.kind==='image'?'image':asset.kind==='video'?'video':'file',platform:'local',source:'canvas',addedAt:Date.now(),downloadable:false};

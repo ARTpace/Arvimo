@@ -15,7 +15,13 @@
 ## 发现页提示与分类标签
 
 - 状态行的警告压成一行摘要：`compactWarnings()` 把「本页 N 个…」按类型合并（成人/无标识 → 已跳过 N 个；无 Marmoset → N 个非 3D 作品仅图片），其它警告只留最新一条，过程提示（本轮跳过 / 没有对应分类 / 没有匹配）不再占行。服务端 warnings 语义未改，`discovery-feed.js` 仍按页累积。
-- 灵动岛布局下警告交给 `showIslandNotice()`，按「去掉数字后的文本」签名去重，续页让 N 变大不重复弹；此时结果区不再重复这一行（`discoveryFeedback({includeWarnings:false})`）。完整搜索布局保留 `#scan-status` 一行降级显示（沿用 role=status / aria-live=polite）。图站 warning 带 `reloadPictureSite` 重试按钮；错误、限流、登录失败仍走原错误分支，不被摘要吞掉。
+- 灵动岛布局下警告交给 `showIslandNotice()`，按「去掉数字后的文本」签名去重，续页让 N 变大不重复弹；此时状态源不再重复这一行（`discoveryFeedback({includeWarnings:false})`）。`#scan-status` 在所有布局均只作无障碍 / 状态胶囊数据源（沿用 role=status / aria-live=polite），不在结果区占行。图站 warning 带 `reloadPictureSite` 重试按钮；错误、限流、登录失败仍走原错误分支，不被摘要吞掉。
 - 结果区不再显示分类 / 类型 chip：`refreshSearchRefinements()` 跳过所有 `select` 与 `#unified-kind`、`#unified-category`、`#online-category-group`、`#fab-cat-value`；非分类勾选项（精选 / 可下载 / 免费）和 Fab 卖家仍保留 chip。清除路径不变：各平台下拉的「全部…」、Fab 分类树点同一项取消、`#reset-search-filters` / `#art-reset-filters`。
 - 验证：`git diff --check` 与四个改动文件的 `node --check` 通过；`library-discovery-view`（含 3 条新增摘要用例）、`library-search-status-bubble` 共 20 项通过；`library-filter-rows` 4/4、`library-artstation-search` 11/11、`library-artstation-artist` 11/11 通过。既有失败（未改相关实现）：`library-search-island` 1 项（fixture 缺 `[role=dialog]`）、`library-layout-slim` 2 项（app.css 结构断言）、`library-discovery-followups` 2 项（预览缓存容量、安装版外链）。未做实机浏览器验证。
 - 验证：`git diff --check` 与改动文件的 `node --check` 通过；`library-discovery-view` 17/17（含 3 条新增摘要用例）、`library-search-status-bubble` 4/4、`library-filter-rows` 4/4、`library-artstation-search` 与 `library-artstation-artist` 共 22/22 通过；`npm run build:library` 成功并同步桌面 `src/account-chip.js`。本工作树既有失败（与本次改动无关）：`library-unified-settings` 1 项（`index.html` 缺 `#backend-folder`）、`library-accounts` 2 项（账号目录路径断言）。未做实机浏览器验证。
+
+## 2026-12-09 结果区独立状态行修复
+
+- `#scan-status` 改为视觉裁切的无障碍状态源，不随搜索布局恢复独立文本行；状态胶囊在发现页所有布局读取它，后台更新、错误、限流、登录失败仍可播报。警告摘要与灵动岛去重、续载重试通知保留原路径；操作入口与点击次数不变。
+- 验证：`node --test test/library-search-status-bubble.test.js test/library-discovery-view.test.js` 23/23 通过；两个改动 JS 和测试文件的 `node --check` 通过；`npm run audit:motion` 完成，无重复 / 未引用关键帧；`npm run build:library` 成功并校验 26 个桌面镜像文件；`git diff --check` 通过。
+- 未启动应用、未控制桌面、未做 UI 或屏幕阅读器实测；未提交、未推送。

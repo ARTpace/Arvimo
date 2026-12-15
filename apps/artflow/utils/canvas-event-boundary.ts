@@ -1,3 +1,11 @@
+/** 卡片在屏幕上的短边小于该像素值时，不再显示颜色标签/平铺按键与选区外框手柄。 */
+export const MIN_CARD_CHROME_SCREEN_SIZE = 96;
+
+/** 卡片屏幕短边是否过小（缩放后），过小则收起卡片悬浮按键与外框。 */
+export function isCardChromeHidden(width: number, height: number, zoom: number): boolean {
+    return Math.min(width, height) * zoom < MIN_CARD_CHROME_SCREEN_SIZE;
+}
+
 /** Card camera focus shares the existing presentation snapshot; drawing nodes are excluded. */
 export function isFocusableCard(card: { type: string }): boolean {
     // CanvasElement renders every other type as a content card (including

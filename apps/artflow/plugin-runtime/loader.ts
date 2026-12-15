@@ -3,6 +3,7 @@ import type { Kernel, Effect } from './kernel';
 import { ScopedPluginContext } from './scoped-context';
 import { assertManifestHostCompatibility, PluginCompatibilityError, validateManifest, type PluginManifest } from './manifest';
 import type { SkinTokens } from './contributions';
+import { registerMcpExports } from './mcp-exports';
 
 export interface BuiltinPluginModule {
   manifest: unknown;
@@ -100,6 +101,7 @@ function begin(root: Kernel, mod: AsyncBuiltinPluginModule) {
   const finish = (effect: Effect | void) => {
     if (scope.signal.aborted) { lateCleanup(effect); throw new Error('plugin activation aborted'); }
     if (typeof effect === 'function') scope.effects.defer(effect);
+    if (manifest.mcp) scope.lease(() => registerMcpExports(root, id, manifest.mcp!.export));
     scope.commit();
     root.emit('plugin:activated', { id, slots: Object.keys(manifest.contributes ?? {}) });
     return loaded;

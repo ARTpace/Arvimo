@@ -134,10 +134,20 @@ export const PluginPanelHost: React.FC<PluginPanelHostProps> = ({ kernel, isOpen
     if (!button || !panel) return;
     const toolbar = button.closest<HTMLElement>('[data-bp-ui-floating-shell]') ?? button;
     const anchor = toolbar.getBoundingClientRect();
-    const top = Math.min(anchor.bottom + 8, window.innerHeight - 68);
-    // Fit below the toolbar before clamping; a tall panel must not be pushed over its trigger.
-    panel.style.maxHeight = `${Math.max(56, window.innerHeight - top - 12)}px`;
-    movePanel({ x: anchor.right - panel.offsetWidth, y: top });
+    // 触发键贴窗口底缘时（底部工具坞，如主题键），下方只剩一条缝 —— 改为向上展开：
+    // 面板底边贴工具坞上缘 8px，不再把面板压成一条 header 或遮挡工具坞按键；
+    // 下方空间足够（≥320px）时维持原「下方展开」。
+    const spaceBelow = window.innerHeight - anchor.bottom;
+    if (spaceBelow >= 320) {
+      const top = Math.min(anchor.bottom + 8, window.innerHeight - 68);
+      // Fit below the toolbar before clamping; a tall panel must not be pushed over its trigger.
+      panel.style.maxHeight = `${Math.max(56, window.innerHeight - top - 12)}px`;
+      movePanel({ x: anchor.right - panel.offsetWidth, y: top });
+    } else {
+      const ceiling = Math.max(24, anchor.top - 8);
+      panel.style.maxHeight = `${Math.max(56, ceiling - 12)}px`;
+      movePanel({ x: anchor.right - panel.offsetWidth, y: Math.max(12, ceiling - panel.offsetHeight) });
+    }
   }, [isOpen, floating, activePanelId, poppedOut]);
   useLayoutEffect(() => {
     if (!isOpen || !floating) return;

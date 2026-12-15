@@ -26,7 +26,7 @@ const BADGE: React.CSSProperties = {
  * Generic schema-driven preview for declarative extension nodes.
  * No per-extension component: the host renders whatever the installed schema declares.
  */
-export const ExtensionNodeCard: React.FC<{ element: Element; isSelected?: boolean }> = ({ element, isSelected }) => {
+export const ExtensionNodeCard: React.FC<{ element: Element; isSelected?: boolean }> = ({ element }) => {
   useSyncExternalStore(subscribeExtensionRenderer, getExtensionRendererSnapshot);
   const record = element as unknown as Record<string, unknown>;
   const availability = getExtensionNodeAvailability(element.type);
@@ -38,7 +38,7 @@ export const ExtensionNodeCard: React.FC<{ element: Element; isSelected?: boolea
 
   const frame: React.CSSProperties = {
     width: '100%', height: '100%', borderRadius: 'var(--bp-radius-card, 12px)',
-    border: `1px solid ${isSelected ? 'var(--bp-accent, #8b5cf6)' : 'var(--bp-border, #3f3f46)'}`,
+    border: '1px solid var(--bp-border, #3f3f46)',
     background: availability === 'available'
       ? 'var(--bp-card-bg, #18181b)'
       : 'repeating-linear-gradient(45deg, var(--bp-card-bg, #18181b), var(--bp-card-bg, #18181b) 12px, rgba(127,127,127,0.06) 12px, rgba(127,127,127,0.06) 24px)',

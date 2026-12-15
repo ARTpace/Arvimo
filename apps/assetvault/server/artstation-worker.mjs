@@ -26,7 +26,7 @@ export function runArtstationWorker(job,{signal,progress}){
   const done=(error,value)=>{if(settled)return;settled=true;clearTimeout(killTimer);signal?.removeEventListener('abort',abort);error?reject(error):resolve(value);};
   const abort=()=>{if(child.connected)child.send({type:'cancel'});killTimer=setTimeout(()=>{if(process.platform==='win32')execFile('taskkill.exe',['/PID',String(child.pid),'/T','/F'],{windowsHide:true},()=>{});else{try{process.kill(-child.pid,'SIGKILL');}catch{child.kill('SIGKILL');}}done(signal.reason||Error('任务已取消'));},10000);};
   child.on('message',m=>{if(m.type==='progress')progress(m.value);else if(m.type==='done')done(null,m.value);else if(m.type==='error'){const err=Error(m.message);if(m.stack)err.stack=m.stack;done(err);}});
-  child.on('error',e=>done(e));child.on('exit',code=>done(Error('ArtStation 转换进程结束：'+code+' '+stderr.slice(-500))));
+  child.on('error',e=>done(e));child.on('exit',code=>done(Error('ArtStation 转换进程结束：'+code+' '+stderr.slice(-500)+' | '+JSON.stringify({args:child.spawnargs,cwd:process.cwd(),exec:process.execPath}).slice(-600))));
   signal?.addEventListener('abort',abort,{once:true});child.send({type:'start',job});if(signal?.aborted)abort();
  });
 }

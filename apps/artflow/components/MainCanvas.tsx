@@ -1,6 +1,6 @@
 
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Element, ImageElement, Point, Rect, Guide, AIRotationState, Tool } from '../types';
+import { Element, FrameElement, ImageElement, Point, Rect, Guide, AIRotationState, Tool } from '../types';
 import type { HostPlatformService } from '../plugin-runtime/host-platform';
 import { useCanvasWindowMove } from '../hooks/useCanvasWindowMove';
 import { CanvasBackdrop, CanvasScreenGrid } from './CanvasBackground';
@@ -15,6 +15,7 @@ import { CroppingOverlay } from './CroppingOverlay';
 import { EditingOverlay } from './EditingOverlay';
 import { RotationOverlays } from './RotationOverlays';
 import { SelectionHandles } from './SelectionHandles';
+import { TileControlOverlay } from './TileControlOverlay';
 import { createViewportIndexCache } from '../utils/viewport-index';
 import type { InteractionViewportIndexSnapshot } from '../utils/interaction-spatial-query';
 import { SVGDefs } from './SVGDefs';
@@ -43,7 +44,7 @@ import { applyDragPreview } from '../utils/drag-offset';
 import { applyGesturePreview } from '../utils/gesture-transform';
 import { recordProfilerRender } from '../utils/perfTelemetry';
 import { captureViewportCullEntries, cullViewportEntries, CULL_HIDE_SCREEN, viewportQueryRect } from '../utils/viewport-culling';
-import { isCardContentEvent, isCardFocusTarget, resolveCardFocusTarget, routeCanvasWheel } from '../utils/canvas-event-boundary';
+import { isCardChromeHidden, isCardContentEvent, isCardFocusTarget, resolveCardFocusTarget, routeCanvasWheel } from '../utils/canvas-event-boundary';
 import { paintScreenLayer, paintScreenLayerFixedDensity } from '../utils/canvas-screen-layer';
 import { createImportRevealController, type ImportRevealRequest } from '../utils/importReveal';
 import { useProgressiveMount } from '../hooks/useProgressiveMount';
@@ -71,6 +72,8 @@ interface MainCanvasProps {
     svgRef: React.RefObject<SVGSVGElement>;
     elements: Element[];
     onSetElementColor?: (id: string, color: string) => void;
+    onSetElementsColor?: (ids: string[], color: string) => void;
+    onExtendOrganizeFrame?: (frame: FrameElement) => void;
     selectedElementIds: string[];
     panOffset: Point;
     zoom: number;
@@ -122,6 +125,7 @@ interface MainCanvasProps {
     handleStartCrop: (el: ImageElement) => void;
     handlePropertyChange: (id: string, updates: Partial<Element>) => void;
     handleDeleteElement: (id: string) => void;
+    onImageAspectFit?: (id: string, aspect: number) => void;
     
     isActivePresentation: boolean;
     t: (key: string, ...args: any[]) => any;
@@ -171,6 +175,8 @@ const MainCanvasBase: React.FC<MainCanvasProps> = ({
     svgRef,
     elements,
     onSetElementColor,
+    onSetElementsColor,
+    onExtendOrganizeFrame,
     selectedElementIds,
     panOffset,
     zoom,
@@ -216,6 +222,7 @@ const MainCanvasBase: React.FC<MainCanvasProps> = ({
     handleStartCrop,
     handlePropertyChange,
     handleDeleteElement,
+    onImageAspectFit,
     isActivePresentation,
 
     // PureRef 对齐 ③⑤
@@ -870,6 +877,8 @@ const MainCanvasBase: React.FC<MainCanvasProps> = ({
                                         aiRotationState={aiRotationState}
                                         setEditingElement={setEditingElement}
                                         isInteracting={interacting}
+                                        onImageAspectFit={onImageAspectFit}
+                                        onExtendOrganizeFrame={onExtendOrganizeFrame}
                                     />
                                 </g>
                             );
@@ -888,7 +897,21 @@ const MainCanvasBase: React.FC<MainCanvasProps> = ({
                         croppingState={croppingState}
                         aiRotationState={aiRotationState}
                         isDragging={isDraggingElements}
+                        isRotating={interactionMode === 'rotate'}
+                        onSetElementsColor={onSetElementsColor}
                     />
+
+                    {/* 单选图片的卡片悬浮按键（颜色标签 + 平铺）：直接挂在画布层，不依赖默认停用的工具条插件。 */}
+                    {singleSelectedElement?.type === 'image' && !isCardChromeHidden(singleSelectedElement.width, singleSelectedElement.height, viewportZoom) && !croppingState && !editingElement && !aiRotationState && !isDraggingElements && (
+                        <TileControlOverlay
+                            zoom={viewportZoom}
+                            element={singleSelectedElement}
+                            elements={presentElements}
+                            handlePropertyChange={handlePropertyChange}
+                            onSetElementColor={onSetElementColor}
+                            t={t}
+                        />
+                    )}
 
                     <CanvasOverlays
                         zoom={viewportZoom}

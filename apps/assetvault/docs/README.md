@@ -11,6 +11,7 @@
 - [项目目录与清理清单](project-structure.md)
 - [构建缓存占用与清理命令](build-cleanup.md)
 - [用户数据目录与历史数据迁移](user-data-storage.md)
+- [画布本地引用入库修复与孤儿清理](canvas-reference-cleanup.md)
 - [代码地图：改动前先读](CODEMAP.md)
 - [画布卡片 UI 规范](card-ui-spec.md)
 - [资产库开发文档：契约、阶段与后续路线](asset-library-development.md)
@@ -25,6 +26,7 @@
 ## 功能与接入
 
 - [平台清单](platforms.md)
+- [工具内扫码登录（小红书）](qr-login.md)
 - [小红书个人内容与笔记预览](xhs-personal-content.md)
 - [DCC 导入](dcc-import.md)
 - [本地材质归组](local-material-groups.md)
@@ -34,7 +36,8 @@
 - [ArtStation Marmoset 搜索](artstation-marmoset-search.md)
 - [小猫助手](mascot-assistant.md)
 - [AI 场景助手方案](ai-scene-assistant.md)
-- [AI 桥接：MCP 模型与媒体搜索、下载及 CLI](ai-bridge.md)
+- [AI 桥接：MCP 素材与画布工具及 CLI](ai-bridge.md) — 含本机连接配置、实时画布操作、预览导出、AI 任务和能力边界。
+- [设置侧栏：MCP 与局域网分享直达入口](settings-service-sidebar.md) — 「功能」分类内与 AI 同级的一点直达入口。
 
 ## 性能与界面
 

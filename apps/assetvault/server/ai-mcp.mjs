@@ -13,9 +13,11 @@
 //  - 下载一律立即返回任务 ID，不阻塞等待（转换可能跑 30 分钟，客户端会超时）。
 //  - 所有日志只写 stderr，stdout 是协议通道，绝不污染。
 import readline from 'node:readline';
+import {CANVAS_TOOLS,createCanvasHandlers} from './canvas-mcp.mjs';
+import {CANVAS_RUNTIME_TOOLS,createCanvasRuntimeHandlers,canvasPreviewContent} from './canvas-runtime-mcp.mjs';
 import {createClient, SEARCH_ENDPOINTS, PLATFORM_KINDS, MEDIA_PLATFORMS, mediaDownloadTarget} from './ai-client.mjs';
 
-const SERVER_INFO = {name: 'assetvault', version: '1.0.0'};
+const SERVER_INFO = {name: 'arvimo', version: '1.2.0'};
 const SUPPORTED_PROTOCOLS = ['2024-11-05', '2025-03-26', '2025-06-18'];
 const LATEST_PROTOCOL = SUPPORTED_PROTOCOLS.at(-1);
 const client = createClient();
@@ -37,6 +39,8 @@ const fail = (id, code, message, data) => say({jsonrpc: '2.0', id, error: {code,
 const readOnly = {readOnlyHint: true, destructiveHint: false, openWorldHint: true};
 
 const TOOLS = [
+  ...CANVAS_TOOLS,
+  ...CANVAS_RUNTIME_TOOLS,
   {
     name: 'get_capabilities',
     description: '检查 AssetVault 本地服务是否在运行、版本号、能力位、可用导出目标。开始工作前先调用一次；若报服务未启动，请让用户双击 AssetVault.lnk 启动工作台，不要自行启动第二个服务实例。',
@@ -246,6 +250,77 @@ const TOOLS = [
         confirm: {type: 'boolean', description: '写操作必须显式传 true'},
       },
       required: ['uids', 'confirm'],
+    },
+    annotations: {readOnlyHint: false, destructiveHint: false, openWorldHint: false},
+  },
+  {
+    name: 'organize',
+    description: `整理动作总入口，直接对应工作台「整理」面板的每一项能力（不另造参数，原样透传）。按 action 分：
+读（不用 confirm）：list 列出某个导入根下的条目（要传 folder，可用 rel / offset / limit 浏览分页）/ preview 预览整理方案（要传 folder）/ history 移动历史 / cache-stats 缓存占用 / terms-list 标签词表与待定词 / terms-rejections 已拒绝归并 / rules-list 分类规则 / labels-status 打标队列进度 / identity-inspect 文件身份检查 / identity-audit 位置迁移体检。
+写（必须 confirm: true）：move 执行移动（folder + from + to，都是相对该根的路径，如 from:'a.txt' to:'图片/a.txt'）/ undo 撤销某次移动（operationId，历史里取）/ recover 恢复中断的整理 / permission 开关「允许整理源文件」（folder + writable:true|false；preview / move 之前必须先开，否则会被拒）/ terms-write 改标签词表（合并、改名、拒绝归并）/ terms-restore-rejection 撤回拒绝 / rules-write 改分类规则 / labels-start·labels-pause 启动·暂停 AI 打标 / cache-clear·cache-prune·cache-trim·cache-budget 清缓存与配额 / identity-migrate 执行位置迁移。
+各 action 的额外参数与前端一致。确认过的根才能整理；preview / move 前把该根 writable 打开（permission）。`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: {type: 'string', description: '见描述里的动作清单'},
+        confirm: {type: 'boolean', description: '写动作必须显式传 true'},
+      },
+      required: ['action'],
+      additionalProperties: true,
+    },
+    annotations: {readOnlyHint: false, destructiveHint: true, openWorldHint: false},
+  },
+  {
+    name: 'scan_library',
+    description: '重新扫描资产库目录（下载目录 + 已登记的导入目录），把新拷进来的素材包与零散文件补进索引。默认使用扫描缓存，force: true 强制全量重建。',
+    inputSchema: {
+      type: 'object',
+      properties: {force: {type: 'boolean', description: '忽略缓存强制重建'}},
+    },
+    annotations: {readOnlyHint: false, destructiveHint: false, openWorldHint: false},
+  },
+  {
+    name: 'delete_assets',
+    description: '删除本地资产文件：按 uid（来自 search_library）或 root+rel（来自 list_library({scan:true})）。服务端只会删自己管得着的目录里的文件，够不着的路径会原样回到 skipped 里，不会假装删除成功。写操作，必须先经用户确认并传 confirm: true。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        uids: {type: 'array', items: {type: 'string'}, description: '资产 uid 列表'},
+        items: {type: 'array', items: {type: 'object'}, description: '[{root, rel}] 形式的磁盘文件定位（零散文件卡用这个）'},
+        confirm: {type: 'boolean', description: '写操作必须显式传 true'},
+      },
+      required: ['confirm'],
+    },
+    annotations: {readOnlyHint: false, destructiveHint: true, openWorldHint: false},
+  },
+  {
+    name: 'library_audit',
+    description: '资产库体检：默认只读，返回缺失锚点、重复记录等问题清单；传 repair: true 则按 kinds（anchors / duplicates）就地修复，修复是写操作，必须传 confirm: true。',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        repair: {type: 'boolean', description: '是否执行修复'},
+        kinds: {type: 'array', items: {type: 'string', enum: ['anchors', 'duplicates']}, description: '要修的项目，默认两类都修'},
+        confirm: {type: 'boolean', description: 'repair 时必须显式传 true'},
+      },
+    },
+    annotations: {readOnlyHint: false, destructiveHint: true, openWorldHint: false},
+  },
+  {
+    name: 'manage_import_roots',
+    description: `管理「导入目录」—— 它是整理、扫描、删除的唯一作用域，没登记过的路径一律被拒。
+action: list 只读，列出已登记目录与状态；add 登记新目录（会顺带扫一遍，图片图集自动补身份）；remove 移出登记（只取消登记，不删文件）；relink 把旧根换到新根（from → to，用于整体挪动目录后修复定位）。
+写动作必须 confirm: true。用户说「帮我整理这个文件夹」而该路径不在 list 里时，先 add 再 organize。`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: {type: 'string', enum: ['list', 'add', 'remove', 'relink']},
+        folder: {type: 'string', description: 'add / remove 的绝对路径'},
+        from: {type: 'string', description: 'relink 的旧根'},
+        to: {type: 'string', description: 'relink 的新根'},
+        confirm: {type: 'boolean', description: '写动作必须显式传 true'},
+      },
+      required: ['action'],
     },
     annotations: {readOnlyHint: false, destructiveHint: false, openWorldHint: false},
   },
@@ -653,11 +728,128 @@ async function toolTagAssets(args) {
   };
 }
 
+// ---------------------------------------------------------------- 整理能力
+// 工作台「整理」面板背后是 /api/library/file-organize/action 这个多动作端点（文件移动、撤销、
+// 标签词表、分类规则、打标队列、缓存、位置迁移）。MCP 以前一个都没暴露，AI 只能搜索和下载，
+// 真正该干的「整理」做不了。这里按读 / 写两档原样透传，参数与前端一致，不另造一套语义。
+const ORGANIZE_ACTIONS = {
+  list: 'read', preview: 'read', history: 'read', 'cache-stats': 'read',
+  'terms-list': 'read', 'terms-rejections': 'read', 'rules-list': 'read',
+  'labels-status': 'read', 'identity-inspect': 'read', 'identity-audit': 'read',
+  move: 'write', undo: 'write', recover: 'write', permission: 'write',
+  'cache-clear': 'write', 'cache-prune': 'write', 'cache-trim': 'write', 'cache-budget': 'write',
+  'terms-write': 'write', 'terms-restore-rejection': 'write', 'rules-write': 'write',
+  'labels-start': 'write', 'labels-pause': 'write', 'identity-migrate': 'write',
+};
+
+async function toolOrganize(args) {
+  const action = String(args?.action || '').trim();
+  const mode = ORGANIZE_ACTIONS[action];
+  if (!mode) throw new Error(`不支持的 action：${action || '(空)'}；可用：${Object.keys(ORGANIZE_ACTIONS).join('、')}`);
+  if (mode === 'write') requireConfirm(args);
+  const input = {...args, action};
+  delete input.confirm;
+  return {action, mode, result: await client.organize(input)};
+}
+
+async function toolScanLibrary(args) {
+  const data = await client.scanLibrary({force: args?.force === true});
+  const packages = Array.isArray(data?.packages) ? data.packages : [];
+  const files = Array.isArray(data?.files) ? data.files : [];
+  return {
+    packages: packages.length, files: files.length,
+    hint: `扫描完成：${packages.length} 个素材包、${files.length} 个零散文件。要看结果用 list_library({scan: true})。`,
+  };
+}
+
+async function toolDeleteAssets(args) {
+  requireConfirm(args);
+  const uids = Array.isArray(args?.uids) ? args.uids.map(String).filter(Boolean) : [];
+  const items = Array.isArray(args?.items) ? args.items.filter(Boolean) : [];
+  if (!uids.length && !items.length) throw new Error('需要 uids 或 items 之一');
+  if (uids.length + items.length > 100) throw new Error('一次最多 100 个目标，请分批');
+  const removed = [], skipped = [], errors = [];
+  const collect = res => {
+    for (const path of res?.removed || []) removed.push(path);
+    for (const path of res?.skipped || []) skipped.push(path);
+  };
+  for (const uid of uids) {
+    try { collect(await client.deleteAsset({uid})); }
+    catch (err) { errors.push({uid, error: String(err?.message || err)}); }
+  }
+  for (const item of items) {
+    const root = String(item?.root || ''), rel = String(item?.rel || '');
+    if (!root || !rel) { errors.push({item, error: '需要 root 与 rel'}); continue; }
+    try { collect(await client.deleteAsset({root, rel})); }
+    catch (err) { errors.push({root, rel, error: String(err?.message || err)}); }
+  }
+  return {
+    removedCount: removed.length, removed: removed.slice(0, 20),
+    skippedCount: skipped.length, skipped: skipped.slice(0, 20),
+    errorCount: errors.length, errors: errors.slice(0, 10),
+    hint: skipped.length
+      ? 'skipped 是服务端管不着的路径，文件还在磁盘上，不要对用户说「已删除」。'
+      : '已按 removed 列表删除，缩略图与 info 缓存一并清理。',
+  };
+}
+
+async function toolLibraryAudit(args) {
+  const repair = args?.repair === true;
+  if (repair) requireConfirm(args);
+  const data = await client.libraryAudit({repair, kinds: args?.kinds});
+  return repair ? {repaired: true, result: data} : data;
+}
+
+async function toolManageImportRoots(args) {
+  const action = String(args?.action || 'list').trim();
+  if (!['list', 'add', 'remove', 'relink'].includes(action)) {
+    throw new Error(`不支持的动作 ${action}，可用 list / add / remove / relink`);
+  }
+  if (action === 'list') {
+    const data = await client.listImportRoots();
+    return {
+      roots: (data?.roots || []).map(String),
+      entries: (data?.entries || []).slice(0, 30),
+      hint: '这些就是整理能碰的目录；要整理别的路径先 add 登记。',
+    };
+  }
+  requireConfirm(args);
+  const data = await client.manageImportRoots({action, folder: args?.folder, from: args?.from, to: args?.to});
+  return {
+    action, added: data?.added === true, root: data?.root || null,
+    relinked: data?.relinked === true, removed: data?.removed === true,
+    roots: (data?.roots || []).map(String),
+    entries: (data?.entries || []).slice(0, 30),
+    hint: action === 'add'
+      ? '已登记并扫过一遍；接着用 organize({action:"preview"}) 看整理方案。'
+      : action === 'remove' ? '只取消登记，磁盘文件原样保留。' : '换根完成，旧记录已指向新路径。',
+  };
+}
+
 const HANDLERS = {
+  ...createCanvasHandlers(client),
+  ...createCanvasRuntimeHandlers(client),
+  organize: toolOrganize,
+  manage_import_roots: toolManageImportRoots,
+  scan_library: toolScanLibrary,
+  delete_assets: toolDeleteAssets,
+  library_audit: toolLibraryAudit,
   // 原始 /api/downloads/capabilities 有 45 个布尔位，/api/exports/targets 还带每个 DCC 的
   // 安装路径与版本列表 —— 全塞进上下文没有意义。这里只留「能不能干活」需要的那几个。
   get_capabilities: async () => {
     const status = await client.getStatus();
+    let canvas;
+    try {
+      const document=await client.readCanvasProject();
+      canvas={available:true,boardCount:document.boards.length,tools:CANVAS_TOOLS.map(tool=>tool.name)};
+    } catch(error) {
+      canvas={available:false,message:error.message};
+    }
+    try {
+      canvas.runtime={...await client.canvasRuntimeStatus(),tools:CANVAS_RUNTIME_TOOLS.map(tool=>tool.name)};
+    } catch(error) {
+      canvas.runtime={online:false,sessionId:null,message:error.message};
+    }
     const cap = status.capabilities && typeof status.capabilities === 'object' ? status.capabilities : {};
     const missing = Object.entries(cap)
       .filter(([key, value]) => key !== 'version' && value !== true)
@@ -671,6 +863,8 @@ const HANDLERS = {
       missingCapabilities: missing.slice(0, 10),
       exportTargets: targets.map(target => ({id: target.id, label: target.label, configured: target.configured === true})),
       storage: status.health?.storage || null,
+      product: 'Arvimo',
+      canvas,
       hint: missing.length
         ? '服务在跑，但缺少部分能力位：多半是旧进程，重启 AssetVault 后即可恢复。'
         : '服务已就绪。可直接 search_assets 开始；下载前记得让用户确认授权。',
@@ -731,6 +925,7 @@ async function callTool(name, args) {
   const handler = HANDLERS[name];
   if (!handler) throw new Error(`未知工具 ${name}`);
   const value = await handler(args || {});
+  if(name==='export_canvas_preview')return {content:canvasPreviewContent(value)};
   const content = [{type: 'text', text: JSON.stringify(value, null, 2)}];
   if (args?.images === true) content.push(...await imageBlocks(value, args));
   return {content};
@@ -797,7 +992,7 @@ async function handle(message) {
           protocolVersion,
           capabilities: {tools: {listChanged: false}, resources: {listChanged: false}, logging: {}},
           serverInfo: SERVER_INFO,
-          instructions: 'AssetVault 本地资产工作台。先调用 get_capabilities 确认服务已启动（其中 storage.engine 说明资产库内核是否在跑）；search_assets 找在线 3D 资产、handle 交给 enqueue_download、get_jobs 查进度；list_media_platforms / search_media_assets 查找图片、视频、音频（媒体需登录或验证时，请用户在 AssetVault 手动完成）；search_library 按关键词/tag 检索本地库，semantic_search 按自然语言描述找图，search_images 在在线图片站（小红书 / 花瓣 / Pexels / Pixiv / Wallhaven / 站酷 / Pinterest 等）找图；检索类工具传 images: true 时会把命中的图片作为图片内容回传，用户说「找张图发给我」时用它。list_collections / manage_collection 管理合集，tag_assets 批量打标评分。下载不需要额外授权标志；写操作（合集、打标等）仍需传 confirm: true。',
+          instructions: 'Arvimo 创作工作台，包含素材库与画布。操作在线画布前先 get_canvas_context 确认 active board、当前选区和可选 themes；先 list_canvas_ai_providers 查询生成提供方及参数，再使用稳定 requestId 调用 start_canvas_generation，同参数重复请求可取回原任务。indeterminate 表示已投递但结果不确定，禁止更换 requestId 自动重试。list_canvas_boards / get_canvas_board 读取画板与卡片，manage_canvas_board 管理画板和素材成员，edit_canvas_nodes 编辑位置尺寸及文字；必须使用明确的画板 ID，画布写入传 confirm:true。先调用 get_capabilities 确认服务已启动（其中 storage.engine 说明资产库内核是否在跑）；search_assets 找在线 3D 资产、handle 交给 enqueue_download、get_jobs 查进度；list_media_platforms / search_media_assets 查找图片、视频、音频（媒体需登录或验证时，请用户在 AssetVault 手动完成）；search_library 按关键词/tag 检索本地库，semantic_search 按自然语言描述找图，search_images 在在线图片站（小红书 / 花瓣 / Pexels / Pixiv / Wallhaven / 站酷 / Pinterest 等）找图；检索类工具传 images: true 时会把命中的图片作为图片内容回传，用户说「找张图发给我」时用它。list_collections / manage_collection 管理合集，tag_assets 批量打标评分。整理资产库用 organize（文件移动与撤销、标签词表、分类规则、AI 打标队列、缓存、位置迁移）、scan_library 补索引、delete_assets 删本地文件、library_audit 体检与修复；这些动作的作用域由 manage_import_roots 的已登记导入目录决定，要碰新路径先 add 登记。下载不需要额外授权标志；写操作（合集、打标等）仍需传 confirm: true。',
         });
       }
       case 'ping':

@@ -118,6 +118,11 @@ export const RotationOverlays: React.FC<RotationOverlaysProps> = ({
 
                 const currentRotation = rotatingElement.rotation || 0;
                 const angleToMouseRad = Math.atan2(rotateDialPoint.y - center.y, rotateDialPoint.x - center.x);
+                // 起始角到当前角的扫过弧度，归一化到 (-π, π]，用于画角度弧
+                const startAngleRad = Math.atan2(rotateStartInfo.startCanvasPoint.y - center.y, rotateStartInfo.startCanvasPoint.x - center.x);
+                let sweepRad = angleToMouseRad - startAngleRad;
+                while (sweepRad > Math.PI) sweepRad -= Math.PI * 2;
+                while (sweepRad < -Math.PI) sweepRad += Math.PI * 2;
 
                 return (
                     <g pointerEvents="none">
@@ -134,6 +139,16 @@ export const RotationOverlays: React.FC<RotationOverlaysProps> = ({
                             return <line key={i} x1={startX} y1={startY} x2={endX} y2={endY} stroke="rgba(255, 255, 255, 0.5)" strokeWidth={isMajorTick ? 1.5 / zoom : 1 / zoom} />
                         })}
                         <line x1={center.x} y1={center.y} x2={center.x + radius * Math.cos(angleToMouseRad)} y2={center.y + radius * Math.sin(angleToMouseRad)} stroke="#3b82f6" strokeWidth={1.5 / zoom} />
+                        {/* 旋过的角度弧：从起始角到当前角 */}
+                        {Math.abs(sweepRad) > 0.01 && (
+                            <path
+                                d={`M ${center.x + radius * Math.cos(startAngleRad)} ${center.y + radius * Math.sin(startAngleRad)} A ${radius} ${radius} 0 ${Math.abs(sweepRad) > Math.PI ? 1 : 0} ${sweepRad > 0 ? 1 : 0} ${center.x + radius * Math.cos(angleToMouseRad)} ${center.y + radius * Math.sin(angleToMouseRad)}`}
+                                fill="none"
+                                stroke="#3b82f6"
+                                strokeWidth={2 / zoom}
+                                opacity={0.85}
+                            />
+                        )}
                         <g transform={`translate(${center.x}, ${center.y})`}>
                             <rect x={-25 / zoom} y={-15 / zoom} width={50 / zoom} height={30 / zoom} fill="rgba(17, 24, 39, 0.8)" rx={4 / zoom} />
                             <text x={0} y={0} fill="white" fontSize={14 / zoom} textAnchor="middle" dominantBaseline="central" style={{ fontWeight: 'bold' }}>

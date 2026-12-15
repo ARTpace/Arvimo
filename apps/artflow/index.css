@@ -28,7 +28,8 @@
 [data-card-event-owner]:not([data-card-selected="true"]) > :not([data-card-selection-hit]) { pointer-events: none; }
 [data-card-event-owner][data-card-compact="true"] > :not([data-card-selection-hit]) { pointer-events: none; }
 .bp-canvas-card[data-selected], [data-card-selected] .bp-canvas-card, .bp-canvas-card:focus-within {
-  border-color: var(--bp-accent) !important;
+  /* 选中只由选区外框表达，卡片自身边框不再同时变色高亮 */
+  border-color: var(--bp-border) !important;
 }
 /* Remove the old ambient glow, without touching preview overlays. */
 .bp-canvas-card > .absolute.pointer-events-none[class*="blur-"] { display: none; }

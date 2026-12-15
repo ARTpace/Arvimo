@@ -2,7 +2,7 @@ import { CardColorMarker } from './CanvasColorNavigator';
 import { drawingPathData, drawingDash } from '../utils/drawingGeometry';
 
 import React, { useLayoutEffect, useRef, useState, Profiler } from 'react';
-import { Element, ImageElement, Rect, AIRotationState } from '../types';
+import { Element, FrameElement, ImageElement, Rect, AIRotationState } from '../types';
 import { getElementBounds } from '../utils/canvasUtils';
 import { getMaterializedCardComponent, getMaterializedCardPluginId } from '../plugin-runtime/renderer-materialization';
 import { PluginErrorBoundary } from '../plugin-runtime/plugin-error-boundary';
@@ -11,7 +11,7 @@ import { resolveImageRenderRequirement, isSameImageRenderRequirement } from '../
 import { recordProfilerRender } from '../utils/perfTelemetry';
 import type { CanvasViewportStore } from '../utils/viewport-store';
 import { detailBase, detailPreviewSource, overviewSource } from '../utils/image-detail';
-import { isCompactCard, isFocusableCard } from '../utils/canvas-event-boundary';
+import { isCardChromeHidden, isCompactCard, isFocusableCard } from '../utils/canvas-event-boundary';
 
 import { ImageCanvasElement } from './cards/ImageCanvasElement';
 
@@ -28,6 +28,9 @@ interface CanvasElementProps {
   aiRotationState: AIRotationState | null;
   setEditingElement: (val: { id: string; text: string } | null) => void;
   isInteracting?: boolean;
+  onImageAspectFit?: (id: string, aspect: number) => void;
+  /** 整理框右上角「＋」：按当前框尺寸重排并追加下一批素材。 */
+  onExtendOrganizeFrame?: (frame: FrameElement) => void;
 }
 
 const CanvasElementBase: React.FC<CanvasElementProps> = ({
@@ -43,12 +46,19 @@ const CanvasElementBase: React.FC<CanvasElementProps> = ({
   aiRotationState,
   setEditingElement,
   isInteracting = false,
+  onImageAspectFit,
+  onExtendOrganizeFrame,
 }) => {
   const bounds = getElementBounds(element, elements);
   const center = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
   const rotation = 'rotation' in element && element.rotation ? element.rotation : 0;
   const transform = rotation !== 0 ? `rotate(${rotation} ${center.x} ${center.y})` : '';
   const isSelected = selectedElementIds.includes(element.id);
+  // 多选时不在每张卡上挂颜色按钮：批量入口统一在多选外框右上角（SelectionHandles），
+  // 否则几十张卡会各冒一个标签图标（见用户反馈截图）。
+  const hideColorMarkerForMultiSelection = isSelected && selectedElementIds.length > 1;
+  // 单选图片的颜色标签与平铺按钮统一由 MainCanvas 的 TileControlOverlay 渲染，避免重复，且按钮尺寸恒定。
+  const hideColorMarkerForUnifiedBar = isSelected && element.type === 'image' && selectedElementIds.length === 1 && Boolean(onSetElementColor);
   const cardRef = useRef<SVGGElement>(null);
   const [compactCard, setCompactCard] = useState(true);
   // 颜色标签按钮：以前只在选中时挂载，现在 hover 就出现（选中态本来就有）。
@@ -154,11 +164,14 @@ const CanvasElementBase: React.FC<CanvasElementProps> = ({
             zoom={zoom}
             isInteracting={isInteracting}
             croppingState={croppingState}
+            onAspectFit={onImageAspectFit}
           />
         );
       }
       case 'frame': {
         const isEditing = editingElement?.id === element.id;
+        const keyword = element.organizeKeyword;
+        const buttonSize = 24 / zoom;
         return (
           <>
             <rect
@@ -186,6 +199,42 @@ const CanvasElementBase: React.FC<CanvasElementProps> = ({
               >
                 {element.name}
               </text>
+            )}
+            {/* 整理框的续加按钮：按当前框尺寸重新排布，并从搜索结果里补进下一批素材。
+                尺寸除以 zoom，缩放后按钮在屏幕上保持固定大小。 */}
+            {keyword && onExtendOrganizeFrame && !isEditing && (
+              <foreignObject
+                x={element.x + element.width - buttonSize}
+                y={element.y - buttonSize - 4 / zoom}
+                width={buttonSize}
+                height={buttonSize}
+                style={{ overflow: 'visible' }}
+              >
+                <button
+                  type="button"
+                  title={`继续往「${keyword}」里添加素材`}
+                  aria-label={`继续往「${keyword}」里添加素材`}
+                  onPointerDown={e => e.stopPropagation()}
+                  onClick={e => { e.stopPropagation(); onExtendOrganizeFrame(element); }}
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    borderRadius: '999px',
+                    border: 'none',
+                    background: 'var(--ui-bg-color)',
+                    color: 'var(--ui-text)',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    fontSize: '16px',
+                    lineHeight: 1,
+                    boxShadow: '0 1px 4px rgba(0,0,0,0.35)',
+                  }}
+                >
+                  ＋
+                </button>
+              </foreignObject>
             )}
           </>
         );
@@ -219,7 +268,7 @@ const CanvasElementBase: React.FC<CanvasElementProps> = ({
                 data-card-missing={missingType}
                 role="status"
                 style={{ width: '100%', height: '100%', boxSizing: 'border-box', overflow: 'hidden', padding: 12,
-                  border: `2px dashed ${isSelected ? '#8b5cf6' : '#71717a'}`, borderRadius: 8,
+                  border: '2px dashed #71717a', borderRadius: 8,
                   background: '#18181b', color: '#e4e4e7', fontFamily: 'system-ui, sans-serif' }}
               >
                 <div style={{ fontSize: 13, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -289,9 +338,9 @@ const CanvasElementBase: React.FC<CanvasElementProps> = ({
         {isFocusableCard(element) && (!isSelected || compactCard) && (
           <rect data-card-selection-hit x={bounds.x} y={bounds.y} width={bounds.width} height={bounds.height} fill="transparent" />
         )}
-        {(isSelected || hovered) && hasColorMarker && (
-          <foreignObject x={bounds.x + Math.max(0, bounds.width - 28)} y={bounds.y - 32} width={28} height={28} style={{ overflow: 'visible' }}>
-            <div style={{ width: 28, height: 28 }}>
+        {(isSelected || hovered) && hasColorMarker && !isCardChromeHidden(bounds.width, bounds.height, zoom) && !hideColorMarkerForMultiSelection && !hideColorMarkerForUnifiedBar && (
+          <foreignObject x={bounds.x + bounds.width - 28 / zoom} y={bounds.y - 36 / zoom} width={28 / zoom} height={28 / zoom} style={{ overflow: 'visible' }}>
+            <div style={{ width: 28, height: 28, transform: `scale(${1 / zoom})`, transformOrigin: 'top left' }}>
               <CardColorMarker colorTag={element.colorTag} onChange={color => onSetElementColor(element.id, color)} />
             </div>
           </foreignObject>
@@ -321,6 +370,8 @@ export const CanvasElement = React.memo(CanvasElementBase, (prev, next) => {
     // 如果元素本身的对象引用变了，肯定要重绘 (Immutability pattern)
     if (prev.element !== next.element) return false;
     if (prev.onSetElementColor !== next.onSetElementColor) return false;
+    if (prev.onImageAspectFit !== next.onImageAspectFit) return false;
+    if (prev.onExtendOrganizeFrame !== next.onExtendOrganizeFrame) return false;
 
     // 选中状态改变必须重绘
     const wasSelected = prev.selectedElementIds.includes(prev.element.id);
@@ -392,6 +443,8 @@ export const CanvasElement = React.memo(CanvasElementBase, (prev, next) => {
     if (prev.element.type === 'frame' || prev.element.type === 'path' || prev.element.type === 'shape' || prev.element.type === 'arrow' || prev.element.type === 'line') {
         if (prev.zoom !== next.zoom) return false;
     }
+    // 其余卡片（文本等）的颜色标签按屏幕像素尺寸跟随 zoom 变化，需要重绘。
+    if (prev.zoom !== next.zoom && next.onSetElementColor && next.element.type !== 'image') return false;
 
     return true;
 });

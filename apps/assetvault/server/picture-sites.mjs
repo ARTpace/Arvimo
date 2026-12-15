@@ -175,6 +175,37 @@ function makeBooruSite({ id, label, client, host, referer, dapi }) {
     async resolve({ url }, { signal, maxItems = Infinity } = {}) {
       // 纯关键词 → 标签（booru 用空格分隔多个标签，天然支持「city night」这种多词）。
       const raw = String(url || '').trim();
+      // 单图详情页（safebooru 的 ?page=post&s=view&id=123、yande.re/konachan 的 /post/show/123）
+      // 不是标签页：从它身上取不到 tags，落进下面的分页会把「下载这一张」变成「抓最新 1000 张」。
+      // 按帖号精确取一条，标题用帖号，标签/作者照旧带回来。
+      const postId = (raw.match(/[?&]id=(\d+)/) || raw.match(/\/post\/show\/(\d+)/) || [])[1] || '';
+      if (postId) {
+        const api = dapi
+          ? `https://${host}/index.php?page=dapi&s=post&q=index&json=1&id=${postId}`
+          : `https://${host}/post.json?tags=id%3A${postId}&limit=1`;
+        let data;
+        try {
+          data = await fetchJson(api, { headers: { 'User-Agent': UA, Referer: referer }, signal });
+        } catch (e) {
+          throw new Error(`${label} 读取这张图失败：${e.message}`);
+        }
+        const posts = Array.isArray(data) ? data : (data && data.post) || [];
+        const p = posts.find(row => String(row.id) === postId) || posts[0];
+        const file = p && (p.file_url || p.jpeg_url || p.sample_url);
+        if (!file) throw new Error(`${label} 这张图取不到原图地址（可能已删除或需要登录）`);
+        const items = [{
+          url: file,
+          thumb: p.preview_url || '',
+          title: `${label} #${postId}`,
+          width: Number(p.width) || 0,
+          height: Number(p.height) || 0,
+          author: String(p.author || p.owner || '').trim(),
+          pageUrl: dapi ? `https://${host}/index.php?page=post&s=view&id=${postId}` : `https://${host}/post/show/${postId}`,
+          tags: tagList(p.tags, { max: 12 }),
+          sourceUrl: String(p.source || '').trim(),
+        }];
+        return { items, skipped: [], title: items[0].title, author: items[0].author || label, cover: file, source: raw, rendition: 'original' };
+      }
       let tags = '';
       if (raw && !/^https?:\/\//i.test(raw)) tags = raw;
       else {
@@ -231,7 +262,7 @@ function makeBooruSite({ id, label, client, host, referer, dapi }) {
 // ---------- 通用 HTML 图站工厂（站酷 / Designspiration / 花瓣） ----------
 // 这些站没有公开 JSON 接口，但页面是服务端渲染、初始 HTML 里就带图片直链（已实测各站几百张）。
 // 直接抓粘贴的页面、正则取图，按站点的图床域名过滤噪声，必要时升级缩略图尺寸。
-function makeHtmlSite({ id, label, client, imgTest, dropTest, upgrade, cap = 300, searchUrl }) {
+function makeHtmlSite({ id, label, client, imgTest, dropTest, upgrade, cap = 300, searchUrl, singleTest }) {
   return {
     id,
     label,
@@ -267,6 +298,25 @@ function makeHtmlSite({ id, label, client, imgTest, dropTest, upgrade, cap = 300
       const pageTitle = String((flat.match(/<title>([^<]*)<\/title>/i) || [])[1]
         || (flat.match(/property=["']og:title["'][^>]*content=["']([^"']*)["']/i) || [])[1] || '').trim();
       const pageTag = pageTitle && !/designspiration/i.test(pageTitle) ? pageTitle : '';
+      // 作品页地址：图片外面那层 <a href> 就是「点进去的那一页」。缺了它调用方拿不到下载目标，
+      // 整页图会变成「有图无句柄」——搜得出来、一张也点不动。取不到就退回这一页本身。
+      const pageOf = (at) => {
+        const anchorAt = at > 0 ? flat.lastIndexOf('<a ', at) : -1;
+        const href = (anchorAt >= 0 ? (flat.slice(anchorAt, flat.indexOf('>', anchorAt) + 1).match(/href=["']([^"']+)["']/i) || [])[1] : '') || '';
+        if (!href || /^(?:javascript:|#|mailto:)/i.test(href)) return target;
+        try { return new URL(href.replace(/&amp;/g, '&'), target).href; } catch { return target; }
+      };
+      // 单张作品页：og:image 才是这一张作品，页面上其余几十张是「相关推荐」——
+      // 整页收下来会变成 31 张别人的图。命中就只交这一张，尺寸走 upgrade。
+      if (singleTest && singleTest.test(target)) {
+        const og = (flat.match(/property=["']og:image["'][^>]*content=["']([^"']+)["']/i)
+          || flat.match(/content=["']([^"']+)["'][^>]*property=["']og:image["']/i) || [])[1] || '';
+        if (og) {
+          const img = upgrade ? upgrade(og.replace(/&amp;/g, '&')) : og.replace(/&amp;/g, '&');
+          const heading = (flat.match(/property=["']og:title["'][^>]*content=["']([^"']*)["']/i) || [])[1] || label;
+          return { items: [{ url: img, title: heading, width: 0, height: 0, tags: tagList([pageTag]), pageUrl: target }], skipped: [], title: heading, author: label, cover: img, source: target, rendition: 'original' };
+        }
+      }
       // 抓 <img> 标签（带 alt/title 才是能当标签的「关联信息」来源），不再只扫裸 URL。
       const imgRe = /<img\b[^>]*>/gi;
       let m;
@@ -284,7 +334,7 @@ function makeHtmlSite({ id, label, client, imgTest, dropTest, upgrade, cap = 300
         // alt/title 里的 #话题 是作者打的显式标签；整页标题是这批图的分类。两者合并归一。
         const hashtags = `${alt} ${ttl}`.match(/(?:^|\s)#([^\s#@]+)/g) || [];
         const tags = tagList([pageTag, ...hashtags.map((t) => t.trim().replace(/^#/, ''))].filter(Boolean));
-        items.push({ url: u, title: alt || ttl || label, width: 0, height: 0, tags });
+        items.push({ url: u, title: alt || ttl || label, width: 0, height: 0, tags, pageUrl: pageOf(m.index) });
         if (items.length >= limit) break;
       }
       if (!items.length) throw new Error(`${label} 页面没有可识别的图片（可能需要登录或页面已改版）`);
@@ -302,6 +352,28 @@ const resolveWallhaven = {
   async resolve({ url }, { signal, maxItems = Infinity, readJson = fetchJson, onProgress } = {}) {
     // 纯关键词 → 搜索词（Wallhaven 的 q 支持 `city night` 这种多词，也支持 @tag / id: 语法）。
     const raw = String(url || '').trim();
+    // 单张壁纸页（/w/<id>、短链 whvn.cc/<id>）不是搜索：从它身上取不到 q，落进下面的分页会把
+    // 「下载这一张」变成「抓最新 240 张」。详情接口直接给这张图的原图地址、上传者和标签。
+    const single = raw.match(/(?:wallhaven\.cc\/w|whvn\.cc)\/([a-z0-9]+)/i);
+    if (single) {
+      const data = await readJson(`https://wallhaven.cc/api/v1/w/${single[1]}`, {
+        headers: { 'User-Agent': UA, Referer: 'https://wallhaven.cc/' }, signal,
+      });
+      const it = data && data.data;
+      if (!it || !it.path) throw new Error('Wallhaven 这张壁纸取不到原图地址（可能已删除或需要登录）');
+      const items = [{
+        url: it.path,
+        thumb: (it.thumbs && (it.thumbs.small || it.thumbs.large)) || '',
+        title: it.id || single[1],
+        width: Number(it.dimension_x) || 0,
+        height: Number(it.dimension_y) || 0,
+        pageUrl: it.url || raw,
+        tags: tagList([it.category, ...(it.tags || []).map(t => (t && t.name) || t)].filter(Boolean)),
+        ...(it.category ? { category: String(it.category) } : {}),
+      }];
+      const author = it.uploader?.username || 'Wallhaven';
+      return { items, skipped: [], title: items[0].title, author, cover: items[0].url, source: raw, rendition: 'original' };
+    }
     let q = '';
     if (raw && !/^https?:\/\//i.test(raw)) q = raw;
     else {
@@ -374,11 +446,16 @@ const resolveCivitai = {
       // 视频栏目交给视频解析：图片流里本来就没几条 mp4，按图片翻十页不如直接走视频接口。
       if (head === 'videos' || head === 'video') return resolveCivitaiVideo.resolve({ url: String(url) }, { signal, maxItems });
     } catch { /* 默认可不带用户名，抓公开流 */ }
+    // 单张图片页 /images/<id> 不是作者页：`images` 在保留字里 → user 为空 → 会退化成抓整站公开流
+    // （实测一次 970 张）。按 id 精确取一条，翻页也必须停在第一页。
+    const singleId = (String(url || '').match(/\/images\/(\d+)/) || [])[1] || '';
     const items = [];
     await listPager({
       initialState: null, maxPages: MAX_PAGES, partialOnError: true,
       fetchPage: cursor => {
-        const api = `https://civitai.com/api/v1/images?limit=100${user ? `&username=${encodeURIComponent(user)}` : ''}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
+        const api = singleId
+          ? `https://civitai.com/api/v1/images?imageId=${singleId}`
+          : `https://civitai.com/api/v1/images?limit=100${user ? `&username=${encodeURIComponent(user)}` : ''}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
         return readJson(api, { headers: { 'User-Agent': UA, Referer: 'https://civitai.com/' }, signal });
       },
       consume(data) {
@@ -418,7 +495,7 @@ const resolveCivitai = {
       },
       onPage: () => onProgress?.(plan()),
       isLimitReached: () => items.length >= maxItems,
-      nextState: data => (data?.items?.length && data.metadata?.nextCursor) || null,
+      nextState: data => (singleId ? null : (data?.items?.length && data.metadata?.nextCursor) || null),
     });
     if (!items.length) throw new Error('Civitai 没有返回任何图片，可能该用户无公开作品');
     function plan() { return { items, skipped: [], title: user ? `Civitai · ${user}` : 'Civitai', author: user || 'Civitai', cover: items[0].url, source: String(url), rendition: 'original' }; }
@@ -546,9 +623,12 @@ const resolveZcool = {
       // 跑完 cookie 留在共享 profile 里，靠 harvestCookies 读出来，下次同站请求就不用再渲染。
       html = await renderHtml(raw, { timeout: 22000, quiet: 1200 }).catch(() => '');
       if (!html || zcoolBlocked(html)) {
-        await releaseProfile().catch(() => {});
-        html = await renderDom(raw, { timeout: 32000, budget: 9000, profileDir: browserProfileDir() }).catch(() => '');
-        await harvestCookies({ host: new URL(raw).hostname }).catch(() => {});
+        const released = await releaseProfile().catch(() => null);
+        // 扫码登录占着 profile 时 released.released=false：--dump-dom 是另起进程，会撞 profile 锁，跳过
+        if (released?.released !== false) {
+          html = await renderDom(raw, { timeout: 32000, budget: 9000, profileDir: browserProfileDir() }).catch(() => '');
+          await harvestCookies({ host: new URL(raw).hostname }).catch(() => {});
+        }
       }
       if (!html) throw new Error('站酷页面渲染超时（可能被 WAF 拦住），稍后重试或换频道页链接');
       via = 'browser';
@@ -632,7 +712,9 @@ const resolveDesignspiration = makeHtmlSite({
   client: 'designspiration',
   imgTest: /dspncdn\.com\/a1\/media\//i,
   dropTest: /favicon|apple-touch|logo|icon|\/a1\/webapp\//i,
-  upgrade: (u) => u.replace(/\/a1\/media\/(?:236|293|500)x\//, '/a1/media/736x/'),
+  // 站点现在只给 236x（列表）和 692x（详情）两档，500x/736x 一律 404；单张作品页按 /save/<id>/ 认。
+  upgrade: (u) => u.replace(/\/a1\/media\/(?:236|293|500)x\//, '/a1/media/692x/'),
+  singleTest: /\/save\/\d+/i,
 });
 // ---------- 花瓣 Huaban ----------
 // 网页本身已挂上 EdgeOne 的 JS 挑战（纯 HTTP 只拿到 ~1KB 的混淆脚本，算不出那个 cookie），
@@ -735,6 +817,12 @@ export function pictureUrlCandidates(raw) {
   } else {
     out.push(u.href);
     if (stable) out.push(stable);
+  }
+  // Designspiration 现在只公开 236x 缩略图档：500x / 736x 一律 404（实测 2026-12）。
+  // 上游按老规则升级到 736x 时用 236x 兜底，总比整包 404 全废强。
+  if (/(?:^|\.)dspncdn\.com$/i.test(u.hostname)) {
+    const small = u.href.replace(/(\/a1\/media\/)[^/]+\//i, (_all, head) => `${head}236x/`);
+    if (small !== u.href && !out.includes(small)) out.push(small);
   }
   // 花瓣：限流（HTTP 567）时缩放档仍能从边缘缓存取到。
   // 先剥掉可能已经存在的 `_fw480` / `_sq235` 后缀，否则会拼出 `_fw480_fw1200` 这种不存在的路径。
@@ -1797,6 +1885,53 @@ function flickrItem(p, fallbackOwner = '') {
   };
 }
 const FLICKR_EXTRAS = 'url_o,url_k,url_h,url_l,url_c,url_z,url_m,original_format,owner_name,path_alias,date_upload,date_taken,tags';
+/** 作品页自带尺寸表（sq…o 十几档，每档 url/width/height）。api.flickr.com 被网关整段拦掉时靠它出原图 ——
+ *  搜索能出图、点开一张却下不来，是最难自证的那种故障，所以这条兜底必须有。 */
+function flickrPhotoFromHtml(html, rawUrl, photoId) {
+  const at = html.indexOf('"sizes":');
+  if (at < 0) throw new Error('Flickr 作品页里没有尺寸表（站点可能改版）');
+  const start = html.indexOf('{', at);
+  let depth = 0, inString = false, escaped = false, end = -1;
+  for (let i = start; i < html.length; i++) {
+    const ch = html[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') { inString = true; continue; }
+    if (ch === '{') depth++;
+    else if (ch === '}' && --depth === 0) { end = i + 1; break; }
+  }
+  if (end < 0) throw new Error('Flickr 作品页尺寸表不完整');
+  const sizes = JSON.parse(html.slice(start, end));
+  const pickSize = key => {
+    const s = sizes[key];
+    const url = s && String(s.displayUrl || s.url || s.src || '').replace(/^\/\//, 'https://');
+    return url ? { url, width: Number(s.width) || 0, height: Number(s.height) || 0 } : null;
+  };
+  const best = ['o', 'k', 'h', 'l', 'c', 'z', 'm', 'w', 'n', 's'].map(pickSize).find(Boolean);
+  if (!best) throw new Error('Flickr 作品页里没有可下载的图片地址');
+  const thumb = pickSize('z') || pickSize('m') || best;
+  const meta = (name) => {
+    const m = html.match(new RegExp(`<meta[^>]+(?:property|name)=["']${name}["'][^>]*content=["']([^"']*)["']`, 'i'));
+    return m ? m[1].replace(/&amp;/g, '&') : '';
+  };
+  const alias = (html.match(/"path_alias":"([^"]+)"/) || [])[1] || '';
+  return {
+    url: best.url,
+    thumb: thumb.url,
+    title: meta('og:title') || `Flickr ${photoId}`,
+    width: best.width,
+    height: best.height,
+    author: (html.match(/"realname":"([^"]+)"/) || [])[1] || (html.match(/"username":"([^"]+)"/) || [])[1] || '',
+    authorUrl: alias ? `https://www.flickr.com/photos/${alias}/` : '',
+    pageUrl: rawUrl,
+    tags: [],
+  };
+}
+
 const resolveFlickr = {
   id: 'flickr',
   label: 'Flickr 摄影社区',
@@ -1845,7 +1980,21 @@ const resolveFlickr = {
     }
 
     if (mode === 'photo') {
-      const sizes = await callApi('flickr.photos.getSizes', { photo_id: photoId }, signal);
+      let sizes;
+      try {
+        sizes = await callApi('flickr.photos.getSizes', { photo_id: photoId }, signal);
+      } catch (e) {
+        // REST 被网关拦（本机 api.flickr.com 整段回 HTML）：改读作品页自带的 sizes 表。
+        let html;
+        try {
+          const r = await readPublic(raw, { headers: { 'User-Agent': UA, Accept: 'text/html' }, signal, maxBytes: 6 * 1024 * 1024 });
+          html = r.body.toString('utf8');
+        } catch (webErr) {
+          throw new Error(`Flickr 这张作品取不到图片：${e.message}；网页兜底也失败（${webErr.message}）`);
+        }
+        const it = flickrPhotoFromHtml(html, raw, photoId);
+        return { items: [it], skipped: [], title: it.title, author: it.author || 'Flickr', cover: it.url, source: raw, rendition: 'original' };
+      }
       const arr = (sizes.sizes && sizes.sizes.size) || [];
       if (!arr.length) throw new Error('Flickr 没有返回这张作品的尺寸信息');
       const pick = (label) => arr.find((s) => s.label === label);
@@ -2829,6 +2978,50 @@ export const PICTURE_LOGIN_URLS = Object.freeze({
   fab: 'https://www.epicgames.com/id/login?redirectUrl=https%3A%2F%2Fwww.epicgames.com%2Fid%2Fapi%2Fredirect%3FclientId%3D34a02cf8f4414e29b15921876da36f9a%26responseType%3Dcode',
 });
 
+/**
+ * 页面内判据：这一步被 Runtime.evaluate 跑在登录页里，所以只能用页面自己的东西。
+ * 真登录了才 `__INITIAL_STATE__.user.loggedIn === true`（游客态是 false），所以拿它当凭据；
+ * 不看 cookie（匿名访客也有 web_session），也不看 userInfo.userId（游客态就有值）。
+ */
+function xhsQrVerdict(){
+  const unwrap = value => {
+    let node = value, guard = 0;
+    while (node && typeof node === 'object' && !Array.isArray(node) && ('_value' in node || '_rawValue' in node) && guard++ < 6) {
+      node = node._rawValue !== undefined ? node._rawValue : node._value;
+    }
+    return node;
+  };
+  const state = window.__INITIAL_STATE__ || {};
+  const user = unwrap(state.user) || {};
+  const info = unwrap(user.userInfo) || {};
+  const text = document.body ? String(document.body.innerText || '') : '';
+  // 坑：游客态也有 userInfo.userId（实测 6b1d75cf… 这种），所以 userId 不能当登录凭据。
+  // user.loggedIn 是个 ref 对象，必须拆开再比；只有拆出来是 true 才是真登录（和 readAccount 同一口径）。
+  const logged = unwrap(user.loggedIn);
+  return JSON.stringify({
+    userId: logged === true ? String(info.userId || info.user_id || '') : '',
+    loggedIn: logged === true,
+    guest: unwrap(info.guest) === true,
+    scanned: /扫码成功|扫描成功|已扫码|请在手机|手机上确认|确认登录/.test(text),
+    expired: /二维码(?:已)?(?:失效|过期)|点击刷新|重新获取/.test(text),
+  });
+}
+
+/**
+ * 能在工具内直接扫码登录的站（二维码画在弹窗里，不弹浏览器窗口）。
+ * 能不能这样登，取决于两件事：站点有没有独立的登录页，以及登录成功有没有可读的页面判据。
+ * 没登记的站继续走 PICTURE_LOGIN_URLS 的可见窗口；前端拿 GET /api/browser/logins 的 qr 列表决定。
+ */
+export const PICTURE_QR_LOGINS = Object.freeze({
+  xiaohongshu: {
+    url: 'https://www.xiaohongshu.com/login',
+    host: 'www.xiaohongshu.com',
+    label: '小红书',
+    hint: '打开小红书 App，点左上角「扫一扫」，扫码后在手机上确认',
+    verdict: xhsQrVerdict,
+  },
+});
+
 const THREEJS_ORIGIN='https://threejs.cc';
 let threejsCatalog;
 async function resolveThreejs({url},{signal,refresh=false}={}){
@@ -2837,9 +3030,15 @@ async function resolveThreejs({url},{signal,refresh=false}={}){
     const [body,home,topicIndex]=await Promise.all([read('/data/items.js'),read('/').catch(()=>''),read('/topic/').catch(()=>'')]);
     const match=body.match(/globalThis\.CATALOG_ITEMS\s*=\s*(\[[\s\S]*\])\s*;?\s*$/);
     if(!match)throw Error('Three.js 案例目录格式已变化');
-    const featured=JSON.parse(home.match(/<script[^>]*data-slot="catalog-curation"[^>]*>([\s\S]*?)<\/script>/)?.[1]||'{}').featuredIds||[];
+    // items.js 是 JS 字面量，允许尾随逗号（文件结尾就是 `},\n];`），JSON.parse 会直接炸在最后一个 `]`。
+    // 站点 2026-12 的数据正是这种形态：先去掉「逗号 + 闭合括号」再解析，别为此整条链路报格式异常。
+    const parseLoose=text=>{try{return JSON.parse(text);}catch{return JSON.parse(String(text).replace(/,\s*([\]}])/g,'$1'));}};
+    const featured=(()=>{
+      try{return parseLoose(home.match(/<script[^>]*data-slot="catalog-curation"[^>]*>([\s\S]*?)<\/script>/)?.[1]||'{}').featuredIds||[];}
+      catch{return [];}
+    })();
     const topics=[...topicIndex.matchAll(/<li><a href="\/topic\/([a-z0-9-]+)\/"><span>([\s\S]*?)\s*\((\d+)\)/g)].map(([,key,label,count])=>({key,label:label.replace(/<[^>]+>/g,''),count:Number(count)}));
-    threejsCatalog={at:Date.now(),items:JSON.parse(match[1]),featured,topics};
+    threejsCatalog={at:Date.now(),items:parseLoose(match[1]),featured,topics};
   }
   const link=/^https?:\/\//i.test(url)?new URL(url):null;
   const category=link?.searchParams.get('cat')||'';

@@ -16,6 +16,7 @@
     "dist:win": "vite build && electron-builder --win",
     "preview": "vite preview",
     "check:foundations": "node scripts/check-core-foundations.cjs",
+    "check:text-organize": "node scripts/check-text-organize.cjs",
     "check:plugin-manager": "node scripts/check-plugin-manager.cjs",
     "check:plugin-state-storage": "node scripts/check-plugin-state-storage.cjs",
     "check:config-store": "node scripts/check-config-store.cjs",

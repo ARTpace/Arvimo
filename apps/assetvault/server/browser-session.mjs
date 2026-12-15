@@ -8,7 +8,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { launchBrowser, killBrowser, openPageTarget } from './cdp.mjs';
-import { cookieFile, mergeCookies, cookieStats, browserProfileDir, siteKey } from './cookie-jar.mjs';
+import { cookieFile, mergeCookies, cookieStats, browserProfileDir, siteKey, recordPlatformLogin } from './cookie-jar.mjs';
 
 const PROFILE_DIR = browserProfileDir();
 const IDLE_MS = 90 * 1000;
@@ -34,6 +34,8 @@ function alive() {
 
 async function release() {
   if (!active) return;
+  // pinned = 主页面正在给用户画登录二维码，谁都不许把它导航走或杀掉
+  if (active.pinned) return;
   const cur = active;
   active = null;
   await cur.page?.send('Browser.close', {}, 1500).catch(() => {});
@@ -57,9 +59,9 @@ async function acquire(mode = 'headless') {
   return active;
 }
 
-// 定时回收空闲的 headless 实例（登录窗口不回收，那是用户在用的）
+// 定时回收空闲的 headless 实例（登录窗口、扫码会话不回收，那是用户在用的）
 const sweeper = setInterval(() => {
-  if (!active || active.mode !== 'headless') return;
+  if (!active || active.mode !== 'headless' || active.pinned) return;
   if (Date.now() - active.lastUsed <= IDLE_MS) return;
   serialize(async () => {
     if (active?.mode === 'headless' && Date.now() - active.lastUsed > IDLE_MS) await release();
@@ -304,6 +306,251 @@ export async function closeLogin() {
   return { ok: true, open: false };
 }
 
+// ── 应用内扫码登录（二维码画在工具里，不弹浏览器窗口）──────────────────────────
+// 为什么要单开一条通道：小红书这类站必须走网页登录（页面自己算签名、自己轮询二维码状态），
+// 但「点登录 → 跳窗口 → 找扫码入口 → 扫完再关窗口」这四步里，真正需要人的只有扫码。
+// 所以后台起 headless 实例打开登录页，把二维码元素截成图交给前端画在弹窗里；用户扫完，
+// 页面自己进登录态，我们把 cookie 收进仓库、记一次「已登录」，然后放开实例。
+//
+// 三条必须守住的实现细节：
+//   1. 登录页的实例登记进 active 并打 pinned：其它通道（capturePage / release）不许把它
+//      导航走或杀掉，同一个 profile 也不能再起第二个进程（会退码 21）。
+//   2. 不能等 loadEventFired：小红书登录页图片多，实测 load 要 42 秒；只轮询二维码元素，
+//      实测 1.6 秒就能拿到第一张码。
+//   3. 二维码会过期：页面可能自己换一张，也可能盖一层「已失效」。每拍比对图片，变了就推给
+//      前端；见到失效字样就重载一次登录页换新码（有次数上限，不无限刷站）。
+const QR_TICK_MS = 2000;
+const QR_WAIT_MS = 25000;
+const QR_MAX_MS = 10 * 60 * 1000;
+const QR_MAX_RELOAD = 4;
+const QR_SCALE = 2;              // 二维码截 2 倍图：128px 的码放大到 256px 才不糊
+
+let qrJob = null;
+let qrOutcome = '';              // '' | done | closed | timeout | error
+let lastQrError = '';
+
+/** 扫码会话状态。会话关掉后仍带着最后一次的结果（outcome）和失败原因。 */
+export function qrLoginStatus() {
+  // error 只在真出错时才带：空串会被服务的 json() 统一改写成「操作失败，请稍后重试」
+  if (!qrJob || qrJob.closed) return { open: false, outcome: qrOutcome, ...(lastQrError ? { error: lastQrError } : {}) };
+  return {
+    open: true,
+    state: qrJob.state,          // waiting / scanned / done
+    image: qrJob.image,
+    rev: qrJob.rev,
+    platform: qrJob.platform,
+    label: qrJob.label,
+    hint: qrJob.hint,
+    reloads: qrJob.reloads,
+    ...(qrJob.error ? { error: qrJob.error } : {}),
+    ms: Date.now() - qrJob.startedAt,
+  };
+}
+
+/**
+ * 页面内找二维码 + 带回页面文案。
+ * 优先 data URI 的 <img>（原图，最准），其次 canvas.toDataURL，都没有就把元素的页面坐标
+ * 交回服务端截图（有的站把码画在 SVG / 带遮罩的容器里）。
+ * 会被 toString() 后 Runtime.evaluate，所以不能引用外部变量。
+ */
+function scanQrPage() {
+  const out = { found: false, data: '', rect: null, text: '', url: location.href };
+  out.text = document.body ? String(document.body.innerText || '').slice(0, 4000) : '';
+  const visible = (el) => {
+    const box = el.getBoundingClientRect();
+    if (box.width < 96 || box.height < 96) return false;
+    const ratio = box.width / box.height;
+    if (ratio < 0.8 || ratio > 1.25) return false;      // 二维码是方的，长条图先排除
+    const style = getComputedStyle(el);
+    return style.visibility !== 'hidden' && style.display !== 'none' && Number(style.opacity) > 0.2;
+  };
+  // 类名里带 qr / code 的元素更像二维码：用来在多个候选里挑，而不是当唯一判据
+  const score = (el) => {
+    let node = el, depth = 0;
+    while (node && depth++ < 4) {
+      const key = String((node.className && node.className.baseVal !== undefined ? node.className.baseVal : node.className) || '') + ' ' + String(node.id || '');
+      if (/qr|code/i.test(key)) return 2;
+      node = node.parentElement;
+    }
+    return 0;
+  };
+  const candidates = [];
+  document.querySelectorAll('img,canvas').forEach((el) => {
+    if (!visible(el)) return;
+    const box = el.getBoundingClientRect();
+    candidates.push({ el, box, hit: score(el) });
+  });
+  candidates.sort((a, b) => (b.hit - a.hit) || (b.box.width * b.box.height - a.box.width * a.box.height));
+  const best = candidates[0];
+  if (!best) return JSON.stringify(out);
+  out.found = true;
+  out.rect = { x: best.box.left + window.scrollX, y: best.box.top + window.scrollY, width: best.box.width, height: best.box.height };
+  out.size = Math.round(best.box.width);
+  const tag = best.el.tagName;
+  if (tag === 'IMG') {
+    const src = String(best.el.currentSrc || best.el.src || '');
+    if (/^data:image\//i.test(src)) out.data = src;
+  } else if (tag === 'CANVAS') {
+    try { out.data = best.el.toDataURL('image/png'); } catch { out.data = ''; }
+  }
+  return JSON.stringify(out);
+}
+
+/** 读一次登录页上的二维码，统一成 data URI（截图兜底，任何画法都能拿到）。 */
+async function readQr(page) {
+  const raw = await page.send('Runtime.evaluate', { expression: `(${scanQrPage.toString()})()`, returnByValue: true }, 8000);
+  let view = {};
+  try { view = JSON.parse(String(raw?.result?.value || '{}')); } catch { return null; }
+  if (!view.found) return view;
+  let image = view.data || '';
+  if (!image && view.rect && view.rect.width > 0) {
+    const shot = await page.send('Page.captureScreenshot', {
+      format: 'png',
+      clip: { x: view.rect.x, y: view.rect.y, width: view.rect.width, height: view.rect.height, scale: QR_SCALE },
+      captureBeyondViewport: true,
+    }, 8000).catch(() => null);
+    if (shot?.data) image = 'data:image/png;base64,' + shot.data;
+  }
+  return { ...view, image };
+}
+
+/** 站点自己给的登录判据（页面内小程序，返回 JSON 字符串）。 */
+async function readVerdict(job) {
+  if (!job.verdict) return {};
+  const expression = `(${job.verdict.toString()})()`;
+  const raw = await job.page.send('Runtime.evaluate', { expression, returnByValue: true }, 6000);
+  try { return JSON.parse(String(raw?.result?.value || '')) || {}; } catch { return {}; }
+}
+
+function qrShut(job, outcome) {
+  if (job && !job.closed) { job.closed = true; clearInterval(job.timer); }
+  if (active?.pinned) active.pinned = false;
+  if (qrJob === job) qrJob = null;
+  qrOutcome = outcome;
+}
+
+/** 页面上出现账号 = 登录成功：cookie 收进仓库、记一次已登录，再把会话收掉。 */
+async function qrFinish(job, verdict) {
+  job.state = 'done';
+  if (job.host) await syncCookies(job.page, { host: job.host }).catch(() => {});
+  // 有的站登录后还会补发旁路 cookie（唯一设备号 / 安全令牌），再收一次
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  if (job.host) await syncCookies(job.page, { host: job.host }).catch(() => {});
+  try { recordPlatformLogin(job.host || job.platform, true); } catch { /* 判定缓存写不进去不影响登录 */ }
+  if (verdict?.userId) job.userId = String(verdict.userId);
+  job.error = '';
+  lastQrError = '';
+  qrShut(job, 'done');
+}
+
+async function qrTick(job) {
+  if (!job || job.closed || job.ticking) return;
+  job.ticking = true;
+  try {
+    if (Date.now() - job.startedAt > QR_MAX_MS) { lastQrError = '扫码登录等待超时，已自动关闭；需要时再点一次登录'; qrShut(job, 'timeout'); return; }
+    const verdict = await readVerdict(job).catch(() => ({}));
+    if (verdict.loggedIn) { await qrFinish(job, verdict); return; }
+    const qr = await readQr(job.page).catch(() => null);
+    if (qr?.found && qr.image && qr.image !== job.image) { job.image = qr.image; job.rev += 1; }
+    job.state = verdict.scanned ? 'scanned' : 'waiting';
+    // 码过期：重载登录页换一张新的。页面自己换图时不走到这里，所以不会和它抢。
+    if (verdict.expired && !verdict.scanned && job.reloads < QR_MAX_RELOAD) {
+      job.reloads += 1;
+      await job.page.send('Page.navigate', { url: job.url }, 8000).catch(() => {});
+      return;
+    }
+    if (job.host) await syncCookies(job.page, { host: job.host }).catch(() => {});
+    if (active) active.lastUsed = Date.now();
+  } finally { job.ticking = false; }
+}
+
+/**
+ * 开一个扫码登录会话。返回时二维码已经在手（前端拿到就能画）。
+ * @param {{url:string, platform:string, host?:string, verdict?:Function, label?:string, hint?:string}} options
+ */
+export function startQrLogin(options = {}) {
+  interactionVersion++;
+  return serialize(async () => {
+    try { return await startQrSession(options); }
+    catch (error) { lastQrError = String(error?.message || error); throw error; }
+  });
+}
+
+async function startQrSession({ url, platform = '', host = '', verdict = null, label = '', hint = '' } = {}) {
+  if (!url || !/^https?:\/\//i.test(url)) throw new Error('登录地址无效');
+  // 同一个 profile 不能被两个进程同时打开：先把可能开着的可见登录窗口和上一次扫码会话收掉。
+  qrShut(qrJob, 'closed');
+  if (loginJob && !loginJob.closed) await closeLogin().catch(() => {});
+  const b = await acquire('headless');
+  active.pinned = true;
+  const job = {
+    page: b.page, child: b.child, port: b.port, url, platform, host, verdict, label, hint,
+    state: 'waiting', image: '', rev: 0, reloads: 0, error: '', closed: false, ticking: false,
+    startedAt: Date.now(), timer: null, userId: '',
+  };
+  qrJob = job;
+  qrOutcome = '';
+  lastQrError = '';
+  const child = b.child;
+  child.once('exit', () => {
+    if (qrJob === job && !job.closed) { job.closed = true; clearInterval(job.timer); qrJob = null; qrOutcome = 'error'; lastQrError = lastQrError || '浏览器已退出，请重新点一次登录'; }
+    if (active?.child === child) active = null;
+  });
+  // 用 Page.navigate 而不是 goto：goto 等 loadEventFired，小红书要等 40 秒以上
+  await b.page.send('Page.navigate', { url }, 10000).catch(() => {});
+  const deadline = Date.now() + QR_WAIT_MS;
+  let challenge = '';
+  while (Date.now() < deadline) {
+    const now = await readVerdict(job).catch(() => ({}));
+    if (now.loggedIn) { await qrFinish(job, now); return { ok: true, ...qrLoginStatus() }; }
+    const qr = await readQr(b.page).catch(() => null);
+    if (qr?.found && qr.image) { job.image = qr.image; job.rev = 1; break; }
+    if (qr?.text && /滑动验证|拖动滑块|完成验证|captcha/i.test(qr.text.slice(0, 1200))) challenge = qr.text;
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  }
+  if (!job.image) {
+    qrShut(job, 'error');
+    throw new Error(challenge
+      ? '这个站弹出了人机验证，先在「改用浏览器窗口登录」里过一次验证再回来'
+      : '登录页没画出二维码（可能被风控或改版）；可以改用浏览器窗口登录');
+  }
+  job.timer = setInterval(() => { qrTick(job).catch(() => {}); }, QR_TICK_MS);
+  job.timer.unref?.();
+  return { ok: true, ...qrLoginStatus() };
+}
+
+/** 旧码过期或用户觉得没扫上时换一张新的（重开登录页，站点会生成新的码）。 */
+export function refreshQrLogin() {
+  return serialize(async () => {
+    const job = qrJob;
+    if (!job || job.closed) throw new Error('扫码登录已结束，请重新点一次登录');
+    if (job.reloads >= QR_MAX_RELOAD) throw new Error('这个码已经刷新多次，先关掉再重新点登录');
+    job.reloads += 1;
+    job.image = '';
+    job.rev += 1;
+    await job.page.send('Page.navigate', { url: job.url }, 8000).catch(() => {});
+    const deadline = Date.now() + 12000;
+    while (Date.now() < deadline) {
+      const qr = await readQr(job.page).catch(() => null);
+      if (qr?.found && qr.image) { job.image = qr.image; job.rev += 1; break; }
+      await new Promise((resolve) => setTimeout(resolve, 350));
+    }
+    if (!job.image) throw new Error('新二维码没出来，稍后再试或改用浏览器窗口登录');
+    return { ok: true, ...qrLoginStatus() };
+  });
+}
+
+/** 用户关掉弹窗：只收会话，不杀浏览器（登录后的实例还能给后面的抓取复用）。 */
+export function closeQrLogin() {
+  return serialize(async () => {
+    const job = qrJob;
+    if (!job || job.closed) return { ok: true, open: false, outcome: qrOutcome };
+    if (job.host) await syncCookies(job.page, { host: job.host }).catch(() => {});
+    qrShut(job, qrOutcome === 'done' ? 'done' : 'closed');
+    return { ok: true, open: false, outcome: qrOutcome, cookies: cookieStats() };
+  });
+}
+
 /**
  * 用浏览器打开页面，取渲染后的 DOM + 网络里真实加载过的图片。
  * 这是「自动化网页抓原图」的兜底通道：不依赖任何站点的 HTML 结构假设，谁加载了什么就抓什么。
@@ -311,8 +558,11 @@ export async function closeLogin() {
 export async function capturePage(url, { timeout = 25000, quiet = 1500, maxBytes = 40 } = {}) {
   return serialize(async () => {
     const b = await acquire('headless');
+    // 主页面正在给用户画登录二维码（pinned）：借一张新页签跑，别把登录页导航走
+    const tab = b.pinned ? await openPageTarget(b.port).catch(() => null) : null;
+    const work = tab?.page || b.page;
     const images = new Map();
-    const off = b.page.on('Network.responseReceived', (p) => {
+    const off = work.on('Network.responseReceived', (p) => {
       const r = p.response || {};
       const mime = String(r.mimeType || '');
       if (!mime.startsWith('image/')) return;
@@ -323,12 +573,12 @@ export async function capturePage(url, { timeout = 25000, quiet = 1500, maxBytes
     let html = '';
     let nav = null;
     try {
-      nav = await b.page.goto(url, { timeout, waitForQuiet: quiet });
-      html = await b.page.html();
-    } finally { off(); }
+      nav = await work.goto(url, { timeout, waitForQuiet: quiet });
+      html = await work.html();
+    } finally { off(); if (tab) await tab.close().catch(() => {}); }
     active.lastUsed = Date.now();
     // 每次渲染成功都把 cookie（含 WAF 挑战令牌）回存，下次同一站点的纯 HTTP 请求就能直接过验证。
-    try { await syncCookies(b.page, { host: new URL(url).hostname }); } catch { /* 浏览器可能已退出 */ }
+    try { await syncCookies(work, { host: new URL(url).hostname }); } catch { /* 浏览器可能已退出 */ }
     return { html, images: [...images.values()], nav };
   });
 }
@@ -362,7 +612,8 @@ export function warmCookies(url, host = '') {
 }
 
 export function releaseProfile() {
-  return serialize(() => release());
+  // pinned 的实例（正在等扫码）不能释放：--dump-dom 通道会另起进程撞 profile 锁
+  return serialize(() => (active?.pinned ? { released: false, pinned: true } : release().then(() => ({ released: true }))));
 }
 
 /**
@@ -375,6 +626,15 @@ export function releaseProfile() {
  */
 export function harvestCookies({ timeout = 15000, host = '' } = {}) {
   return serialize(async () => {
+    // 扫码会话占着 profile 时不能重启浏览器（会撞 profile 锁）：直接从那张页面读一次。
+    if (active?.pinned) {
+      let list = await active.page.cookieHeader(null).catch(() => []);
+      if (host) {
+        const key = siteKey(host);
+        list = list.filter((c) => siteKey(c.domain) === key);
+      }
+      return list.length ? mergeCookies(list) : { added: 0, updated: 0, total: 0 };
+    }
     await release();
     const b = await launchBrowser({ mode: 'headless', profileDir: PROFILE_DIR, timeout });
     try {
@@ -458,6 +718,7 @@ export function sessionStatus() {  return {
 /** 关机时别把 chrome 留在后台。 */
 export async function shutdownBrowser() {
   clearInterval(sweeper);
+  await closeQrLogin().catch(() => {});
   await closeLogin().catch(() => {});
   await release().catch(() => {});
 }

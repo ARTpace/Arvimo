@@ -4,6 +4,7 @@
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {createClient, SEARCH_ENDPOINTS, PLATFORM_KINDS} from '../server/ai-client.mjs';
+import {mcpClientConfig} from '../server/mcp-config.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const command = process.argv[2] || 'help';
@@ -135,14 +136,10 @@ async function main() {
       return json(await client.exportTargets());
 
     case 'mcp-config':
-      return json({
-        mcpServers: {
-          assetvault: {
-            command: 'node',
-            args: [path.join(root, 'server', 'ai-mcp.mjs').replace(/\\/g, '/')],
-          },
-        },
-      });
+      return json(mcpClientConfig({
+        command: 'node',
+        serverPath: path.join(root, 'server', 'ai-mcp.mjs'),
+      }));
 
     case 'help':
     case '--help':

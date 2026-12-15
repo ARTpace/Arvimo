@@ -10,6 +10,8 @@ let panel = null;
 let hovered = null;
 let timer = 0;
 let bound = false;
+// 鼠标点完之后的抑制窗口：这一小段里既不响应 focus，也不响应浏览器重排后误发的 pointerover。
+let suppressUntil = 0;
 
 function ensurePanel() {
   if (panel) return panel;
@@ -95,6 +97,7 @@ export function setupTooltips(doc = typeof document !== 'undefined' ? document :
   if (!doc?.addEventListener || bound) return;
   bound = true;
   doc.addEventListener('pointerover', (event) => {
+    if (Date.now() < suppressUntil) return;
     const hit = titleOf(event.target?.closest?.('[title]'));
     if (!hit) return;
     if (hit.node === hovered) return;
@@ -106,12 +109,20 @@ export function setupTooltips(doc = typeof document !== 'undefined' ? document :
   }, true);
   doc.addEventListener('pointerout', (event) => {
     if (!hovered) return;
+    // 指针从悬停元素（或它的子孙）里出去就该收起提示。
+    // 旧写法还比对了 [title]，可这时 title 已经被搬进 dataset，比对必然失配 → 提示会留在屏幕上。
     if (event.relatedTarget && hovered.contains(event.relatedTarget)) return;
-    if (event.target?.closest?.('[title]') === hovered || hovered.contains(event.target)) hide();
+    hide();
   }, true);
-  doc.addEventListener('pointerdown', hide, true);
+  doc.addEventListener('pointerdown', () => {
+    // 点击带来的 focus 不该再把提示弹出来（2026-12-10：鼠标已经移开，点一下别处提示又冒出来）。
+    // 鼠标操作后的一小段窗口里，focusin / pointerover 一律不生效；键盘 Tab 进来才立即显示。
+    suppressUntil = Date.now() + 700;
+    hide();
+  }, true);
   doc.addEventListener('close', hide, true);
   doc.addEventListener('focusin', (event) => {
+    if (Date.now() < suppressUntil) return;
     const hit = titleOf(event.target?.closest?.('[title]'));
     if (!hit) return;
     hide();

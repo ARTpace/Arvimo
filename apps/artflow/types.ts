@@ -53,6 +53,8 @@ export interface ImageElement extends CanvasElementBase {
     borderRadius?: number;
     /** 引用图标记：图片直接来自外部 URL（如资产库），未内嵌像素，存档只存 URL。 */
     assetRef?: { uid?: string; src: string };
+    /** 平铺显示：长边方向每屏平铺份数（1–10）；未设或 0 为正常显示。仅影响画布显示。 */
+    tileCount?: number;
 }
 
 export interface VideoElement extends CanvasElementBase {
@@ -266,6 +268,18 @@ export interface FrameElement extends CanvasElementBase {
   width: number;
   height: number;
   backgroundColor?: string;
+  /**
+   * 文字整理生成的框会记住关键词：框上出现「＋」按钮，点一次按当前框尺寸重排并追加下一批素材。
+   * 普通手画的框没有这个字段，不显示按钮。
+   */
+  organizeKeyword?: string;
+  /**
+   * 在线平台下一次检索的游标（平台返回的 `next`）。没有它，「＋」重查同一个词只能拿到
+   * 首页那批，框里排满了就永远「没有更多素材」。暂停/恢复、存盘都要保留这个字段。
+   */
+  organizeCursor?: string;
+  /** 本地库分页偏移：已排进框的远程卡片数量。 */
+  organizeOffset?: number;
 }
 
 

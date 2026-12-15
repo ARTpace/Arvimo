@@ -11,11 +11,15 @@ import type { CanvasExportScope } from '../../plugin-runtime/canvas-export-sourc
 const EXPORT_PADDING = 24;
 const EXPORT_SCALE = 2;
 
-const loadImage = (src: string): Promise<HTMLImageElement | null> =>
-  new Promise(resolve => {
+const loadImage = (src: string, signal?: AbortSignal): Promise<HTMLImageElement | null> =>
+  new Promise((resolve, reject) => {
+    signal?.throwIfAborted();
     const image = new Image();
-    image.onload = () => resolve(image);
-    image.onerror = () => resolve(null);
+    const cleanup = () => { image.onload = null; image.onerror = null; signal?.removeEventListener('abort', abort); };
+    const abort = () => { cleanup(); image.src = ''; reject(signal?.reason ?? new Error('Export cancelled')); };
+    image.onload = () => { cleanup(); resolve(image); };
+    image.onerror = () => { cleanup(); resolve(null); };
+    signal?.addEventListener('abort', abort, { once: true });
     image.src = src;
   });
 
@@ -193,7 +197,10 @@ const drawElement = (ctx: CanvasRenderingContext2D, element: Element, images: Ma
 };
 
 /** 合成导出 PNG。返回 null 表示无可导出内容。 */
-export const composeExportPng = async (scope: CanvasExportScope, selectionOnly: boolean): Promise<{ blob: Blob; width: number; height: number } | null> => {
+export const composeExportPng = async (scope: CanvasExportScope, selectionOnly: boolean,
+  options: { scale?: number; maxDimension?: number; signal?: AbortSignal } = {},
+): Promise<{ blob: Blob; width: number; height: number } | null> => {
+  options.signal?.throwIfAborted();
   const selection = new Set(scope.selectionIds);
   const included = selectionOnly
     ? scope.elements.filter(element => selection.has(element.id))
@@ -203,12 +210,21 @@ export const composeExportPng = async (scope: CanvasExportScope, selectionOnly: 
   if (!bounds || bounds.width <= 0 || bounds.height <= 0) return null;
 
   const pad = EXPORT_PADDING;
+  const requestedScale = options.scale ?? EXPORT_SCALE;
+  if (!Number.isFinite(requestedScale) || requestedScale <= 0) throw new Error('Invalid export scale');
+  if (options.maxDimension !== undefined && (!Number.isInteger(options.maxDimension) || options.maxDimension < 1 || options.maxDimension > 8192)) throw new Error('Invalid export size limit');
+  const scale = options.maxDimension === undefined ? requestedScale : Math.min(requestedScale,
+    options.maxDimension / Math.max(bounds.width + pad * 2, bounds.height + pad * 2),
+    Math.sqrt(32 * 1024 * 1024 / ((bounds.width + pad * 2) * (bounds.height + pad * 2))));
   const canvas = document.createElement('canvas');
-  canvas.width = Math.ceil((bounds.width + pad * 2) * EXPORT_SCALE);
-  canvas.height = Math.ceil((bounds.height + pad * 2) * EXPORT_SCALE);
+  canvas.width = Math.max(1, Math.min(options.maxDimension ?? Infinity, Math.ceil((bounds.width + pad * 2) * scale)));
+  canvas.height = Math.max(1, Math.min(options.maxDimension ?? Infinity, Math.ceil((bounds.height + pad * 2) * scale)));
+  if (options.maxDimension !== undefined && canvas.width * canvas.height > 32 * 1024 * 1024) {
+    canvas.height = Math.max(1, Math.floor(32 * 1024 * 1024 / canvas.width));
+  }
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
-  ctx.scale(EXPORT_SCALE, EXPORT_SCALE);
+  ctx.scale(scale, scale);
   ctx.translate(pad - bounds.x, pad - bounds.y);
 
   if (scope.background && !scope.background.startsWith('url(')) {
@@ -219,7 +235,8 @@ export const composeExportPng = async (scope: CanvasExportScope, selectionOnly: 
   const srcs = new Set<string>();
   for (const element of included) for (const src of collectImageSrcs(element)) srcs.add(src);
   const images = new Map<string, HTMLImageElement | null>();
-  await Promise.all([...srcs].map(async src => images.set(src, await loadImage(src))));
+  await Promise.all([...srcs].map(async src => images.set(src, await loadImage(src, options.signal))));
+  options.signal?.throwIfAborted();
 
   const includedIds = new Set(included.map(element => element.id));
   for (const element of scope.elements) {
@@ -227,6 +244,7 @@ export const composeExportPng = async (scope: CanvasExportScope, selectionOnly: 
     drawElement(ctx, element, images);
   }
   const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'));
+  options.signal?.throwIfAborted();
   if (!blob) return null;
   return { blob, width: canvas.width, height: canvas.height };
 };

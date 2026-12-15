@@ -24,6 +24,20 @@ const safeStorage = () => {
    只改工具栏这一处：智能画板的规则编辑器仍用完整维度表，标签筛选那条能力没丢。 */
 const DOCK_DIMENSIONS = FILTER_DIMENSIONS.filter(dim => dim.id !== 'tags');
 
+/* 排序菜单每行的图标。排序值是数据，用什么图标是表现层的决定，所以映射留在这里。 */
+const SORT_GLYPHS = {
+  recent: 'clock', oldest: 'history', name: 'type', rating: 'star', popular: 'heart',
+  position: 'list', collection: 'layers', random: 'shuffle', color: 'palette',
+  resolution: 'layout', size: 'file',
+};
+
+/* 每个排序项的自然方向。点菜单项时先把方向摆正，之后方向键只在此基础上翻转。 */
+const SORT_DEFAULT_ORDER = {
+  recent: 'desc', oldest: 'asc', name: 'asc', rating: 'desc', popular: 'desc',
+  position: 'asc', collection: 'asc', random: 'desc', color: 'asc',
+  resolution: 'desc', size: 'desc',
+};
+
 export function createFilterDock({
   $, state, controls, esc = value => String(value), toast = () => {},
   storage = safeStorage(), probe = null, packages = null,
@@ -78,14 +92,18 @@ export function createFilterDock({
    *  底部一行「升序 / 降序」切换保留排序方向能力，但不占用主图标条空间。
    *  2026-11-18：两组各加小标题、底部方向独立成组，排版规整；文字统一左对齐。 */
   function buildSortMenu() {
-    const current = controls.sort.value;
+    // 勾选态跟 store 走，理由同上：<select> 的 value 会被值域吞掉。
+    const current = store.get().sort || controls.sort.value;
     const groups = {};
     for (const item of SORT_CHIPS) (groups[item.group] ||= []).push(item);
+    // 2026-12-10：菜单统一口径——每行都有图标（图标在左、文字居中、当前项打勾靠右）。
+    // 图标映射写在渲染层，SORT_CHIPS 继续只描述数据，别让数据表背表现层的选择。
     const column = key => (groups[key] || []).map(item =>
       `<button type="button" class="fd-sort-item" role="option" data-value="${esc(item.value)}"
         aria-selected="${String(current === item.value)}" title="${esc(item.label)}">
-        <span class="fd-sort-check">${current === item.value ? icon('check') : ''}</span>
-        <span class="fd-sort-item-label">${esc(item.label)}</span></button>`).join('');
+        <i class="fd-sort-icon">${icon(SORT_GLYPHS[item.value] || 'sort')}</i>
+        <span class="fd-sort-item-label">${esc(SORT_VISUALS[item.value]?.label || item.label)}</span>
+        <span class="fd-sort-check">${current === item.value ? icon('check') : ''}</span></button>`).join('');
     const sep = '<span class="fd-sort-sep" role="separator" aria-hidden="true"></span>';
     const groupTitle = text => `<span class="fd-menu-group" role="presentation">${esc(text)}</span>`;
     const dir = store.get().sortOrder === 'desc' ? '降序' : '升序';
@@ -158,10 +176,20 @@ export function createFilterDock({
     // 目录只对磁盘上扫出来的本地资产有意义（在线平台没有这层），不进查询 payload，
     // 直接摊到共享 state 上给 app.js 的 extraCards() 读。
     if (state) state.folders = data.folders.slice(0, 100);
-    if (controls.sort.value !== data.sort) controls.sort.value = data.sort;
-    // 工具栏那个全局 #sort 下拉仍要跟着显示，值域不重叠（如 collection）时跳过。
+    // 工具栏那个全局 #sort 是真正被 app.js 读的下拉（state.sort）：值域已按 11 个排序项补齐，
+    // 但程序改 value 不触发 change，state.sort 会一直停在旧值（2026-12-10「选哪个都显示最近」）。
+    // 所以这里先在 dataset 上落下方向 / 随机种子，再手动派发一次 change。
     const global = document.querySelector('#sort');
-    if (global && [...global.options].some(option => option.value === data.sort)) global.value = data.sort;
+    if (global) {
+      const stamp = `${data.sort}|${data.sortOrder || 'asc'}|${data.seed || ''}`;
+      if (global.dataset.sortStamp !== stamp) {
+        global.dataset.sortStamp = stamp;
+        if ([...global.options].some(option => option.value === data.sort)) global.value = data.sort;
+        global.dataset.order = data.sortOrder === 'asc' ? 'asc' : 'desc';
+        global.dataset.seed = data.seed || '';
+        global.dispatchEvent(new Event('change', {bubbles: true}));
+      }
+    }
     refresh();
   }
 
@@ -169,9 +197,12 @@ export function createFilterDock({
 
   function refresh() {
     const snap = snapshot();
-    sortLabelNode.textContent = `${SORT_VISUALS[controls.sort.value]?.label || SORT_VISUALS.recent.label}`;
+    // 标签只能认 store：controls.sort 是受 option 值域约束的 <select>，写不进新值时 value 会变空，
+    // 旧写法读它必然退到「最近」，看起来就像「不管选哪个都是最近」。
+    const sortValue = store.get().sort || controls.sort.value || 'recent';
+    sortLabelNode.textContent = `${SORT_VISUALS[sortValue]?.label || SORT_VISUALS.recent.label}`;
     sortTrigger.classList.toggle('is-active', dimensionActive('sort', snap));
-    sortTrigger.setAttribute('aria-label', `排序：${SORT_VISUALS[controls.sort.value]?.label || '最近添加'}`);
+    sortTrigger.setAttribute('aria-label', `排序：${SORT_VISUALS[sortValue]?.label || SORT_VISUALS.recent.label}`);
     if (sortMenuOpen) buildSortMenu();
     // 已选条件只在抽屉里出现：命令条上不再摊一排小胶囊，避免筛完一屏标识。
     const chips = activeFilterChips(snap).filter(item => item.id !== 'sort');
@@ -329,7 +360,9 @@ export function createFilterDock({
     if (dirBtn) { store.set({sortOrder: store.get().sortOrder === 'desc' ? 'asc' : 'desc'}); return; }
     const sortItem = event.target.closest?.('.fd-sort-item');
     if (sortItem) {
+      // 换排序项时先把方向摆回该项的自然方向，否则「名称」会继承上一项的降序变成 Z→A。
       store.set({sort: sortItem.dataset.value,
+        sortOrder: SORT_DEFAULT_ORDER[sortItem.dataset.value] || 'desc',
         ...(sortItem.dataset.value === 'random' ? {seed: String(Date.now())} : {})});
       setSortMenu(false);
     }

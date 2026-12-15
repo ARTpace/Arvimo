@@ -12,6 +12,7 @@
     <div class="side-label">筛选</div>
     <div class="filter-rows" id="filter-rows"></div>
   </div>
+  <button class="icon-button" id="filter-drawer-trigger" type="button" title="分类与筛选" aria-label="分类与筛选" aria-haspopup="dialog" aria-controls="filter-drawer" aria-expanded="false"><i data-icon="filter"></i></button>
   <div class="side-spacer"></div>
   <div class="side-tools" role="group" aria-label="工具">
     <button class="nav settings-nav" id="ai-settings-button" title="AI 接入" aria-label="AI 接入"><i data-icon="settings"></i>AI 接入<i class="small-icon" data-icon="arrow-right"></i></button>
@@ -75,6 +76,7 @@
           </div>
           <button class="primary" id="search-button" type="submit"><i data-icon="search"></i>搜索 / 解析</button>
         </form>
+        <div class="search-quick-actions" id="search-canvas-actions" hidden><button class="text-button results-to-canvas" id="send-results-to-canvas" type="button" title="把当前这屏搜索结果铺进画布（只送图片 / 视频）"><i data-icon="grid"></i>铺进画布</button></div>
         <div class="search-image-query" id="search-image-query" hidden>
           <img class="search-image-thumb" id="search-image-thumb" alt="图搜参考图">
           <div class="search-image-meta"><strong>以图搜相似资产</strong><span id="search-image-caption"></span></div>
@@ -162,9 +164,11 @@
           <select id="local-status" aria-label="筛选本地文件状态" title="本地文件状态"><option value="">全部文件状态</option><option value="downloaded">已下载（任意规格）</option><option value="missing">文件缺失</option><option value="untracked">无保存记录</option></select>
           <select id="local-feature" aria-label="筛选资产" title="资产筛选"><option value="all">全部资产</option><option value="favorites">仅收藏</option><option value="downloadable">支持下载</option><option value="animated">含动画</option><option value="trash">回收站</option></select>
         </div>
-        <select id="sort" class="vh" aria-label="资产排序" title="排序" tabindex="-1"><option value="recent">最近入库</option><option value="popular">最受欢迎</option><option value="name">名称 A–Z</option><option value="rating">我的评分</option></select>
+        <select id="sort" class="vh" aria-label="资产排序" title="排序" tabindex="-1"><option value="recent" title="最近添加">最近</option><option value="oldest" title="最早添加">最早</option><option value="name" title="名称">名称</option><option value="rating" title="我的评分">评分</option><option value="popular" title="最多点赞">点赞</option><option value="position" title="入库顺序">入库</option><option value="collection" title="合集顺序">合集</option><option value="random" title="随机">随机</option><option value="color" title="色相">色相</option><option value="resolution" title="分辨率">分辨</option><option value="size" title="文件大小">体积</option></select>
       <div id="search-refinements" class="search-refinements" role="group" aria-label="筛选与排序" hidden>
-  <button class="icon-button" id="filter-drawer-trigger" type="button" title="分类与筛选" aria-label="分类与筛选" aria-haspopup="dialog" aria-controls="filter-drawer" aria-expanded="false"><i data-icon="filter"></i></button>
+          <!-- 左段第一颗固定为「分类抽屉」，与发现页同一个抽屉；筛选键交给 filter-dock.js 生成，
+               发现页维持原侧栏入口，不在这里单独加分类按钮。 -->
+          <button class="icon-button" id="local-category-trigger" type="button" title="分类" aria-label="分类" aria-haspopup="dialog" aria-controls="filter-drawer" aria-expanded="false"><i data-icon="folder"></i></button>
   <select id="discovery-sort" aria-label="发现排序" hidden></select>
 </div>
           <label class="heading-select" id="unified-kind-wrap" hidden><select id="unified-kind" aria-label="资产类型"><option value="">全部类型</option><option value="models">模型</option><option value="textures">材质</option><option value="hdris">HDRI</option><option value="packs">资源包</option></select></label>

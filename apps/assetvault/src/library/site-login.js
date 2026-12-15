@@ -4,22 +4,39 @@
 // 为什么不各自内联一段：登录窗口可能开很久（扫码、过人机验证），「窗口还开着吗」这件事
 // 只能靠轮询问服务端；每加一个入口就复制一遍 POST + 轮询，早晚会长成几套不一致的行为。
 //
+// 两条登录通道，优先第一条：
+//   1. **工具内扫码**（site-login-qr.js）：二维码直接画在弹窗里，手机扫完就登上了，不用开窗口；
+//   2. **可见浏览器窗口**：站点没登记二维码通道、或后台读不出码时的老路。
+// 两条都遵守同一个对外契约：登录完成时调 onClosed，调用方据此原地重跑刚才那次解析。
+//
 // 服务端约定（见 server/browser-session.mjs）：
 //   POST /api/browser/login {platform} → 打开可见窗口，窗口里每 2.5 秒同步一次 cookie
 //   GET  /api/browser/login            → {open:boolean}
 // 用户关掉窗口就等于「登录完成」（不需要点任何「完成」键），所以轮询到 open:false 再重试。
+import {openQrLogin} from './site-login-qr.js';
 const POLL_MS = 2500;
 // 一轮登录最长等 15 分钟：超过就当作「这次不登了」，别让定时器在后台永远转。
 const MAX_WAIT_MS = 15 * 60 * 1000;
 
 /**
- * 打开某个图站的登录窗口，并在窗口关闭后回调。
+ * 打开某个图站的登录入口，并在登录完成后回调。
+ * 先试工具内扫码（二维码画在弹窗里），站点没这条通道或用户选了备用再走可见浏览器窗口。
  * @param {string} platform 图站 id（也是服务端 PICTURE_LOGIN_URLS 的键）
  * @param {{onClosed?:() => void, toast?:(message:string)=>void}} options
- * @returns {Promise<boolean>} 窗口是否成功打开（打开失败会抛错，由调用方 toast）
+ * @returns {Promise<boolean>} 登录流程是否正常走完（打开失败会抛错，由调用方 toast）
  */
 export async function openSiteLogin(platform,{onClosed,toast}={}){
  if(!platform)return false;
+ if(await qrLoginable(platform)){
+  const result=await openQrLogin(platform,{toast,onDone:()=>onClosed?.()});
+  if(result==='fallback')return openSiteLoginWindow(platform,{onClosed,toast});
+  return result==='done';
+ }
+ return openSiteLoginWindow(platform,{onClosed,toast});
+}
+
+/** 可见浏览器窗口那条老路：登录（或完成验证）后关掉窗口，cookie 自动保存。 */
+async function openSiteLoginWindow(platform,{onClosed,toast}={}){
  const response=await fetch('/api/browser/login',{
   method:'POST',
   headers:{'Content-Type':'application/json','x-sfx-local':'1'},
@@ -75,10 +92,13 @@ export function bindSiteLogin(button,platform,{onClosed,toast}={}){
  if(!button)return;
  button.onclick=async()=>{
   button.disabled=true;
+  // 登录流程结束（扫码完 / 窗口关掉）才恢复可点，并把焦点还给这颗键：
+  // 键盘用户不该被丢在一个已经消失的弹窗上。wait 期间保持禁用，避免连点开出第二路登录。
+  const restore=()=>{button.disabled=false;button.focus?.();};
   try{
-   await openSiteLogin(platform,{onClosed:()=>{button.disabled=false;onClosed?.();},toast});
+   await openSiteLogin(platform,{onClosed:()=>{restore();onClosed?.();},toast});
   }catch(error){
-   button.disabled=false;
+   restore();
    toast?.(error.message||'打开登录窗口失败');
   }
  };
@@ -90,6 +110,24 @@ export function bindSiteLogin(button,platform,{onClosed,toast}={}){
 // 不在前端硬编码名单，否则新接一个站要改两处、迟早对不上。
 
 let targetCache = null;
+let qrCache = null;
+
+/** 能「工具内扫码登录」的平台 id。读不到就返回空表，登录入口退回可见窗口，不会卡住用户。 */
+export async function qrLoginSites(){
+ if(qrCache)return qrCache;
+ try{
+  const response=await fetch('/api/browser/logins',{headers:{'x-sfx-local':'1'}});
+  if(!response.ok)throw new Error('登录入口读取失败');
+  const data=await response.json().catch(()=>({}));
+  if(!targetCache)targetCache=data?.platforms||null;
+  qrCache=Array.isArray(data?.qr)?data.qr:[];
+ }catch{ qrCache=null; }
+ return qrCache||[];
+}
+
+async function qrLoginable(platform){
+ return (await qrLoginSites()).includes(platform);
+}
 
 /** 平台 → 登录入口地址。成功后整页复用；失败不缓存，下次调用再试。 */
 export async function loginTargets(){

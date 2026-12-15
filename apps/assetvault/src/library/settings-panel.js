@@ -24,6 +24,11 @@ if(exportTargets)exportTargets.querySelector('.compact-note').textContent='Unity
 /* AI 页是四张职责单一的卡：启用与接口 / 访问凭据 / 模型 / 连接与索引。 */
 const aiCards=[...$('#ai-dialog').querySelectorAll('.settings-card')];
 // 石墨台面：每个分类配一枚图标，左栏靠形状定位，不再是一列同色的字。
+// MCP 与局域网分享各占一个「功能」入口，从设置侧栏一点直达，不经过其它页签。
+const serviceGroups=[
+ {id:'mcp',icon:'sparkle2',label:'MCP',description:'MCP 配置与复制给 AI',cards:[],canvasId:'builtin.headless.mcp',embedSection:'builtin.headless.mcp'},
+ ...(sharing?[{id:'sharing',icon:'share',label:'局域网分享',description:'共享访问、密码与连接地址',cards:[sharing.card]}]:[]),
+];
 const groups=[
   /* 导出与保存并入下方「通用」一页，不再单列。 */
   /* 平台模块独立成页：在线平台 / 图站的开关、登录态、配图能力与批量测试都是「这个资产库能连哪些外部站」，
@@ -33,7 +38,6 @@ const groups=[
   /* 软件连接独立成页：Unity / Unreal / Godot / Maya / 3ds Max / Houdini / Cinema 4D 的导入目录与接收脚本、
      Blender 桥接、后台浏览器，都是「把工作台接到外部软件」这一件事，不再挂在资产库的页内标签里。 */
   ...(exportTargets||blenderCard||runtimeCard?[{id:'software',icon:'cube',label:'软件连接',description:'检测各软件的连接状态、安装接收脚本，并准备后台浏览器运行环境',cards:[exportTargets,blenderCard,runtimeCard].filter(Boolean)}]:[]),
-  ...(sharing?[{id:'sharing',icon:'share',label:'局域网共享',description:'共享访问、密码与连接地址',cards:[sharing.card]}]:[]),
   // 「导出与迁移」卡片跟着 team 页走：它同样只对主机开放，且和备份是同一件事的两个方向。
   ...(team?[{id:'team',icon:'folder',label:'资产库',description:'资源库管理、成员权限与备份迁移',cards:[team.membersCard,team.backupsCard,...(migrate?[migrate]:[]),...(stores?[stores]:[]),...(sync?[sync.card]:[])]}]:[]),
   /* 外观、启动、导出、保存都在「通用」一页，一次滚到底，不再拆分类也不留子标签。 */
@@ -44,12 +48,12 @@ const shortcutCard=createLibraryShortcutSettings(libraryShortcuts||{getBindings:
 groups.push({id:'library-hotkeys',icon:'keyboard',label:'资产库',description:'',cards:[shortcutCard]});
 /* 左栏是主干：AI 单独一支，排在画布之后；翻译、标签、语义检索都归它，不再挂在「扩展与连接」下。
    平台模块紧接软件连接：一个管「接到哪些外部软件」，一个管「接到哪些外部站」，都在「扩展与连接」之前。 */
-const categories=[...(team?[['data','资产库','folder']]:[]),['general','通用','settings'],['hotkeys','快捷键','keyboard'],['canvas','画布','cube'],['ai','AI','sparkle'],['plugins','插件','layers'],['software','软件连接','cube'],...(platformCard?[['platforms','平台模块','globe']]:[]),['extensions','扩展与连接','shapes'],...(updateCard?[['updates','软件更新','refresh']]:[])];
+const categories=[...(team?[['data','资产库','folder']]:[]),['general','通用','settings'],['hotkeys','快捷键','keyboard'],['canvas','画布','cube'],['ai','AI','sparkle'],['mcp','MCP','sparkle2'],['sharing','局域网分享','share'],['plugins','插件','layers'],['software','软件连接','cube'],...(platformCard?[['platforms','平台模块','globe']]:[]),['extensions','扩展与连接','shapes'],...(updateCard?[['updates','软件更新','refresh']]:[])];
 // 这些分类的内容由画布注入，点入口时要确保画布已挂载；未挂载则记下 section id，注册后跳过去。
 const canvasEntrySections={hotkeys:'builtin.core-settings.hotkeys',plugins:'builtin.settings-plugins'};
- // Explicit scopes keep plugin names from deciding where settings live.
+  // Explicit scopes keep plugin names from deciding where settings live.
  const canvasCategories=new Map();
- const categoryOf=id=>canvasCategories.get(id)||({'library-hotkeys':'hotkeys',prefs:'general',general:'general',export:'general',storage:'general',platforms:'platforms',ai:'ai',software:'software',sharing:'extensions',team:'data',startup:'general',updates:'updates',appearance:'general','canvas:loading':'canvas'}[id]||'canvas');
+ const categoryOf=id=>canvasCategories.get(id)||({'mcp':'mcp',sharing:'sharing','library-hotkeys':'hotkeys',prefs:'general',general:'general',export:'general',storage:'general',platforms:'platforms',ai:'ai',software:'software',team:'data',startup:'general',updates:'updates',appearance:'general','canvas:loading':'canvas'}[id]||'canvas');
  /* 画布语言 / 快捷键由画布侧挂载，一页只能挂一个，无法和通用页的内置卡片同屏；
     它们本来就是画布设置，统一收到「画布」分类下，通用页保持单页不留子标签。 */
  /* 画布侧这些 section 不挂到资产库设置里：它们要 Electron preload 的桥，网页画布拿不到。 */
@@ -62,7 +66,6 @@ const canvasEntrySections={hotkeys:'builtin.core-settings.hotkeys',plugins:'buil
   'builtin.settings-ai-models':['ai','画布 AI 模型'],
   'builtin.asset-library.panel':['extensions','画布素材来源'],
   'builtin.settings-plugins':['extensions','插件'],
-  'builtin.headless.mcp':['extensions','MCP'],
  };
 
  const nav=document.createElement('nav');nav.className='settings-categories';nav.setAttribute('aria-label','设置分类');
@@ -73,11 +76,11 @@ const canvasEntrySections={hotkeys:'builtin.core-settings.hotkeys',plugins:'buil
  const subnav=document.createElement('div');subnav.className='settings-unified-tabs';
  const pages=document.createElement('div');pages.className='settings-pages';
  content.append(title,description,subnav,pages);
- for(const group of groups){
+ for(const group of [...serviceGroups,...groups]){
 
   const button=document.createElement('button');button.type='button';button.innerHTML=`${icon(group.icon)}<span>${group.label}</span>`;
-  button.dataset.settingsPage=group.id;
-  button.setAttribute('aria-controls',`settings-page-${group.id}`);subnav.append(button);
+  button.dataset.settingsPage=group.id;button.setAttribute('aria-controls',`settings-page-${group.id}`);
+  subnav.append(button);
   const page=document.createElement('section');page.id=`settings-page-${group.id}`;page.setAttribute('aria-label',group.label);page.hidden=true;
   const teamTabs=group.id==='team'?document.createElement('div'):null;
   const teamPanels=[];
@@ -176,14 +179,14 @@ const canvasEntrySections={hotkeys:'builtin.core-settings.hotkeys',plugins:'buil
  /* 外观与启动已合成「通用」一页：旧代码里传 appearance / startup 的入口在这里归并。 */
  const pageAlias={appearance:'prefs',startup:'prefs',export:'prefs',storage:'prefs','builtin.core-settings.general':'prefs'};
  function select(id){
-  const active=groups.find(group=>group.id===(pageAlias[id]||id))||groups[0];
+  const active=[...serviceGroups,...groups].find(group=>group.id===(pageAlias[id]||id))||groups[0];
   const category=categoryOf(active.id);
   for(const button of nav.querySelectorAll('[data-category]'))button.classList.toggle('active',button.dataset.category===category);
-  for(const group of groups)group.button.hidden=categoryOf(group.id)!==category;
+  for(const group of [...serviceGroups,...groups])group.button.hidden=categoryOf(group.id)!==category;
   // 通用页把语言 section 嵌进同屏槽位：选中它时派发语言 id，画布侧才会把语言组件 portal 进来。
   window.dispatchEvent(new CustomEvent('arvimo:settings-select',{detail:{id:active.embedSection||active.canvasId||null}}));
   if(currentGroup)scrollPositions.set(currentGroup.id,pages.scrollTop);
-  for(const group of groups){group.page.hidden=group!==active;group.button.classList.toggle('active',group===active);group.button.setAttribute('aria-current',group===active?'page':'false');}
+  for(const group of [...serviceGroups,...groups]){group.page.hidden=group!==active;group.button.classList.toggle('active',group===active);group.button.setAttribute('aria-current',group===active?'page':'false');}
   // 平台页也是「页标题 + 分组」两级：页标题说明这一屏管什么，分组标题只留平台自身的「在线平台」。
   /* 一个分类只剩一页时收起子标签栏：单页页签只是噪音。 */
   subnav.hidden=groups.filter(group=>categoryOf(group.id)===category).length<2;
@@ -195,7 +198,7 @@ const canvasEntrySections={hotkeys:'builtin.core-settings.hotkeys',plugins:'buil
   // 切分类的过渡：内容淡入并上移 6px，替代原来的硬切。
   active.page.classList.remove('is-in');void active.page.offsetWidth;active.page.classList.add('is-in');
   if(active.id==='ai'&&!aiLoaded){aiLoaded=true;loadAI();}
-  if(active.id==='sharing')sharing.load();
+  if(active.id==='sharing')sharing?.load();
   if(active.id==='prefs'){void desktop?.refresh();void ensureCanvas?.();} // 语言 section 由画布注入，通用页激活时确保画布已挂载
   if(active.id==='team')void team?.load();
  }
@@ -208,7 +211,7 @@ const canvasEntrySections={hotkeys:'builtin.core-settings.hotkeys',plugins:'buil
   event.preventDefault();const next=event.key==='Home'?visible[0]:event.key==='End'?visible.at(-1):visible[(index+delta+visible.length)%visible.length];
   next.button.focus();select(next.id);
  });
- const navSections=[['设置',['general','hotkeys']],['功能',['canvas','ai','plugins','software','platforms','extensions']],['数据与维护',['data','updates']]];
+ const navSections=[['设置',['general','hotkeys']],['功能',['canvas','ai','mcp','sharing','plugins','software','platforms','extensions']],['数据与维护',['data','updates']]];
  for(const [heading,ids] of navSections){
   const section=document.createElement('div');section.className='settings-nav-section';
   const caption=document.createElement('div');caption.className='settings-nav-caption';caption.textContent=heading;section.append(caption);
@@ -216,7 +219,7 @@ const canvasEntrySections={hotkeys:'builtin.core-settings.hotkeys',plugins:'buil
   const category=categories.find(item=>item[0]===id);if(!category)continue;
   const [,label,glyph]=category;
   const button=document.createElement('button');button.type='button';button.dataset.category=id;button.innerHTML=`${icon(glyph)}<span>${label}</span>`;
-  button.onclick=()=>{const first=groups.find(group=>categoryOf(group.id)===id);if(first)select(first.id);else if(canvasEntrySections[id])pendingSelect=canvasEntrySections[id];if(id==='canvas'||canvasEntrySections[id])void ensureCanvas?.();};section.append(button);
+  button.onclick=()=>{const first=[...serviceGroups,...groups].find(group=>categoryOf(group.id)===id);if(first)select(first.id);else if(canvasEntrySections[id])pendingSelect=canvasEntrySections[id];if(id==='canvas'||canvasEntrySections[id])void ensureCanvas?.();};section.append(button);
   }
   if(section.querySelector('button'))nav.append(section);
  }
@@ -225,7 +228,7 @@ const canvasEntrySections={hotkeys:'builtin.core-settings.hotkeys',plugins:'buil
   const query=event.target.value.trim().toLowerCase();let matches=0;
   for(const section of nav.querySelectorAll('.settings-nav-section')){
    let visible=0;for(const button of section.querySelectorAll('[data-category]')){
-    const text=[button.textContent,...groups.filter(group=>categoryOf(group.id)===button.dataset.category).map(group=>`${group.label} ${group.description||''} ${group.page.textContent}`)].join(' ').toLowerCase();
+    const text=[button.textContent,...[...serviceGroups,...groups].filter(group=>categoryOf(group.id)===button.dataset.category).map(group=>`${group.label} ${group.description||''} ${group.page?.textContent||''}`)].join(' ').toLowerCase();
     button.hidden=!!query&&!text.includes(query);if(!button.hidden)visible++;
    }
    section.hidden=!visible;matches+=visible;
@@ -257,17 +260,18 @@ const canvasEntrySections={hotkeys:'builtin.core-settings.hotkeys',plugins:'buil
    const forcedCategory={'builtin.core-settings.hotkeys':'hotkeys','builtin.settings-plugins':'plugins'}[section.id];
    const category=forcedCategory||(categories.some(([id])=>id===section.category)?section.category:defaults?.[0]||(section.group==='extensions'?'extensions':'canvas'));
    canvasCategories.set(section.id,category);
+
    const group={id:section.id,canvasId:section.id,label:defaults?.[1]||section.label,description:category==='hotkeys'?'':'作用于画布；沿用已有配置与保存方式',cards:[]};addCanvasPage(group);
   }
-  const target=pendingSelect||(groups.some(group=>group.id===previous)?previous:previous==='canvas:loading'?(sections.find(section=>section.id==='builtin.view-tools.view')?.id||sections[0]?.id||'export'):'export');
+  const target=pendingSelect||([...serviceGroups,...groups].some(group=>group.id===previous)?previous:previous==='canvas:loading'?(sections.find(section=>section.id==='builtin.view-tools.view')?.id||sections[0]?.id||'export'):'export');
   pendingSelect=null;
-  select(groups.some(group=>group.id===target)?target:'export');
+  select([...serviceGroups,...groups].some(group=>group.id===target)?target:'export');
  });
  window.addEventListener('arvimo:settings-open',event=>{
-  const id=event.detail?.id;select(groups.some(group=>group.id===(pageAlias[id]||id))?id:groups.find(group=>group.canvasId)?.id||'canvas:loading');if(!dialog.open)dialog.showModal();
+  const id=event.detail?.id;select([...serviceGroups,...groups].some(group=>group.id===(pageAlias[id]||id))?id:groups.find(group=>group.canvasId)?.id||'canvas:loading');if(!dialog.open)dialog.showModal();
  });
  window.addEventListener('arvimo:settings-reveal-canvas',()=>{dialog.close();document.querySelector('[data-route="canvas"]')?.click();});
  dialog.addEventListener('close',()=>window.dispatchEvent(new CustomEvent('arvimo:settings-select',{detail:{id:null}})));
  select('export');
- return {open(id='export'){if(id.startsWith('canvas:')||groups.some(group=>group.id===id&&group.canvasId))void ensureCanvas?.();aiLoaded=false;select(id);if(!dialog.open)dialog.showModal();},saveNow:flush};
+ return {open(id='export'){if(id.startsWith('canvas:')||[...serviceGroups,...groups].some(group=>group.id===id&&group.canvasId))void ensureCanvas?.();aiLoaded=false;select(id);if(!dialog.open)dialog.showModal();},saveNow:flush};
 }

@@ -21,6 +21,8 @@ interface KeyboardShortcutsProps {
     selectedElementIds: string[];
     handleDeleteSelected: () => void;
     handleFocusSelection: () => void;
+    /** 退出图片平铺显示：优先恢复选中的平铺图片，没有则恢复本画板全部平铺图片；返回是否实际退出。 */
+    handleExitTileDisplay?: () => boolean;
     handleCopy: () => void;
     handlePasteElements?: (pastedElements: Element[], pasteCenter: Point) => void;
     handleAddFiles?: (files: File[], dropPoint?: { x: number; y: number }) => Promise<void>;
@@ -45,6 +47,7 @@ export const useKeyboardShortcuts = ({
     selectedElementIds,
     handleDeleteSelected,
     handleFocusSelection,
+    handleExitTileDisplay,
     handleCopy,
     handlePasteElements,
     handleAddFiles,
@@ -87,6 +90,10 @@ export const useKeyboardShortcuts = ({
                 }
                 if (editingElement) {
                     handleStopEditing();
+                    return;
+                }
+                if (handleExitTileDisplay?.()) {
+                    e.preventDefault();
                     return;
                 }
             }
@@ -283,6 +290,7 @@ export const useKeyboardShortcuts = ({
         selectedElementIds, 
         handleDeleteSelected, 
         handleFocusSelection, 
+        handleExitTileDisplay,
         handleCopy,
         handlePasteElements,
         handleAddFiles,

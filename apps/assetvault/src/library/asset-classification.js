@@ -62,7 +62,7 @@ export function classifyAsset(model={}) {
  // documents 仍按原逻辑留给后续结构判定。
  if(explicit&&explicit!=='documents')return result(explicit,.95,'metadata','资产来源已明确主类型');
  if(names.some(name=>/\.sbsar$/i.test(name))&&!checked?.conflict)return result('textures',.8,'extension','Substance 材质文件');
- const platform={sketchfab:'models',ambientcg:'textures',kenney:'packs',uiverse:'uielement',artstation:model.hasMarmoset===false?'images':'models'}[model.platform];
+ const platform={sketchfab:'models',ambientcg:'textures',kenney:'packs',uiverse:'uielement',artstation:model.hasMarmoset===false?'images':'models',polypizza:'models',polyfork:'models',freestylized:'models',civitai:'models',polyhaven:'models'}[model.platform];
  if(platform)return result(platform,.95,'platform','平台提供的资产类型');
  if(names.some(name=>formatKind(name)==='model'))return result('models',.92,'structure','包含模型主文件；贴图、封面和文档作为附件');
  if(names.some(name=>formatKind(name)==='env'))return result('hdris',.9,'structure','包含 HDR/EXR 环境文件');

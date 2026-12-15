@@ -73,7 +73,7 @@ const proxyImage=(raw,extra='')=>isSameOriginImage(raw)||/^data:/i.test(String(r
 export const FILTER_ROWS=['filters-sketchfab','filters-artstation','filters-polyhaven','filters-ambientcg','filters-polypizza','filters-kenney','filters-freestylized','filters-polyfork','filters-uiverse','filters-fab','filters-merged','filters-all','filters-platform-empty'];
 
 export function createLibraryView(ctx){
- const {$,icon,esc,fmt,state,queuePulse,cardView,composite,filtered,activeModes,galleryActive,categories,artstationUI,downloadsUI,filterTreesUI,mergedFiltersUI,findModel,sendControl,isVisitor=false,imageDownload,gltfPreview,extraCards=()=>[],openPictureBoard,openPictureAuthor,backToPictureBoards,toast,notify=()=>{},openImageGallery,refreshAssets=()=>{},pageRows=rows=>rows,reloadPictureSite=()=>{},openPictureUrl=()=>{},onFabSeller=null}=ctx;
+ const {$,icon,esc,fmt,state,queuePulse,cardView,composite,filtered,onlineSort=rows=>rows,activeModes,galleryActive,categories,artstationUI,downloadsUI,filterTreesUI,mergedFiltersUI,findModel,sendControl,isVisitor=false,imageDownload,gltfPreview,extraCards=()=>[],openPictureBoard,openPictureAuthor,backToPictureBoards,toast,notify=()=>{},openImageGallery,refreshAssets=()=>{},pageRows=rows=>rows,reloadPictureSite=()=>{},openPictureUrl=()=>{},onFabSeller=null}=ctx;
  const masonry=observeMasonry($('#grid'));
  const libraryGridCache=createLibraryGridCache($('#grid'));
  const collectionMenu=createContextMenu({icon,notify:toast,targetOf:()=>null,buildItems:()=>{
@@ -226,8 +226,11 @@ function paintGrid(models,gallery,online,busy){
  // 所以只在绘制层按 key 拼接。「最近入库」时本地卡片带磁盘 mtime，要和模型的 addedAt
  // 按同一条时间线混排：只往后追加的话，刚下完的图片包永远排在所有卡片后面。
  const extras=online?[]:(extraCards()||[]);
+ // 发现页在「平台自己没有排序参数」时由前端排一次（ctx.onlineSort 内部判断），
+ // 放在绘制层最稳：不管 filtered() 走了哪条分支，屏上顺序都跟横条的排序键一致。
+ const sorted=online?onlineSort(models):models;
  const views=[];
- for(const model of models)views.push({key:`m:${model.uid}`,t:Number(model.addedAt)||0,name:String(model.name||''),model});
+ for(const model of sorted)views.push({key:`m:${model.uid}`,t:Number(model.addedAt)||0,name:String(model.name||''),model});
  for(const extra of extras)views.push({key:`e:${extra.key}`,t:Number(extra.mtime)||0,name:String(extra.name||''),extra});
  const mixed=!online&&state.sort==='recent'&&extras.length>0;
  const ordered=!online&&state.sort==='name'?[...views].sort((a,b)=>a.name.localeCompare(b.name,'zh',{numeric:true})):mixed?[...views].sort((a,b)=>b.t-a.t):views;
@@ -441,7 +444,11 @@ function renderGrid(){
  $('#local-facets').hidden=online;
  if(!online){
   const total=state.filter==='trash'?(state.trashed||[]).length:state.route==='favorites'?state.models.filter(model=>state.favorites.has(model.uid)).length:state.models.length;
-  count.textContent=models.length===total?`共 ${total} 项`:`匹配 ${models.length} / 共 ${total} 项`;
+  // 横条上的数量只写数字（2026-12-10 统一口径）：不筛选时「61」，筛选时「60 / 61」。
+ // 中文说明退回 title，屏幕阅读器仍能从 aria-label 读到完整句子。
+ count.textContent=String(total);
+ count.title=models.length===total?`共 ${total} 项`:`匹配 ${models.length} / 共 ${total} 项`;
+ count.setAttribute('aria-label',count.title);
   count.title='当前筛选匹配数量 / 当前范围资产总数';
   $('#local-status').disabled=!downloadsUI()?.connected;
   $('#reset-local-filters').hidden=!(state.localCategory||state.search.trim()||state.filter!=='all'||$('#local-kind').value||state.contentKind||(state.route==='library'&&state.mode)||$('#local-status').value||state.queryUids);
@@ -1273,6 +1280,17 @@ async function downloadMediaPost(ps,url=ps.source||ps.url){
   toast?.(result.added.length?'已加入媒体下载任务':'此作品已在队列或已下载');
  }catch(error){toast?.(error.message);}
 }
+/** 单条目下载：与模型卡同一条队列（kind='images'），只抓这一张 / 这一条。
+ *  URL 首选条目自己的作品页（各站的单条目分支都已支持），没有才退回图片直链。 */
+async function downloadPictureItem(button){
+ const manager=downloadsUI();if(!manager?.enqueue){toast?.('后台服务未连接');return;}
+ const url=button.dataset.picSave;if(!url)return;
+ const platform=state.pictureSite?.platform||'';
+ try{
+  const result=await manager.enqueue([{uid:pictureSiteJobUid(platform,url),platform,name:button.dataset.picTitle||'图片',author:button.dataset.picAuthor||'',thumbnail:button.dataset.picThumb||'',url,assetType:'images'}],{output:'folder'},false,undefined,'images');
+  toast?.(result.added.length?'已加入下载任务':'这张图已在队列或已下载');
+ }catch(error){toast?.(error.message);}
+}
 function pictureCardHtml(it,ps,gallery,isPin,eager=false){
  // `thumb` 是站方 CDN 的小尺寸变体（花瓣 _fw480：1.7MB → 173KB）；没有就用原图。data-url 始终是原图。
  // v=2：之前缩略图解析失败时服务端会把 4xx 连同 7 天 max-age 一起发回去，浏览器就把「裂图」记了一周。
@@ -1314,17 +1332,26 @@ function pictureCardHtml(it,ps,gallery,isPin,eager=false){
  // 同一个弹窗里可能并排着花瓣、Pixiv、Wallhaven 的图，不标平台只能靠记忆。
  const platformName=platformLabel(ps.platform)||'';
  const sourceBadge=platformName?`<span class="card-source" title="来源平台：${esc(platformName)}">${esc(platformName)}</span>`:'';
- // 底部动作行：与模型卡同一排圆形图标键（.card-bottom 会跟着 hover 淡入）。
- // 文字收进 <span> 由 CSS 隐藏，DOM 里留着给无障碍与测试读。
+ // 主操作与模型卡共用同一颗 .card-dl（封面右下角悬停浮现，见 app.css 的 .gallery 段）：
+ // 单图条目只下这一条（images 任务），小红书 / 音乐 / 视频条目仍走整篇媒体任务，行为不变。
+ // 卡片上一律只有图标，文案进 .card-dl-label 由 CSS 隐藏，给无障碍与测试读。
  const openTarget=it.pageUrl||it.url;
  const openLabel=it.pageUrl?'打开原页面':'打开原图';
+ const bulkSave=isSocialMediaSite(ps.platform)||isMusicSite(ps.platform)||isVideo;
+ const bulkUrl=it.pageUrl||ps.source||ps.url;
+ // 单条下载只认条目自己的作品页：图站解析器按单条目页出图，拿裸图直链当入口会解不出来。
+ // 没有作品页的条目就不给这颗键（和模型卡「没有可下载内容就不显示键」同一规则）。
+ const singleUrl=it.pageUrl||'';
+ const downloadKey=bulkSave
+  ?`<button class="card-dl" data-pic-download="${esc(bulkUrl)}" title="${isAudio?'下载音频':isVideo?'下载视频':'下载作品全部媒体'}" aria-label="${isAudio?'下载音频':isVideo?'下载视频':'下载作品全部媒体'}">${icon('download')}<span class="card-dl-label">${isAudio?'下载音频':'下载作品'}</span></button>`
+  :singleUrl?`<button class="card-dl" data-pic-save="${esc(singleUrl)}" data-pic-title="${esc(it.title||'')}" data-pic-author="${esc(it.author||'')}" data-pic-thumb="${esc(it.thumb||it.url||'')}" title="下载到本地" aria-label="下载到本地">${icon('download')}<span class="card-dl-label">下载</span></button>`:'';
+ const openKey=openTarget?`<a class="card-dl" href="${esc(openTarget)}" target="_blank" rel="noopener noreferrer" title="${openLabel}" aria-label="${openLabel}">${icon('external')}<span class="card-dl-label">${openLabel}</span></a>`:'';
+ // 低频动作仍留在底栏：底栏在瀑布流里不显示，不给它们抢封面右下角的位置。
  const actions=[
-  (isSocialMediaSite(ps.platform)||isMusicSite(ps.platform))?`<button class="card-action-pic" data-pic-download="${esc(it.pageUrl||ps.source||ps.url)}" title="${isAudio?'下载音频':'下载作品全部媒体'}" aria-label="${isAudio?'下载音频':'下载作品全部媒体'}">${icon('download')}<span>下载作品</span></button>`:'',
-  openTarget?`<a class="card-action-pic" href="${esc(openTarget)}" target="_blank" rel="noopener noreferrer" title="${openLabel}" aria-label="${openLabel}">${icon('external')}<span>${openLabel}</span></a>`:'',
   isPin&&it.pid?`<button class="card-action-pic" data-pin-similar data-pid="${esc(it.pid)}" title="用这张图找相似" aria-label="用这张图找相似">${icon('search')}<span>找相似</span></button>`:'',
   (ps.platform!=='xiaohongshu'&&ps.collectionPlatform&&collectionState.platform===ps.collectionPlatform&&collectionState.ops.includes('removeItem')&&it.pid)?`<button class="card-action-pic" data-collection-remove-item data-pid="${esc(it.pid)}" title="从当前收藏夹移出" aria-label="从收藏夹移出">${icon('close')||'✕'}<span>移出收藏</span></button>`:'',
  ].join('');
- return assetCard({keyName:'pid',keyValue:esc(it.pid||''),media,overlay,title:esc(it.title||''),titleAttrs:`title="${esc(it.title||'')}"`,byline:byline+sourceBadge+audioTime,actions});
+ return assetCard({keyName:'pid',keyValue:esc(it.pid||''),media,overlay,title:esc(it.title||''),titleAttrs:`title="${esc(it.title||'')}"`,byline:byline+sourceBadge+audioTime,metaActions:`${downloadKey}${openKey}`,actions});
 }
 
 /** 给一批图站卡片绑事件：作者跳转、标题/标签打开预览、封面点击、瀑布流比例纠正。
@@ -1508,6 +1535,10 @@ function bindPictureCards(root,ps,gallery=root?.classList?.contains('gallery')){
  root.querySelectorAll('[data-pic-download]').forEach(button=>{
   if(button.dataset.picDownloadBound)return;button.dataset.picDownloadBound='1';
   button.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();downloadMediaPost(ps,button.dataset.picDownload);});
+ });
+ root.querySelectorAll('[data-pic-save]').forEach(button=>{
+  if(button.dataset.picSaveBound)return;button.dataset.picSaveBound='1';
+  button.addEventListener('click',event=>{event.preventDefault();event.stopPropagation();downloadPictureItem(button);});
  });
 
  root.querySelectorAll('[data-card-author]').forEach(btn=>{
@@ -2106,7 +2137,8 @@ function renderPictureSite(){
  if(picked&&!pickedValid)ps.pictureCategory='';
  const categoryItems=!picked||!pickedValid?allItems:allItems.filter(it=>String(it.category||'')===picked);
  const unfiledItems=filterXhsUnfiledItems(ps,categoryItems);
- const items=ps.localIndex?ps.items||[]:albumSearch?filterPictureAlbumItems(unfiledItems,query):unfiledItems;
+ // 图站（Pexels / Wallhaven / 站酷…）的接口不吃排序参数：横条那颗排序在这里本地排一次。
+ const items=onlineSort(ps.localIndex?ps.items||[]:albumSearch?filterPictureAlbumItems(unfiledItems,query):unfiledItems);
  const isPin=ps.platform==='pinterest';
  const allBoards=Array.isArray(ps.boards)?ps.boards:[];
  const boards=albumSearch?filterPictureAlbumItems(allBoards,query):allBoards;

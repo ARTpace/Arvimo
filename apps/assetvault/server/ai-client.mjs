@@ -251,7 +251,7 @@ export function createClient(options = {}) {
   }
 
   /** 统一请求入口：服务重启换了端口、或令牌属于另一个实例时，自动重试。 */
-  async function request(pathname, {method = 'GET', body, timeoutMs = defaultTimeout, signal} = {}) {
+  async function request(pathname, {method = 'GET', body, timeoutMs = defaultTimeout, signal, retryNetwork = true} = {}) {
     for (;;) {
       const url = await discover();
       const usedIndex = tokenIndex;
@@ -259,7 +259,7 @@ export function createClient(options = {}) {
         return await rawRequest(url, pathname, {method, body, timeoutMs, signal});
       } catch (err) {
         if (err?.status === 401 && await rotateToken(usedIndex)) continue;
-        if (!isNetworkError(err) || options.baseUrl) throw err;
+        if (!retryNetwork || !isNetworkError(err) || options.baseUrl) throw err;
         baseUrl = null;
         const next = await discover();
         return rawRequest(next, pathname, {method, body, timeoutMs, signal});
@@ -276,6 +276,20 @@ export function createClient(options = {}) {
       return discover();
     },
     request,
+
+    async canvasRuntimeStatus() {
+      try {
+        return await get('/api/canvas-runtime/status',{retryNetwork:false});
+      } catch(error) {
+        if(error.status===404)return {online:false,unsupported:true};
+        throw error;
+      }
+    },
+
+    callCanvasRuntime(operation, args, {requestId = args?.requestId, signal} = {}) {
+      return post('/api/canvas-runtime/call', {operation,args,...(requestId===undefined?{}:{requestId})},
+        {timeoutMs:125_000,signal,retryNetwork:false});
+    },
 
     getPlatformSettings() {
       return get('/api/platforms');
@@ -445,6 +459,17 @@ export function createClient(options = {}) {
       }
     },
 
+    async readCanvasProject() {
+      const document=await get('/api/library/artflow-board');
+      if(document?.format!=='artflow-project'||document.version!==2||!['boards','nodes','assets'].every(key=>Array.isArray(document[key])))throw new AVClientError('画布存档不可用，请确认 Arvimo 服务版本', {code:'BAD_RESPONSE'});
+      return document;
+    },
+    async saveCanvasProject(input) {
+      const result=await request('/api/library/artflow-board',{method:'PUT',body:input});
+      if(result?.ok!==true||!result.document)throw new AVClientError('画布保存未成功', {code:'BAD_RESPONSE'});
+      return result.document;
+    },
+
     /** 合集（含智能合集）：服务端返回 parentId / assetCount / smart 规则。 */
     async listCollections() { return get('/api/library/collections'); },
     async saveCollection(board) { return post('/api/library/collections', board); },
@@ -458,6 +483,46 @@ export function createClient(options = {}) {
 
     /** 集合语义写入：批量打标 / 改评分 / 收藏 / 备注，只动受影响的资产。 */
     async mutateTags(ops) { return post('/api/library/tags/mutate', {ops}); },
+
+    /**
+     * 整理动作总入口：/api/library/file-organize/action 本来就是一个多动作端点，
+     * 前端的「整理文件夹 / 标签词表 / 分类规则 / 打标队列 / 缓存 / 位置迁移」全从这里走。
+     * 这里不做语义翻译，原样透传，避免 MCP 侧再造一套参数。
+     */
+    async organize(input = {}) {
+      return post('/api/library/file-organize/action', input, {timeoutMs: 180_000});
+    },
+
+    /** 删掉本地资产文件（按 uid 或 root+rel）。服务端只删自己管得着的目录内的文件。 */
+    async deleteAsset(input = {}) {
+      return post('/api/library/delete', input, {timeoutMs: 60_000});
+    },
+
+    /** 资产库体检报告；传 repair 则按 kinds 修复锚点 / 重复记录。 */
+    async libraryAudit({repair = false, kinds} = {}) {
+      if (!repair) return get('/api/library/audit', {timeoutMs: 120_000});
+      const wanted = Array.isArray(kinds) && kinds.length ? kinds : ['anchors', 'duplicates'];
+      return post('/api/library/audit', {kinds: wanted}, {timeoutMs: 300_000});
+    },
+
+    /** 导入目录（整理的作用域）：整理 / 扫描 / 删除都只认这里登记过的根。 */
+    async listImportRoots() {
+      return get('/api/library/import-roots');
+    },
+
+    /**
+     * 登记 / 移除 / 换根。add 会顺带扫一遍该目录（图片图集自动补身份），所以给足超时。
+     * 服务端只接受本机同源调用，request() 已经带了 x-sfx-local 与机器令牌。
+     */
+    async manageImportRoots({action = 'add', folder, from, to} = {}) {
+      if (!['add', 'remove', 'relink'].includes(action)) {
+        throw new AVClientError(`不支持的动作 ${action}，可用 add / remove / relink`, {code: 'BAD_ARGUMENT'});
+      }
+      if (action === 'relink' ? !from || !to : !folder) {
+        throw new AVClientError(action === 'relink' ? 'relink 需要 from 与 to' : `${action} 需要 folder`, {code: 'BAD_ARGUMENT'});
+      }
+      return post('/api/library/import-roots', {action, folder, from, to}, {timeoutMs: 180_000});
+    },
 
     async exportTargets() {
       return get('/api/exports/targets');

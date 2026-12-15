@@ -2,6 +2,7 @@ import {revealInFileManager} from './reveal-path.mjs';
 import {cardThumbnail, imageThumbnail} from './card-thumbnail.mjs';
 import {heicPreview} from './heic-preview.mjs';
 import {claimIndex,isClaimed,isPendingClaim} from './asset-claim.mjs';
+import {buildAssetVaultMcpHandoff,mcpClientConfig} from './mcp-config.mjs';
 import {auditLibrary,repairLibrary} from './library-audit.mjs';
 import {createResourceUsage} from './resource-usage.mjs';
 import {FORMATS} from '../src/library/format-registry.js';
@@ -94,7 +95,7 @@ import {fabSearch as fabSearchFn,fabDetail,fabExchangeCode,fabRefresh,fabLoadSes
 import { curlImpersonateInfo } from './curl-impersonate.mjs';
 import {browserStatus,startBrowserInstallJob,browserInstallJob} from './browser-runtime.mjs';
 // 登录态：可见浏览器窗口 → CDP 导出 cookie → 存进 jar → 之后所有纯 HTTP 请求自动带上。
-import {startLogin,loginStatus,closeLogin,syncCookies,sessionStatus,capturePage,harvestCookies,releaseProfile,shutdownBrowser as shutdownBrowserSession,pendingEula,resumeLoginAfterEula} from './browser-session.mjs';
+import {startLogin,loginStatus,closeLogin,syncCookies,sessionStatus,capturePage,harvestCookies,releaseProfile,shutdownBrowser as shutdownBrowserSession,pendingEula,resumeLoginAfterEula,startQrLogin,qrLoginStatus,refreshQrLogin,closeQrLogin} from './browser-session.mjs';
 import {cookieStats,clearCookies,cookieHeaderFor,browserProfileDir,loginStateFor} from './cookie-jar.mjs';
 import {warmStatus,warmHost} from './cookie-warmer.mjs';
 import {renderDom} from './headless-dom.mjs';
@@ -102,7 +103,7 @@ import {demoScreenshot,canEmbed} from './demo-screenshot.mjs';
 import {dependencyReport,updateSetup,setBlenderPath,applyBlenderOverride} from './setup.mjs';
 import { coverLadder, artstationRenditionUrl, ARTSTATION_COVER_RENDITIONS } from './artstation-cdn.mjs';
 import { openPublic, validateUrl, isSketchfabHost, isArtstationHost } from './public-http.mjs';
-import { PICTURE_PROGRESS_SITES, collectPictureAssets, isPictureSite, isPictureCdnHost, pictureRefererForHost, pictureUrlCandidates, canonicalPictureUrl, cardThumbUrl, PICTURE_SITES, PICTURE_LOGIN_URLS, xhsAlbumCommand, pictureCollectionCommand,xhsAlbums,xhsCollectNotes } from './picture-sites.mjs';
+import { PICTURE_PROGRESS_SITES, collectPictureAssets, isPictureSite, isPictureCdnHost, pictureRefererForHost, pictureUrlCandidates, canonicalPictureUrl, cardThumbUrl, PICTURE_SITES, PICTURE_LOGIN_URLS, xhsAlbumCommand, pictureCollectionCommand,xhsAlbums,xhsCollectNotes,PICTURE_QR_LOGINS } from './picture-sites.mjs';
 import {analyzeMusicAlbum} from './music-album.mjs';
 import { probeCollectionOps, collectionCaps, isCollectionPlatform } from './platform-collections.mjs';
 import { xhsClassifyPlan, xhsClassifyApply, xhsClassifyUndo,withXhsAlbumLabels,recordXhsAlbumMembership,verifyXhsClassifyItems } from './xhs-classify-service.mjs';
@@ -128,6 +129,7 @@ import { SERVER_CAPABILITIES, SERVER_VERSION } from './capabilities.mjs';
 import {createAIService} from './ai.mjs';
 import {createDropImporter} from './drop-import.mjs';
 import {createCanvasBoards} from './canvas-boards.mjs';
+import {createCanvasRuntimeApi} from './canvas-runtime-api.mjs';
 import {ensureLibraryIdentity} from './asset-sidecar.mjs';
 const isPolyhavenHost=host=>/(?:^|\.)polyhaven\.(?:com|org)$/i.test(host);
 const isPolypizzaHost=host=>/(?:^|\.)poly\.pizza$/i.test(host);
@@ -672,6 +674,7 @@ export function createLibraryServer({scan=scanPage,search=searchPage,open=openPu
   if(maintenanceTimer.unref)maintenanceTimer.unref();
   const dropImporter=createDropImporter({dataDir:collectDir,archiveRoot:userPaths.archiveRoot,importRoots,allowLocalRoot,localImporter});
   const canvasBoards=createCanvasBoards({storage:libraryStorage,dataDir:boardStoreDir,dropImporter,localImporter,onChanged:()=>libraryApi.events.emit({kind:'assets'})});
+  const canvasRuntime=createCanvasRuntimeApi({auth});
   const collectRules=createCollectRules({file:path.join(collectDir,'collect-rules.json')});
   const collectPendingStore=createCollectPending({file:path.join(collectDir,'collect-pending.json')});
   const collectGuard=createCollectGuard();
@@ -713,6 +716,7 @@ export function createLibraryServer({scan=scanPage,search=searchPage,open=openPu
         if(await auth.handle(req,res,u))return;
         if(!isExportWorkerRequest(req,u,downloads?.transfers)&&auth.gate(req,res,u))return;
       }
+      if(await canvasRuntime.handle(req,res,u))return;
       if(await personalContent.handle(req,res,u,u.pathname==='/api/personal-content/import'?r=>bodyLarge(r,8*1024*1024):body))return;
       await fileOrganizer.ready;
       // 未恢复的日志期间禁止其它写入口绕过位置保护；整理面板仍可读状态并重试恢复。
@@ -1336,9 +1340,36 @@ fetch('/api/threejs/demo-shot?case=${safeCase}')
           }
         }
         if(u.pathname==='/api/browser/login'&&req.method==='GET')return json(res,200,loginStatus());
+        // ── 工具内扫码登录 ──
+        // 后台起 headless 打开登录页，把二维码截成图交给前端画在弹窗里；用户扫完页面自己进
+        // 登录态，cookie 收进仓库。POST 返回时二维码通常已经在手（小红书实测 1.6 秒）。
+        if(u.pathname==='/api/browser/login/qr'&&req.method==='POST'){
+          const input=await body(req);
+          const platform=String(input?.platform||'');
+          const config=PICTURE_QR_LOGINS[platform];
+          // 也允许直接传 url（排查用），但站点判据必须由平台登记表提供，前端的调用方只传 platform。
+          const url=String(input?.url||config?.url||'');
+          if(!url||!config)return json(res,400,{error:'这个站点暂不支持工具内扫码登录，请改用浏览器窗口登录'});
+          try{return json(res,200,await startQrLogin({url,platform,host:config.host||'',verdict:config.verdict,label:config.label||'',hint:config.hint||''}));}
+          catch(e){
+            const detail=`[browser-login-qr] ${new Date().toISOString()} platform=${platform.replace(/[\r\n]/g,'')} ${String(e.message||e).replace(/[\r\n]/g,' ')}\n`;
+            console.warn(detail.trim());
+            try{appendFileSync(path.join(downloads?.dataDir||cacheDir||resolveDataDir(root).dir,'library-server.log'),detail);}catch{}
+            return json(res,500,{error:e.message});
+          }
+        }
+        if(u.pathname==='/api/browser/login/qr'&&req.method==='GET')return json(res,200,qrLoginStatus());
+        if(u.pathname==='/api/browser/login/qr/refresh'&&req.method==='POST'){
+          try{return json(res,200,await refreshQrLogin());}
+          catch(e){return json(res,500,{error:e.message});}
+        }
+        if(u.pathname==='/api/browser/login/qr/close'&&req.method==='POST'){
+          try{return json(res,200,await closeQrLogin());}
+          catch(e){return json(res,500,{error:e.message});}
+        }
         // 哪些平台有登录入口：平台下拉给每一项画登录图标时查这里，避免前端硬编码一份会和
-        // PICTURE_LOGIN_URLS 脱节的名单（新接一个站只改后端即可）。
-        if(u.pathname==='/api/browser/logins'&&req.method==='GET')return json(res,200,{platforms:PICTURE_LOGIN_URLS});
+        // PICTURE_LOGIN_URLS 脱节的名单（新接一个站只改后端即可）。qr 是能直接在工具内扫码的站。
+        if(u.pathname==='/api/browser/logins'&&req.method==='GET')return json(res,200,{platforms:PICTURE_LOGIN_URLS,qr:Object.keys(PICTURE_QR_LOGINS)});
         if(u.pathname==='/api/browser/login/close'&&req.method==='POST'){
           try{return json(res,200,{...await closeLogin(),login:loginStatus(),cookies:cookieStats()});}
           catch(e){return json(res,500,{error:e.message});}
@@ -1360,8 +1391,9 @@ fetch('/api/threejs/demo-shot?case=${safeCase}')
             // 判据取「体量小 + 没有真实图片」两个条件，再换 --dump-dom + virtual-time 试一次；
             // 它没有网络事件，图片从 DOM 里的 URL 抽。
             const realImgs=imgs.filter(x=>/^https?:/i.test(String(x.url))&&(x.bytes===0||x.bytes>15000)).length;
-            if(html.length<100000&&realImgs<3){
-              await releaseProfile().catch(()=>{});
+            const released=await releaseProfile().catch(()=>null);
+            // 扫码登录占着 profile 时 released=false：--dump-dom 是另起进程，会撞 profile 锁，跳过
+            if(html.length<100000&&realImgs<3&&released?.released!==false){
               const dumped=await renderDom(url,{timeout:35000,budget:9000,profileDir:browserProfileDir()}).catch(()=>'');
               if(dumped&&dumped.length>html.length){
                 html=dumped;via='dump-dom';
@@ -1987,6 +2019,13 @@ fetch('/api/threejs/demo-shot?case=${safeCase}')
       // 浏览器显示不了的图片格式（PSD）在这里转成 PNG 再发：素材包里常是几十张 2048 的
       // .psd，让前端逐张下载再解码等于搬几百 MB，缩略图这一层就转了才合理。其它格式原样透传。
       // 高清画质取向：设置面板读它显示当前档位，切换后新生成的库按新档编码。
+      if(u.pathname==='/api/local/mcp-handoff'&&req.method==='GET'){
+        if(req.headers['x-sfx-local']!=='1')return json(res,403,{error:'缺少本地请求标识'});
+        // 打包态用内置 node.exe，源码态用当前 node；路径按服务端所在目录推导，前端不需要硬编码本机路径。
+        const command=process.execPath;
+        const serverPath=path.join(root,'server','ai-mcp.mjs');
+        return json(res,200,{text:buildAssetVaultMcpHandoff({command,serverPath}),config:mcpClientConfig({command,serverPath})});
+      }
       if(u.pathname==='/api/local/detail-settings'){
         if(req.method==='GET')return json(res,200,{...detailSettings.get(),encoding:detailEncoding()});
         if(req.method==='POST'){
@@ -2267,8 +2306,9 @@ fetch('/api/threejs/demo-shot?case=${safeCase}')
         if(!platform)return json(res,400,{error:'缺少平台标识'});
         // 冷启动比别的站慢的几家，给足窗口，别把「能连上」误判成超时：
         // Kenney 目录要翻多页（约 16s）；Pinterest 首次要拉起 pin-grabber（实测 12s+）；
-        // 小红书首页要过浏览器通道（实测 13s+）；站酷偶尔要等 WAF。
-        const TEST_TIMEOUTS={kenney:32000,pinterest:45000,xiaohongshu:35000,zcool:25000};
+        // 小红书首页要过浏览器通道（实测 13s+）；站酷偶尔要等 WAF；
+        // 短视频搜索走后台浏览器通道（18s 等待 + 首次拉起）；Fab 搜索要过 cookie 通道。
+        const TEST_TIMEOUTS={kenney:32000,pinterest:45000,xiaohongshu:35000,zcool:25000,fab:30000,douyin:35000,kuaishou:35000,bilibili:30000,weibo:30000,netease:25000,kuwo:25000};
         const limit=TEST_TIMEOUTS[platform]||15000;
         const signal=AbortSignal.timeout(limit),started=Date.now();
         // 每个探测都走平台自己的入口，返回什么就先看条目数——连得上但零结果也能区分出「站点在、内容空」。
@@ -2282,6 +2322,7 @@ fetch('/api/threejs/demo-shot?case=${safeCase}')
           kenney:()=>kenney({},{signal,open}),
           freestylized:()=>freestylized({},{signal,open}),
           polyfork:()=>polyfork({},{signal,open}),
+          fab:()=>fab({q:'chair'},{signal,open}),
           uiverse:()=>uiverseSearch({},{signal}),
         };
         try{
@@ -2290,8 +2331,9 @@ fetch('/api/threejs/demo-shot?case=${safeCase}')
             const site=PICTURE_SITES[platform];
             // 设置面板的「测试」按钮会带 example；直接调 API 时不带 url 就用这张表兜底。
             // 服务端 resolver 不带官网地址，原来会拼出 `https:///`，让 10 个图站一律假失败。
-            // 与 src/library/platforms.js 的 PICTURE_SITES.example 保持同步。
+            // 与 src/library/platforms.js 的 PICTURE_SITES.example / 关键词能力保持同步。
             const PROBE_URLS={
+              threejs:'https://threejs.cc/',
               pixiv:'https://www.pixiv.net/artworks/151233234',
               safebooru:'https://safebooru.org/index.php?page=post&s=list&tags=landscape',
               yandere:'https://yande.re/post?tags=touhou',
@@ -2306,10 +2348,22 @@ fetch('/api/threejs/demo-shot?case=${safeCase}')
               flickr:'https://www.flickr.com/photos/nasa/',
               '500px':'https://500px.com/kellan',
               xiaohongshu:'https://www.xiaohongshu.com/explore',
+              'pexels-video':'https://www.pexels.com/videos/',
+              coverr:'https://coverr.co/videos',
+              'civitai-video':'https://civitai.com/videos',
+              'pixabay-video':'https://pixabay.com/videos/search/nature/',
+              douyin:'风景',
+              kuaishou:'风景',
+              bilibili:'风景',
+              weibo:'风景',
+              netease:'海阔天空',
+              kuwo:'海阔天空',
             };
+            if(platform==='qishui'&&!target)throw Error('汽水音乐仅支持单曲分享链接，请填入单曲链接后再测');
             const url=target||PROBE_URLS[platform]||site.referer||site.home||`https://${(site.host||'')}/`;
-            if(!/^https?:\/\/[^\s/]+\.[^\s/]+/.test(url))throw Error('这个平台需要合法的页面地址才能测试');
-            const data=await collectPictureAssets(platform,{url},{maxItems:1,signal});
+            const isKeywordProbe=Boolean(site?.search&&url&&!/^https?:\/\//i.test(url));
+            if(!isKeywordProbe&&!/^https?:\/\/[^\s/]+\.[^\s/]+/.test(url))throw Error('这个平台需要合法的页面地址才能测试');
+            const data=await collectPictureAssets(platform,{url},{maxItems:1,signal,apiKey:platforms.pixabayKey()});
             items=Array.isArray(data.items)?data.items:[];
           }else{
             const probe=probes[platform];
@@ -2760,7 +2814,10 @@ fetch('/api/threejs/demo-shot?case=${safeCase}')
   });
   let scheduleTimer;
   server.once('listening',()=>{scheduleTimer=setInterval(()=>{if(auth)void(async()=>{await personalContent.tick();for(const c of await personalContent.contexts())if(c.store.job(c.account.id,'schedule').enabled)await(await scheduleFor(null,c)).tick();})().catch(error=>console.warn('收藏自动任务：',error.message));else void classifySchedule.tick().catch(error=>console.warn('小红书定时整理：',error.message));},60000);scheduleTimer.unref?.();});
-  server.once('close',()=>{clearInterval(scheduleTimer);personalContent.close();});
+  // Dispose before server.close waits for outstanding long polls and calls.
+  const closeServer=server.close.bind(server);
+  server.close=(...args)=>{canvasRuntime.dispose();return closeServer(...args);};
+  server.once('close',()=>{canvasRuntime.dispose();clearInterval(scheduleTimer);personalContent.close();});
   return server;
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(path.resolve(process.argv[1])).href){

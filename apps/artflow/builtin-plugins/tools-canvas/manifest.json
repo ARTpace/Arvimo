@@ -12,6 +12,7 @@
     "entry": "index.tsx"
   },
   "host": "renderer",
+  "mcp": { "export": ["arrange.distribute-h", "arrange.distribute-v", "arrange.random", "arrange.normalize-area", "view.toggle-desaturate", "view.toggle-dim-unselected", "view.toggle-grid", "view.toggle-grid-snap"] },
   "requires": [],
   "optionalRequires": ["builtin.cards"],
   "capabilities": [

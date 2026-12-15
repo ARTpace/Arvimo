@@ -26,6 +26,29 @@ async function fixture(t,legacy){
  return {service,storage,dataDir,localImporter,dropImporter};
 }
 
+test('本地缩略图和已丢失文件引用不会反写主库',async t=>{
+ const f=await fixture(t,project()),base=await f.service.read();
+ const original=base.assets[0].locator.originalRef;
+ for(const source of [original.replace('/api/local/file?','/api/local/thumb?'),`/api/local/thumb?root=${encodeURIComponent(f.dataDir)}&rel=missing.png`, `http://127.0.0.1:4179/api/local/file?root=${encodeURIComponent(f.dataDir)}&rel=missing.png`]){
+  const next=structuredClone(base);
+  next.assets.push({id:'unlinked',kind:'image',locator:{previewRef:source,mimeType:'image/png'}});
+  await f.service.save({document:next,base});
+ }
+ const rows=await f.storage.withDb(conn=>conn.all('SELECT payload FROM assets',[]));
+ assert.equal(rows.length,1);
+ assert.equal(rows.some(row=>JSON.parse(row.payload).source==='canvas'),false);
+});
+test('真实本地文件引用复用正常导入器，外链仍可入库',async t=>{
+ const f=await fixture(t,project()),base=await f.service.read(),next=structuredClone(base);
+ next.assets=[{id:'file-reference',kind:'image',locator:{originalRef:base.assets[0].locator.originalRef,mimeType:'image/png'}},
+  {id:'remote',kind:'image',locator:{previewRef:'https://example.com/image.png',mimeType:'image/png'}}];
+ next.nodes[0].assetId='file-reference';
+ await f.service.save({document:next,base});
+ const models=await f.storage.withDb(conn=>conn.all('SELECT payload FROM assets',[]).map(row=>JSON.parse(row.payload)));
+ assert.equal(models.length,2);
+ assert.equal(models.filter(model=>model.filePath&&model.localRoot&&model.localRel).length,1);
+ assert.equal(models.filter(model=>model.source==='canvas'&&model.url==='https://example.com/image.png').length,1);
+});
 test('条件读取空闲不返回全文，库侧改名和同毫秒画布保存均失效版本',async t=>{
  const f=await fixture(t);
  await f.service.readVersioned();

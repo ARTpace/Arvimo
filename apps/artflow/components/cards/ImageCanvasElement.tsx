@@ -24,6 +24,8 @@ interface ImageCanvasElementProps {
   zoom: number;
   isInteracting?: boolean;
   croppingState: { elementId: string; originalElement: ImageElement; cropBox: Rect } | null;
+  /** 图片实际比例与卡片外框比例不一致时回调，由上层把卡片外框贴合图片比例（消除留白）。 */
+  onAspectFit?: (id: string, aspect: number) => void;
 }
 
 export const ImageCanvasElement: React.FC<ImageCanvasElementProps> = ({
@@ -33,6 +35,7 @@ export const ImageCanvasElement: React.FC<ImageCanvasElementProps> = ({
   zoom,
   isInteracting = false,
   croppingState,
+  onAspectFit,
 }) => {
   const clipPath = element.borderRadius && element.borderRadius > 0 ? `url(#clip-${element.id})` : undefined;
   const screenLongest = Math.max(element.width, element.height) * zoom * (typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1);
@@ -104,6 +107,33 @@ export const ImageCanvasElement: React.FC<ImageCanvasElementProps> = ({
     };
   }, [imageSource, revealed]);
 
+  // 外框贴合图片真实比例：引用图/旧数据若缺少原始像素尺寸，外框按默认 4:3 落位，
+  // 而 SVG <image> 默认 meet 会留出空白（上下或左右）。图片加载后按实际宽高比重算外框高度并居中保持图片位置不变。
+  useEffect(() => {
+    if (!onAspectFit || !imageSource || croppingState) return;
+    if (!Number.isFinite(element.width) || !Number.isFinite(element.height) || element.width <= 0 || element.height <= 0) return;
+    let cancelled = false;
+    const probe = new Image();
+    const check = () => {
+      if (cancelled) return;
+      const naturalWidth = probe.naturalWidth;
+      const naturalHeight = probe.naturalHeight;
+      if (!naturalWidth || !naturalHeight) return;
+      const aspect = naturalWidth / naturalHeight;
+      if (Math.abs(element.width / element.height - aspect) / aspect < 0.02) return;
+      const targetHeight = Math.max(1, Math.round(element.width / aspect));
+      if (Math.abs(targetHeight - element.height) < 2) return;
+      onAspectFit(element.id, aspect);
+    };
+    probe.onload = check;
+    probe.src = imageSource;
+    if (probe.complete && probe.naturalWidth > 0) check();
+    return () => {
+      cancelled = true;
+      probe.onload = null;
+    };
+  }, [onAspectFit, imageSource, croppingState, element.id, element.width, element.height, element.originalPixelWidth, element.originalPixelHeight]);
+
   const image = (
     <image
       ref={imageNodeRef}
@@ -124,6 +154,36 @@ export const ImageCanvasElement: React.FC<ImageCanvasElementProps> = ({
       }}
     />
   );
+  // 平铺显示：在卡片自身范围内按"长边等分 tileCount 份"重复原图（另一方向按原比例延续），
+  // 用于检查贴图四方连续；只影响画布显示，不改原图与导出数据。
+  const tileCount = element.tileCount && element.tileCount > 0 ? Math.floor(element.tileCount) : 0;
+  if (tileCount > 0) {
+    const aspect = element.originalPixelWidth && element.originalPixelHeight
+      ? element.originalPixelWidth / element.originalPixelHeight
+      : element.width / Math.max(1, element.height);
+    const tileWidth = aspect >= 1 ? element.width / tileCount : (element.height / tileCount) * aspect;
+    const tileHeight = aspect >= 1 ? tileWidth / aspect : element.height / tileCount;
+    const patternId = `tile-pattern-${element.id}`;
+    return (
+      <>
+        <defs>
+          <pattern id={patternId} patternUnits="userSpaceOnUse" x={element.x} y={element.y} width={tileWidth} height={tileHeight}>
+            <image ref={imageNodeRef} x={0} y={0} width={tileWidth} height={tileHeight} href={imageSource} preserveAspectRatio="none" style={{ imageRendering: samplingMode }} />
+          </pattern>
+        </defs>
+        <rect
+          x={element.x}
+          y={element.y}
+          width={element.width}
+          height={element.height}
+          fill={`url(#${patternId})`}
+          clipPath={clipPath}
+          data-canvas-image-tiled={tileCount}
+          style={{ opacity: revealed ? paintedOpacity : 0 }}
+        />
+      </>
+    );
+  }
   const detailEnabled = Math.max(element.width, element.height) * (detailZoom ?? zoom) * (typeof window === 'undefined' ? 1 : Math.min(2, window.devicePixelRatio || 1)) > 512;
   return detailBase(element.originalHref || element.href)
     ? <React.Fragment key={element.originalHref || element.href}><ImageDetailLayer element={element} imageRef={imageNodeRef} viewportStore={viewportStore} zoom={zoom} enabled={detailEnabled} disabled={isInteracting || Boolean(croppingState)}>{image}</ImageDetailLayer></React.Fragment>

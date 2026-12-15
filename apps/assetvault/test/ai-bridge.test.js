@@ -239,14 +239,20 @@ test('MCP 握手、工具列表、搜索 handle 入队与资源读取', async ()
   try {
     const init = await mcp.send('initialize', {protocolVersion: '2025-06-18', capabilities: {}, clientInfo: {name: 'test', version: '1'}});
     assert.equal(init.result.protocolVersion, '2025-06-18');
-    assert.equal(init.result.serverInfo.name, 'assetvault');
+    assert.equal(init.result.serverInfo.name, 'arvimo');
 
     const tools = await mcp.send('tools/list');
     assert.deepEqual(tools.result.tools.map(tool => tool.name), [
+      'list_canvas_boards', 'get_canvas_board', 'manage_canvas_board', 'edit_canvas_nodes',
+      'get_canvas_context', 'select_canvas_nodes', 'focus_canvas_nodes', 'arrange_canvas_nodes',
+      'export_canvas_preview', 'update_canvas_view', 'canvas_history', 'list_canvas_commands',
+      'execute_canvas_command', 'process_canvas_images', 'start_canvas_generation',
+      'get_canvas_generation', 'apply_canvas_generation', 'cancel_canvas_generation', 'list_canvas_ai_providers',
       'get_capabilities', 'search_assets', 'list_media_platforms', 'search_media_assets', 'get_asset', 'enqueue_download',
       'get_jobs', 'manage_job', 'list_library', 'search_library',
       'semantic_search', 'search_images',
-      'list_collections', 'manage_collection', 'tag_assets', 'send_to_blender',
+      'list_collections', 'manage_collection', 'tag_assets',
+      'organize', 'scan_library', 'delete_assets', 'library_audit', 'manage_import_roots', 'send_to_blender',
     ]);
 
     const status = await mcp.send('tools/call', {name: 'get_capabilities', arguments: {}});

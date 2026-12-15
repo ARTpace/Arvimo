@@ -1,6 +1,7 @@
 import { isElementColor } from './utils/elementColors';
 import { provideLiveService } from './plugin-runtime/live-service';
 import { createDocumentSDK, DOCUMENT_PROVIDER, DOCUMENT_SERVICE, OPERATIONS_SERVICE } from './plugin-runtime/document-sdk';
+import { CANVAS_RUNTIME_SERVICE, createCanvasRuntimeHost } from './plugin-runtime/canvas-runtime';
 import { createServiceDirectory, SERVICE_DIRECTORY, type ServiceDirectory } from './plugin-runtime/service-directory';
 import { getExtensionHost } from './plugin-runtime/extension-host';
 import { extensionSchemaProvider } from './plugin-runtime/extension-renderer';
@@ -19,6 +20,7 @@ import { ContextMenu } from './components/ContextMenu';
 import { AskDialogHost } from './components/AskDialog';
 import { transformReferenceImage } from './utils/referenceImageTools';
 import { DrawingToolbar } from './components/DrawingToolbar';
+import { TextOrganizeLayer } from './components/TextOrganizeLayer';
 import type { DrawingOptions } from './types';
 import type { ContextMenuItem } from './plugin-runtime/menu-contributions';
 import { MainCanvas } from './components/MainCanvas';
@@ -67,6 +69,7 @@ import type {
     AIRotationState,
     TextElement,
     CanvasViewBookmark,
+    FrameElement,
     Element as CanvasElement,
 } from './types';
 import { 
@@ -100,6 +103,9 @@ import { useCanvasInteractions } from './hooks/useCanvasInteractions';
 import { useAIHandlers, type InvokeAIProvider } from './hooks/useAIHandlers';
 import { useElementActions } from './hooks/useElementActions';
 import { installEmbedHost, openEmbedLibraryBoard, type AssetReference } from './embed/embed-host';
+import { searchRemoteAssets, matchesKeyword, getLastRemoteReport, getLastOnlineCursor, assetKeys, elementKeys } from './utils/remote-asset-search';
+import type { RemoteAsset } from './utils/remote-asset-search';
+import { keywordScore, layoutIntoFrame, itemsInFrame, fitRectToLayout, evictOutOfFrame, type OrganizeItem } from './utils/text-organize';
 import { recordLongFrame } from './utils/perfTelemetry';
 import { serializeProjectDocument } from './utils/projectDocument';
 import { useBoardActions } from './hooks/useBoardActions';
@@ -311,6 +317,14 @@ const App: React.FC = () => {
     const [prompt, setPrompt] = useState('');
     const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    // 成功类提示（比如「＋」补了几张素材、分别来自本地库还是在线平台）。用中性横幅，
+    // 不再借用红色错误条 —— 用户上一轮就是因为看不到来源，误判成「平台没有素材」。
+    const [canvasNotice, setCanvasNotice] = useState<string | null>(null);
+    React.useEffect(() => {
+        if (!canvasNotice) return;
+        const timer = window.setTimeout(() => setCanvasNotice(null), 4000);
+        return () => window.clearTimeout(timer);
+    }, [canvasNotice]);
     const [isSettingsPanelOpen, setIsSettingsPanelOpen] = useState(false);
     // 卡片实验室：把每类卡片单独拎出来调样式，不建工程也不往画布塞测试元素。
     const [isCardLabOpen, setIsCardLabOpen] = useState(false);
@@ -1059,6 +1073,16 @@ const App: React.FC = () => {
         });
     }, [handleAddFiles, elements, documentState, handleFitCanvas, handleMasonryLayoutFor, boards, loadBoardData, activeBoardId, setActiveBoardId, handleAddBoard, pluginKernel, getCanvasPoint, setSelectedElementIds]);
 
+    // Esc 退出平铺显示：先恢复选中的平铺图片，没有选中则恢复本画板全部平铺图片（进同一撤销历史）。
+    const handleExitTileDisplay = useCallback(() => {
+        const tiledImages = elements.filter((el): el is ImageElement => el.type === 'image' && (el.tileCount || 0) > 0);
+        const selectedTiled = tiledImages.filter(el => selectedElementIds.includes(el.id));
+        const ids = new Set((selectedTiled.length > 0 ? selectedTiled : tiledImages).map(el => el.id));
+        if (ids.size === 0) return false;
+        commitAction(prev => prev.map(el => ids.has(el.id) && el.type === 'image' && el.tileCount ? { ...el, tileCount: undefined } : el));
+        return true;
+    }, [elements, selectedElementIds, commitAction]);
+
     useKeyboardShortcuts({
         presentationState,
         presentationHotkeys,
@@ -1076,6 +1100,7 @@ const App: React.FC = () => {
         selectedElementIds,
         handleDeleteSelected: handleDeleteSelection,
         handleFocusSelection,
+        handleExitTileDisplay,
         handleCopy,
         handlePasteElements,
         handleAddFiles,
@@ -1233,6 +1258,234 @@ const App: React.FC = () => {
             return rest as CanvasElement;
         }));
     }, [commitAction]);
+
+    // 缺原始像素尺寸的图片（如引用图）按实际图片比例静默贴合卡片外框，消除上下/左右留白；不占用撤销历史。
+    const handleImageAspectFit = useCallback((id: string, aspect: number) => {
+        if (!Number.isFinite(aspect) || aspect <= 0) return;
+        setElements(prev => {
+            let changed = false;
+            const next = prev.map(el => {
+                if (el.id !== id || el.type !== 'image') return el;
+                const targetHeight = Math.max(1, Math.round(el.width / aspect));
+                if (Math.abs(targetHeight - el.height) < 2) return el;
+                changed = true;
+                const delta = el.height - targetHeight;
+                return { ...el, y: el.y + delta / 2, height: targetHeight };
+            });
+            return changed ? next : prev;
+        }, false);
+    }, [setElements]);
+
+    // 多选外框右上角的批量颜色标记：一次提交整组，撤销栈里只有一条记录。
+    const handleSetElementsColor = useCallback((ids: string[], color: string) => {
+        if (!ids.length || (color && !isElementColor(color))) return;
+        const idSet = new Set(ids);
+        commitAction(previous => previous.map(element => {
+            if (!idSet.has(element.id)) return element;
+            if (color) {
+                if ((element.colorTag ?? '') === color) return element;
+                return { ...element, colorTag: color };
+            }
+            if (element.colorTag === undefined) return element;
+            const { colorTag: _colorTag, ...rest } = element;
+            return rest as CanvasElement;
+        }));
+    }, [commitAction]);
+
+    /**
+     * 整理框右上角「＋」：按框**当前**尺寸重排框内已有卡片，并把关键词搜到的下一批素材补进来。
+     * 把框拖大后点它就能继续加卡片；已在画布上的素材按 assetRef.uid 或 href 去重。
+     */
+    const organizeExtendBusy = useRef<Set<string>>(new Set());
+    const handleExtendOrganizeFrame = useCallback(async (frame: FrameElement) => {
+        if (frame.type !== 'frame') return;
+        const keyword = frame.organizeKeyword;
+        if (!keyword || organizeExtendBusy.current.has(frame.id)) return;
+        organizeExtendBusy.current.add(frame.id);
+        try {
+            const frameRect: Rect = { x: frame.x, y: frame.y, width: frame.width, height: frame.height };
+            const snapshot = documentState.getSnapshot();
+            const board = snapshot.boards.find(b => b.id === snapshot.activeBoardId);
+            const boardElements = board?.elements || [];
+
+            // 画板已有素材的去重键：uid / 图片身份（还原 /api/image 后的源站路径）/ 名称。
+            // 只比 uid 不够——同一模型从本地库和在线平台进来 uid 可能不同，会排出两张一样的图。
+            const presentKeys = new Set<string>();
+            for (const el of boardElements) {
+                if (el.id === frame.id) continue;
+                for (const key of elementKeys(el as { assetRef?: { uid?: string; src?: string }; href?: string; name?: string })) {
+                    presentKeys.add(key);
+                }
+            }
+
+            // 框内已有卡片参与重排（元素中心落在框内，与框选命中口径一致）。
+            // **必须过关键词**：框放大后很容易把旁边无关的卡片（旧素材、别的实验图）圈进来，
+            // 之前的实现不校验关键词，直接把它们当命中一起重排，看起来就是「搜 dog 出来一堆房子」。
+            const innerItems: OrganizeItem[] = [];
+            const intruders: OrganizeItem[] = [];
+            for (const el of boardElements) {
+                if (el.id === frame.id || el.type === 'frame' || el.type === 'group') continue;
+                if (!('width' in el) || !('height' in el)) continue;
+                if (!itemsInFrame([el as unknown as OrganizeItem], frameRect).length) continue;
+                const item: OrganizeItem = { id: el.id, name: el.name, tags: el.tags, x: el.x, y: el.y, width: el.width, height: el.height };
+                if (keywordScore(item, keyword) <= 0) {
+                    // 落在框里但和关键词无关：不参与排版，稍后整体挪到框下方，别混在 dog 的框里。
+                    intruders.push(item);
+                    continue;
+                }
+                innerItems.push(item);
+            }
+
+            const assets = await searchRemoteAssets(keyword, undefined, {
+                offset: frame.organizeOffset ?? 0,
+                cursor: frame.organizeCursor ?? null,
+            });
+            // 本地库/语义检索已经在服务端按关键词筛过，再拿英文规则复核会把中文名资产误杀；
+            // 只有在线平台（无命中会回落热门榜）需要本地相关性兜底。
+            const freshOf = (list: typeof assets) => list.filter(asset => {
+                const keys = assetKeys(asset);
+                const dup = keys.some(key => presentKeys.has(key));
+                if (dup) return false;
+                if (asset.source === 'online' && !matchesKeyword(asset.name, asset.tags, keyword)) return false;
+                // 同一次点击里也要去重（本地库与在线可能给出同一个模型）。
+                keys.forEach(key => presentKeys.add(key));
+                return true;
+            });
+            let fresh = freshOf(assets);
+            let nextCursor = getLastOnlineCursor();
+            // 这一页的在线结果可能早就全在画板上了（尤其旧框没存游标）：顺着平台游标往后翻，
+            // 最多再翻 3 页，直到凑够一次要补的量或平台说没有下一页。
+            for (let page = 0; page < 3 && fresh.length < 8 && nextCursor; page += 1) {
+                const more = await searchRemoteAssets(keyword, undefined, { cursor: nextCursor });
+                nextCursor = getLastOnlineCursor();
+                if (!more.length) break;
+                fresh = [...fresh, ...freshOf(more)];
+            }
+            // 一次补 8 张：它们随后进入画板去重集合，下次点击自然取到后面的结果。
+            const picked = fresh.slice(0, 8);
+            if (!picked.length) {
+                // 区分「真的没有」和「请求失败」：失败时把每路的状态码说出来，否则用户只看到空结果。
+                const report = getLastRemoteReport();
+                const failed = report
+                    ? (['library', 'semantic', 'online'] as const).filter(key => !report[key].ok)
+                    : [];
+                const detail = failed.length
+                    ? failed.map(key => {
+                        const item = report![key];
+                        const label = key === 'library' ? '本地库' : key === 'semantic' ? '语义检索' : '在线平台';
+                        const why = item.note === 'timeout' ? '请求超时'
+                            : item.note === 'network' ? '网络失败'
+                                : item.status ? `HTTP ${item.status}` : '无响应';
+                        return `${label} ${why}`;
+                    }).join('、')
+                    : '';
+                setError(language === 'zho'
+                    ? (detail
+                        ? `「${keyword}」检索没拿到结果：${detail}`
+                        : `「${keyword}」没有更多可添加的素材了`)
+                    : (detail
+                        ? `Search failed for "${keyword}": ${detail}`
+                        : `No more assets for "${keyword}"`));
+                return;
+            }
+
+            const merged: OrganizeItem[] = [
+                ...innerItems,
+                ...picked.map(asset => ({
+                    id: asset.id,
+                    name: asset.name,
+                    tags: asset.tags,
+                    x: 0,
+                    y: 0,
+                    width: asset.pixelWidth || 512,
+                    height: asset.pixelHeight || 512,
+                })),
+            ];
+            const scoreOf = new Map(merged.map(item => [item.id, keywordScore(item, keyword)] as const));
+            const layout = layoutIntoFrame(merged, frameRect, { strength: item => scoreOf.get(item.id) ?? 0 });
+            const fitted = fitRectToLayout(layout);
+            // 框内与关键词无关的卡片挪到框下方，避免「dog 的框里躺着一堆房子」。
+            const evicted = evictOutOfFrame(intruders, frameRect, fitted);
+
+            const built: Element[] = [];
+            for (const asset of picked) {
+                const position = layout.positions.get(asset.id);
+                const size = layout.sizes.get(asset.id);
+                if (!position || !size) continue;
+                built.push({
+                    id: generateId(),
+                    type: 'image',
+                    name: asset.name || asset.uid || '引用图',
+                    x: position.x,
+                    y: position.y,
+                    width: Math.max(24, size.width),
+                    height: Math.max(24, size.height),
+                    assetId: asset.uid,
+                    assetRef: { uid: asset.uid, src: asset.src },
+                    href: asset.src,
+                    ...(asset.thumbnailSrc && asset.thumbnailSrc !== asset.src ? { thumbnailHref: asset.thumbnailSrc } : {}),
+                    ...(asset.mediumSrc && asset.mediumSrc !== asset.src ? { mediumHref: asset.mediumSrc } : {}),
+                    ...(asset.originalSrc && asset.pixelWidth && asset.pixelHeight
+                        ? { originalHref: asset.originalSrc, originalPixelWidth: asset.pixelWidth, originalPixelHeight: asset.pixelHeight }
+                        : {}),
+                    mimeType: asset.mimeType || 'image/png',
+                    rotation: 0,
+                } as unknown as Element);
+            }
+
+            // 框与框内已有卡片一次提交：撤销栈只有一条，框尺寸回退也一致。
+            commitAction(previous => previous.map(element => {
+                if (element.id === frame.id) {
+                    return {
+                        ...element,
+                        x: fitted.x,
+                        y: fitted.y,
+                        width: fitted.width,
+                        height: fitted.height,
+                        // 游标/偏移跟着框走：下次点「＋」从这一页之后继续，而不是重查首页。
+                        ...(nextCursor ? { organizeCursor: nextCursor } : {}),
+                        organizeOffset: (frame.organizeOffset ?? 0) + picked.length,
+                    } as CanvasElement;
+                }
+                if (!innerItems.some(item => item.id === element.id)) {
+                    const evictedAt = evicted.get(element.id);
+                    if (!evictedAt) return element;
+                    return { ...element, x: evictedAt.x, y: evictedAt.y } as CanvasElement;
+                }
+                const position = layout.positions.get(element.id);
+                if (!position) return element;
+                const size = layout.sizes.get(element.id);
+                return {
+                    ...element,
+                    x: position.x,
+                    y: position.y,
+                    ...(size ? { width: Math.max(8, size.width), height: Math.max(8, size.height) } : {}),
+                } as CanvasElement;
+            }));
+
+            if (built.length) {
+                addElementsWithParenting(built, true, generateId());
+                setSelectedElementIds(built.map(el => el.id));
+                // 说清这次的来源构成：在线平台 0 条和「平台根本没素材」是两码事。
+                const onlineCount = picked.filter(asset => asset.source === 'online').length;
+                const localCount = picked.length - onlineCount;
+                const report = getLastRemoteReport();
+                const failed = report
+                    ? (['online', 'library'] as const)
+                        .filter(key => !report[key].ok)
+                        .map(key => key === 'online' ? '在线平台' : '本地库')
+                    : [];
+                setCanvasNotice(language === 'zho'
+                    ? `「${keyword}」+${picked.length} 张（本地库 ${localCount} · 在线平台 ${onlineCount}）${failed.length ? `，${failed.join('、')}请求失败` : ''}`
+                    : `"${keyword}" +${picked.length} (library ${localCount} · online ${onlineCount})`);
+            }
+        } catch (err) {
+            console.error('Failed to extend organize frame', err);
+            setError(language === 'zho' ? '追加素材失败，请重试' : 'Failed to add assets');
+        } finally {
+            organizeExtendBusy.current.delete(frame.id);
+        }
+    }, [documentState, commitAction, addElementsWithParenting, setSelectedElementIds, language]);
 
     // R22 finder is read-only until Focus; Focus preserves zoom and changes only current camera pan.
     const handleFocusCanvasFinderResult = (result: CanvasFinderResult) => {
@@ -1505,6 +1758,7 @@ const App: React.FC = () => {
         referenceMenuItem('垂直翻转','Flip vertically','image',() => transformMenuImages('flip-v'),imageSelection.length > 0),
         referenceMenuItem('转为灰度图','Convert to grayscale','image',() => transformMenuImages('grayscale'),imageSelection.length > 0),
         referenceMenuItem('裁剪图像','Crop image','image',() => handleStartCrop(imageSelection[0]),imageSelection.length === 1 && selectedForMenu.length === 1),
+        referenceMenuItem('平铺显示','Tile display','image',() => patchMenuSelection(element => element.type === 'image' ? { tileCount: element.tileCount ? undefined : 3 } : {}),imageSelection.length > 0),
         referenceMenuItem('向左旋转 90°','Rotate left 90°','image',() => patchMenuSelection(element => ({rotation:((('rotation' in element ? element.rotation : 0) || 0)-90)%360})),editableForMenu.length > 0),
         referenceMenuItem('向右旋转 90°','Rotate right 90°','image',() => patchMenuSelection(element => ({rotation:((('rotation' in element ? element.rotation : 0) || 0)+90)%360})),editableForMenu.length > 0),
         referenceMenuItem('重置旋转','Reset rotation','image',() => patchMenuSelection(() => ({rotation:0})),editableForMenu.length > 0),
@@ -1841,6 +2095,50 @@ const App: React.FC = () => {
         adjustGridSize: (delta: number) => setGridSize(size => Math.max(8, Math.min(256, size + delta))),
         gridSize: () => gridSize,
     };
+    const runtimeCallbacksRef = useRef({
+        focus: (_ids: readonly string[]) => {},
+        getView: (): Record<string, unknown> => ({}),
+        updateView: (_patch: Record<string, unknown>) => {},
+    });
+    runtimeCallbacksRef.current = {
+        focus: ids => {
+            const current = documentState.getSnapshot();
+            const board = current.boards.find(item => item.id === current.activeBoardId);
+            if (!board) throw new Error('No active board');
+            const targets = ids.length ? ids : board.elements.map(item => item.id);
+            if (!targets.length) throw new Error('Canvas has no nodes to focus');
+            zoomToBounds(getSelectionBounds([...targets], board.elements), { animated: false });
+        },
+        getView: () => ({ ...canvasViewportStore.getLive(), grid: gridVisible, gridSnap, gridSize,
+            desaturate: viewDesaturate, dimUnselected: viewDimUnselected }),
+        updateView: patch => {
+            if (typeof patch.grid === 'boolean') setGridVisible(patch.grid);
+            if (typeof patch.gridSnap === 'boolean') setGridSnap(patch.gridSnap);
+            if (typeof patch.gridSize === 'number') setGridSize(patch.gridSize);
+            if (typeof patch.desaturate === 'boolean') setViewDesaturate(patch.desaturate);
+            if (typeof patch.dimUnselected === 'boolean') setViewDimUnselected(patch.dimUnselected);
+            const current = documentState.getSnapshot();
+            documentState.setBoards(items => items.map(board => board.id === current.activeBoardId ? {
+                ...board,
+                ...(typeof patch.zoom === 'number' ? { zoom: patch.zoom } : {}),
+                ...(patch.panOffset ? { panOffset: patch.panOffset as { x: number; y: number } } : {}),
+                ...(patch.background !== undefined ? { canvasBackgroundColor: patch.background as string | null } : {}),
+            } : board));
+        },
+    };
+    useEffect(() => pluginKernel.provide(CANVAS_RUNTIME_SERVICE, createCanvasRuntimeHost(documentState, {
+        selection: () => documentHostRef.current.selectedElementIds,
+        setSelection: ids => {
+            documentHostRef.current.selectedElementIds = ids;
+            setSelectedElementIds(ids);
+        },
+        isBusy: () => documentHostRef.current.isDocumentInteractionPending()
+            || canvasDragSessionStore.getSnapshot().elementIds !== null || canvasTransformSessionStore.isActive()
+            || canvasViewportStore.isTransient(),
+        focus: ids => runtimeCallbacksRef.current.focus(ids),
+        getView: () => runtimeCallbacksRef.current.getView(),
+        updateView: patch => runtimeCallbacksRef.current.updateView(patch),
+    })), [pluginKernel, documentState, canvasDragSessionStore, canvasTransformSessionStore, canvasViewportStore]);
     useEffect(() => {
         const disposers: Array<() => void> = [];
         try {
@@ -2155,6 +2453,11 @@ const App: React.FC = () => {
             )}
             {isLoading && <Loader progressMessage={progressMessage} />}
             <ErrorOverlay error={error} setError={setError} />
+            {canvasNotice && (
+                <div className="pointer-events-none fixed left-1/2 top-3 z-50 -translate-x-1/2 rounded-lg border border-emerald-300/30 bg-emerald-500/15 px-3 py-1.5 text-xs text-emerald-100">
+                    {canvasNotice}
+                </div>
+            )}
             {/* 卡片实验室整页接管：不参与画布交互，也不进放映流程。 */}
             {isCardLabOpen && <CardLabPage onClose={() => setIsCardLabOpen(false)} />}
             {!presentationState?.isActive && (
@@ -2269,6 +2572,9 @@ const App: React.FC = () => {
                 isElementVisible={isElementVisible}
                 documentRevision={documentRevision}
                 onSetElementColor={handleSetElementColor}
+                onSetElementsColor={handleSetElementsColor}
+                onExtendOrganizeFrame={handleExtendOrganizeFrame}
+                onImageAspectFit={handleImageAspectFit}
                 setEditingElement={setEditingElement}
                 handleStopEditing={() => handleStopEditing(editingElement, setEditingElement)}
                 setElements={setElements}
@@ -2323,6 +2629,54 @@ const App: React.FC = () => {
             <WorkspaceWidgetHost kernel={pluginKernel} placement="prompt" />
             <WorkspaceWidgetHost kernel={pluginKernel} placement="presentation" />
             {['draw','erase','highlighter'].includes(activeTool) && <DrawingToolbar tool={activeTool} setTool={handleSetActiveTool} options={drawingOptions} setOptions={setDrawingOptions} language={language} onUndo={handleUndo} onRedo={handleRedo} canUndo={canUndo} canRedo={canRedo}/> }
+            {/* 文字驱动整理：自己吃指针画框，不占 Tool 的行为链，画布既有手势不受影响。 */}
+            <TextOrganizeLayer
+                elements={elements}
+                setElements={setElements}
+                getCanvasPoint={getCanvasPoint}
+                language={language}
+                searchRemoteAssets={searchRemoteAssets}
+                placeRemoteRefs={placed => {
+                    // 与已落板元素按 uid / 图片身份 / 名称三套键去重，避免同一素材被重复放入。
+                    const snapshot = documentState.getSnapshot();
+                    const board = snapshot.boards.find(b => b.id === snapshot.activeBoardId);
+                    const existing = new Set<string>();
+                    for (const el of board?.elements || []) {
+                        for (const key of elementKeys(el as { assetRef?: { uid?: string; src?: string }; href?: string; name?: string })) {
+                            existing.add(key);
+                        }
+                    }
+                    const built: Element[] = [];
+                    for (const { asset, x, y, width, height } of placed) {
+                        const keys = assetKeys(asset);
+                        if (keys.some(key => existing.has(key))) continue;
+                        keys.forEach(key => existing.add(key));
+                        built.push({
+                            id: generateId(),
+                            type: 'image',
+                            name: asset.name || asset.uid || '引用图',
+                            x,
+                            y,
+                            width,
+                            height,
+                            assetId: asset.uid,
+                            assetRef: { uid: asset.uid, src: asset.src },
+                            href: asset.src,
+                            ...(asset.thumbnailSrc && asset.thumbnailSrc !== asset.src ? { thumbnailHref: asset.thumbnailSrc } : {}),
+                            ...(asset.mediumSrc && asset.mediumSrc !== asset.src ? { mediumHref: asset.mediumSrc } : {}),
+                            ...(asset.originalSrc && asset.pixelWidth && asset.pixelHeight
+                                ? { originalHref: asset.originalSrc, originalPixelWidth: asset.pixelWidth, originalPixelHeight: asset.pixelHeight }
+                                : {}),
+                            mimeType: asset.mimeType || 'image/png',
+                            rotation: 0,
+                        } as unknown as Element);
+                    }
+                    if (!built.length) return;
+                    const importGroupId = generateId();
+                    addElementsWithParenting(built, true, importGroupId);
+                    setSelectedElementIds(built.map(el => el.id));
+                }}
+            />
             {isReferenceHelpOpen && <div data-bp-ui-scrim="" className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-4"
                 onMouseDown={event=>{if(event.target===event.currentTarget)setIsReferenceHelpOpen(false);}}
                 onKeyDown={event=>{if(event.key==='Escape'){event.stopPropagation();setIsReferenceHelpOpen(false);}}}>

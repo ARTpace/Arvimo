@@ -130,6 +130,20 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         }
     };
 
+    // 框选词 / 连线轴：模式状态由 TextOrganizeLayer 持有，工具条只通过总线开关与高亮。
+    const ORG_EVENT = 'artflow:organize-mode';
+    const [orgMode, setOrgMode] = useState<'idle' | 'box' | 'axis'>('idle');
+    useEffect(() => {
+        const onBus = (event: Event) => setOrgMode((event as CustomEvent).detail || 'idle');
+        window.addEventListener(ORG_EVENT, onBus);
+        return () => window.removeEventListener(ORG_EVENT, onBus);
+    }, []);
+    const toggleOrg = (mode: 'box' | 'axis') => {
+        const next = orgMode === mode ? 'idle' : mode;
+        setOrgMode(next);
+        window.dispatchEvent(new CustomEvent(ORG_EVENT, { detail: next }));
+    };
+
     const containerStyle: React.CSSProperties = {
         backgroundColor: `var(--ui-bg-color)`,
     };
@@ -212,6 +226,19 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                 {miscTools.map(tool => (
                     <ToolButton key={tool.id} label={tool.label} icon={tool.icon} isActive={activeTool === tool.id} onClick={() => setActiveTool(tool.id)} />
                 ))}
+
+                <ToolButton
+                    label={t('toolbar.organizeFrame')}
+                    icon={<BpIcon name="tool.frame" size={24} />}
+                    isActive={orgMode === 'box'}
+                    onClick={() => toggleOrg('box')}
+                />
+                <ToolButton
+                    label={t('toolbar.organizeAxis')}
+                    icon={<BpIcon name="tool.line" size={24} />}
+                    isActive={orgMode === 'axis'}
+                    onClick={() => toggleOrg('axis')}
+                />
 
                 <div className="w-10 h-px bg-[var(--ui-border)]"></div>
                 <div className="relative w-8 h-8">

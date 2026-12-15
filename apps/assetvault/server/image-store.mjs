@@ -24,7 +24,7 @@ export const IMAGE_TOTAL_BYTES=512*1024*1024;
 export const IMAGE_RETRIES=1;
 /** Which outbound allowlist one request must carry: derived from the platform, never guessed. */
 // pixiv 的图床 i.pximg.net 按 Referer 放行：缺 Referer 直接 403，所以这里把伪装头随请求带出去。
-export const IMAGE_CLIENTS=Object.freeze({...Object.fromEntries(Object.entries({...MUSIC_SITES,...SHORT_VIDEO_SITES}).map(([id,p])=>[id,{headers:{Referer:`https://${p.hosts[0]}/`}}])),sketchfab:{sketchfabOnly:true},artstation:{artstation:true},polyhaven:{},ambientcg:{},pixiv:{headers:{Referer:'https://www.pixiv.net/'}},safebooru:{headers:{Referer:'https://safebooru.org/'}},yandere:{headers:{Referer:'https://yande.re/'}},konachan:{headers:{Referer:'https://konachan.com/'}},wallhaven:{headers:{Referer:'https://wallhaven.cc/'}},civitai:{headers:{Referer:'https://civitai.com/'}},zcool:{headers:{Referer:'https://www.zcool.com.cn/'}},designspiration:{headers:{Referer:'https://www.designspiration.com/'}},huaban:{headers:{Referer:'https://huaban.com/'}},pexels:{headers:{Referer:'https://www.pexels.com/'}},flickr:{headers:{Referer:'https://www.flickr.com/'}},'500px':{headers:{Referer:'https://500px.com/'}},pinterest:{headers:{Referer:'https://www.pinterest.com/'}},xiaohongshu:{headers:{Referer:'https://www.xiaohongshu.com/'}}});
+export const IMAGE_CLIENTS=Object.freeze({...Object.fromEntries(Object.entries({...MUSIC_SITES,...SHORT_VIDEO_SITES}).map(([id,p])=>[id,{headers:{Referer:`https://${p.hosts[0]}/`}}])),sketchfab:{sketchfabOnly:true},artstation:{artstation:true},polyhaven:{},ambientcg:{},pixiv:{headers:{Referer:'https://www.pixiv.net/'}},safebooru:{headers:{Referer:'https://safebooru.org/'}},yandere:{headers:{Referer:'https://yande.re/'}},konachan:{headers:{Referer:'https://konachan.com/'}},wallhaven:{headers:{Referer:'https://wallhaven.cc/'}},civitai:{headers:{Referer:'https://civitai.com/'}},zcool:{headers:{Referer:'https://www.zcool.com.cn/'}},designspiration:{headers:{Referer:'https://www.designspiration.com/'}},huaban:{headers:{Referer:'https://huaban.com/'}},pexels:{headers:{Referer:'https://www.pexels.com/'}},flickr:{headers:{Referer:'https://www.flickr.com/'}},'500px':{headers:{Referer:'https://500px.com/'}},pinterest:{headers:{Referer:'https://www.pinterest.com/'}},xiaohongshu:{headers:{Referer:'https://www.xiaohongshu.com/'}},threejs:{headers:{Referer:'https://threejs.cc/'}}});
 
 const fmtMB=n=>`${(n/1048576).toFixed(n>=10485760?0:1)} MB`;
 
@@ -78,7 +78,10 @@ export async function downloadImage(url,dest,{open=openPublic,signal,onProgress,
 
 /** 单次请求：拿响应流、边写边报进度、写完才改名。 */
 async function streamToFile(url,dest,{open,signal,onProgress,maxBytes,client}){
-  const r=await open(url,{...(IMAGE_CLIENTS[client]||IMAGE_CLIENTS.artstation),signal,timeout:120000});
+  // 没登记的 client 退回「只带浏览器 UA」的裸请求，别再退回 artstation 的白名单 ——
+  // 那会拿 artstation.com 去卡别的站，报出「ArtStation 流程只允许访问 artstation.com」这种
+  // 和真实原因毫无关系的错误（Three.js 案例库就这么挂过）。
+  const r=await open(url,{...(IMAGE_CLIENTS[client]||{}),signal,timeout:120000});
   if(r.status<200||r.status>=300){
     try{r.stream.destroy();}catch{}
     const error=Error(`下载图片失败：HTTP ${r.status}`);

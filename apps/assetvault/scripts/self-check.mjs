@@ -12,7 +12,7 @@
 //   node scripts/self-check.mjs                    检测 + 自动修复 + 自动复验（默认）
 //   node scripts/self-check.mjs --dry-run         只列修复计划，不执行
 //   node scripts/self-check.mjs --no-fix          纯检测，不进入修复阶段
-//   node scripts/self-check.mjs --all             连通测试连图站一起跑（慢，部分站点要登录）
+//   node scripts/self-check.mjs --all             连通测试连图/视频/音频站一起跑（慢，部分站点要登录）
 //   node scripts/self-check.mjs --skip-platforms  跳过平台连通探测（3D 预览矩阵也只留路由守卫）
 //   node scripts/self-check.mjs --skip-display   展示能力只做源码静态检查
 //   node scripts/self-check.mjs --skip-tests     跳过关键回归子集（默认跑，约 3 秒）
@@ -31,6 +31,7 @@ import {G, artifactIssues, checkServerExtras, checkRuntime, checkRegression,
 import {checkFrontendArtifacts, checkLanSharing, checkInteractionGuards} from './self-check-frontend.mjs';
 import {assembleLibraryStyles} from './lib/library-styles.mjs';
 import {SERVER_VERSION} from '../server/capabilities.mjs';
+import {PLATFORMS, PICTURE_SITES, UI_SITES} from '../src/library/platforms.js';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const argv = process.argv.slice(2);
@@ -205,16 +206,13 @@ function checkPreview(cspInfo) {
     !cspInfo?.csp ? '服务端没返回 CSP 头' : missing.length ? `未放行 ${missing.join(', ')}` : 'Sketchfab / ArtStation / PBR 查看器全部放行');
 }
 
-const LABELS = {
-  sketchfab: 'Sketchfab', artstation: 'ArtStation', polyhaven: 'Poly Haven', ambientcg: 'ambientCG',
-  simready: 'SimReady', polypizza: 'Poly Pizza', kenney: 'Kenney', freestylized: 'FreeStylized',
-  polyfork: 'Polyfork', uiverse: 'Uiverse', pixiv: 'Pixiv', safebooru: 'Safebooru',
-  yandere: 'Yande.re', konachan: 'Konachan', wallhaven: 'Wallhaven', civitai: 'Civitai',
-  zcool: '站酷', designspiration: 'Designspiration', huaban: '花瓣', pinterest: 'Pinterest',
-  pexels: 'Pexels', flickr: 'Flickr', '500px': '500px', xiaohongshu: '小红书',
-};
-const PICTURE = ['pixiv', 'safebooru', 'yandere', 'konachan', 'wallhaven', 'civitai', 'zcool',
-  'designspiration', 'huaban', 'pinterest', 'pexels', 'flickr', '500px', 'xiaohongshu'];
+const LABELS = Object.fromEntries([
+  ...PLATFORMS.filter(p => p.id !== 'all').map(p => [p.id, p.label]),
+  ...Object.values(PICTURE_SITES).map(s => [s.id, s.label]),
+  ...Object.values(UI_SITES).map(s => [s.id, s.label]),
+]);
+// 纯图片、视频、音频类平台：默认不跑全量联网探测，带 --all 参数时才跑。
+const PICTURE = Object.keys(PICTURE_SITES);
 
 async function checkPlatforms(base) {
   group(G.platform);
@@ -233,9 +231,16 @@ async function checkPlatforms(base) {
   const worker = async () => {
     while (cursor < list.length) {
       const id = list[cursor++];
+      // 仅链接解析、没有关键词搜索的平台（汽水音乐）没有通用探针，跳过而不是报假 FAIL。
+      const site = PICTURE_SITES[id];
+      if (site && !site.search && !SAMPLE_URLS[id]) { report('WARN', LABELS[id], '仅支持单曲链接解析，无通用探针，跳过'); continue; }
       const started = Date.now();
       try {
-        const r = await api(`${base}/api/platforms/test`, {method: 'POST', body: {id}, timeout: 60_000});
+        // 关键词搜索类平台（短视频/音乐）直接传关键词，图站与链接解析类传取样地址。
+        const payload = {id};
+        const sample = SAMPLE_URLS[id];
+        if (sample) payload.url = sample;
+        const r = await api(`${base}/api/platforms/test`, {method: 'POST', body: payload, timeout: 90_000});
         const d = r.data || {};
         if (d.ok) report('OK', LABELS[id], `${Date.now() - started}ms · ${d.count} 条 · ${d.sample || ''}`.trim());
         else report('FAIL', LABELS[id], `${Date.now() - started}ms · ${d.error || `HTTP ${r.status}`}`);
@@ -278,6 +283,7 @@ async function checkDownloads(base) {
 
 // 图站取样地址，与 server/library.mjs 里 /api/platforms/test 的 PROBE_URLS 对齐。
 const SAMPLE_URLS = {
+  threejs: 'https://threejs.cc/',
   pixiv: 'https://www.pixiv.net/artworks/151233234',
   safebooru: 'https://safebooru.org/index.php?page=post&s=list&tags=landscape',
   yandere: 'https://yande.re/post?tags=touhou',
@@ -292,6 +298,16 @@ const SAMPLE_URLS = {
   flickr: 'https://www.flickr.com/photos/nasa/',
   '500px': 'https://500px.com/kellan',
   xiaohongshu: 'https://www.xiaohongshu.com/explore',
+  'pexels-video': 'https://www.pexels.com/videos/',
+  coverr: 'https://coverr.co/videos',
+  'civitai-video': 'https://civitai.com/videos',
+  'pixabay-video': 'https://pixabay.com/videos/search/nature/',
+  douyin: '风景',
+  kuaishou: '风景',
+  bilibili: '风景',
+  weibo: '风景',
+  netease: '海阔天空',
+  kuwo: '海阔天空',
 };
 
 /** 展示能力矩阵：哪些平台能真的排瀑布流，哪些切过去只是一堆等高方块。
@@ -335,7 +351,10 @@ async function checkDisplay(base) {
     log(`  （${!base ? '服务未运行' : '--skip-display'}：以上为源码静态检查，图站实时取样已跳过）`);
     return;
   }
-  const sites = Object.entries(enabled).filter(([id, on]) => on && PICTURE.includes(id)).map(([id]) => id);
+  // 音频平台不进展示矩阵：条目是纯音频（无宽高/缩略图比例可言），逐站取样只会报假 WARN。
+  const sites = Object.entries(enabled)
+    .filter(([id, on]) => on && PICTURE.includes(id) && PICTURE_SITES[id]?.kind !== 'audio')
+    .map(([id]) => id);
   let cursor = 0;
   const unsupported = [];
   const worker = async () => {
@@ -345,7 +364,7 @@ async function checkDisplay(base) {
       if (!sample) { report('WARN', LABELS[id], '没有取样地址，跳过实时检查'); continue; }
       try {
         const q = `platform=${encodeURIComponent(id)}&limit=6&url=${encodeURIComponent(sample)}`;
-        const r = await api(`${base}/api/picture-site/resolve?${q}`, {timeout: 20_000});
+        const r = await api(`${base}/api/picture-site/resolve?${q}`, {timeout: 35_000});
         const items = Array.isArray(r.data?.items) ? r.data.items : [];
         if (!items.length) { report('WARN', LABELS[id], `取样无条目 · ${String(r.data?.error || `HTTP ${r.status}`).slice(0, 60)}`); continue; }
         const sized = items.filter(it => Number(it.width) > 0 && Number(it.height) > 0);

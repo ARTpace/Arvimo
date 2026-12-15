@@ -15,6 +15,7 @@ import {
 import { imageArtifacts, textArtifact, type InvokeAIProvider } from './useAIHandlers';
 import { generateProxyDataUrls } from '../utils/imageProxy';
 import { croppedImageElement, imageCropGeometry, imageDownloadSource } from '../utils/image-editing';
+import { copyTextToClipboard } from '../utils/clipboard';
 
 interface ElementActionsProps {
     elements: Element[];
@@ -85,7 +86,9 @@ export const useElementActions = ({
         };
 
         try {
-            await navigator.clipboard.writeText(JSON.stringify(clipboardData));
+            // 走带 execCommand 兜底的复制：内嵌 WebView / 剪贴板权限未就绪时
+            // navigator.clipboard 会 reject，旧实现只打日志，粘贴板里没有卡片 JSON。
+            await copyTextToClipboard(JSON.stringify(clipboardData), document);
         } catch (e) {
             console.error('Failed to copy to clipboard', e);
         }

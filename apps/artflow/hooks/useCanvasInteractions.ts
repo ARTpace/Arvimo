@@ -39,7 +39,7 @@ import { isCardContentEvent, findCanvasScroller, scrollCanvasScroller } from '..
 /** 滚轮手势静默多久算结束（结束后提交一次相机到文档状态）。 */
 const WHEEL_GESTURE_IDLE_MS = 200;
 const MIN_CANVAS_ZOOM = 0.02;
-const MAX_CANVAS_ZOOM = 10;
+const MAX_CANVAS_ZOOM = 64;
 
 interface PointerMoveSnapshot {
     samples?: PointerMoveSnapshot[];

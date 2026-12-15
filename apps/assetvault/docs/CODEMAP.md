@@ -6,6 +6,8 @@
 > 依赖单向向下：`app.js` 装配一切；子模块经 `createX(ctx)` 工厂拿依赖，互不 `import` 对方、也不 `import app.js`。
 
 ## 入口与装配
+- `server/canvas-mcp.mjs` — Arvimo MCP 画布工具目录和操作适配，复用 `ai-client.mjs` 的画布存档与合集接口；覆盖画板读取、管理、素材成员和卡片编辑。定向验证见 `test/canvas-mcp.test.js`。
+- `server/canvas-runtime-api.mjs`、`server/canvas-runtime-mcp.mjs` — 同源桌面画布会话、长轮询调用队列和实时 MCP 工具；覆盖选区、排版、预览、图片、视图、生成任务、历史和插件命令。定向验证见 `test/canvas-runtime-mcp.test.js`。
 - `multi-search.js` — 逗号/分号分隔的多词并行检索，保留短语空格、逐词中文翻译、合并结果并保留各词分页；每次最多 8 个词。
 - `persistent-storage.js` / `server/library-storage.mjs` — 将资产列表、收藏、搜索快照和界面偏好持久化至应用数据目录，首次迁移恢复实际存在的已下载资产，跨启动端口保持一致。
 - `app-updates.js` — 桌面版签名更新：自动检查提示、下载进度、任务保护、重启安装；浏览器模式只显示说明。
@@ -104,6 +106,7 @@
 
 ## 状态 / 存储
 - `server/data-dir.mjs` — 后端、cookie 与启停脚本共用用户目录解析；默认 `%APPDATA%/AssetVault/{data,downloads}`，绝对路径环境变量优先。`scripts/migrate-project-data.mjs` 负责显式迁移旧工程数据，先校验并备份，再补充历史库记录。
+- `server/mcp-config.mjs` — MCP 客户端配置与「复制给 AI」交接文本的单一真相：只含 `mcpServers.assetvault` 的 `command`/`args`，不输出令牌或账号信息；CLI `mcp-config` 和 `/api/local/mcp-handoff` 共用。
 - `settings-panel.js` — 统一偏好设置：左侧分类、右侧可折叠分组；复用原导出与 AI 控件，分类切换保留未保存值，AI 配置按窗口会话懒加载。S3 新增「协作与备份」分类（`team` 参数），切到该页时调 `team.load()`；LAN 访客的设置面板整体隐藏，所以这个分类只挂主机。
 - `help-panel.js` / `feedback.js` — 使用说明与帮助反馈**合并成一个弹窗**（`#help-dialog`，两个页签）：`help-panel.js` 只管切页签与打开，`feedback.js` 只管表单与提交；反馈面板是 `index.html` 的静态标记（`#help-panel-feedback`），不再自己 `createElement` 造 dialog。
 - `search-translation.js` / `server/ai-search.mjs` — 中文关键词 AI 翻译、并发合并与缓存；发现页使用英文检索，本地库同时匹配原词与译词；失败保留原词。`tagAssets()` 除 name / author / kind / 已有标签外，还读 `meta`（采集时的画板 / 类目 / 出处 / 话题）与 `probe`（封面主色 / 构图）拼成附加行并去重；两者都为空时提示词与旧版逐字一致，缓存键不变。前端入参统一由 `app.js` 的 `tagInputOf()` 拼装，`meta` 走 `metaOf()`（新数据用采集 meta，老数据从原始字段兜底），保证历史资产的分类也能进提示词。
@@ -304,7 +307,8 @@
 - `login-peek.js` — 密码框的「显示 / 隐藏」按钮 —— 本机登录页和局域网入口页共用这一份。
 - `login.js` — 登录页的交互：登录 / 创建账号、密码长度提示、错误提示与回跳。 * * 只做体验层的事：真正的规则（账号名格式、密码长度、口令校验、会话签发）都在 server/auth.mjs
 - `personal-content.js` — personal content
-- `site-login.js` — 图站登录入口：把「开一个可见登录窗口 → 轮询到窗口关闭 → 回来重跑刚才那一次解析」
+- `site-login.js` — 图站登录入口：把「登录 → 轮询到结束 → 回来重跑刚才那一次解析」收成一处。两条通道：先试工具内扫码（`site-login-qr.js`），站点没登记 / 读不出二维码 / 用户点「改用浏览器窗口」才退回可见窗口（服务端 `server/browser-session.mjs`）
+- `site-login-qr.js` — 工具内扫码登录弹窗：服务端把登录页的二维码截成图，这里画在弹窗里（2 倍整数放大，`image-rendering:pixelated` 保持可扫），每 2 秒问一次状态，已扫码时盖一层「请在手机上确认」；扫完自己关掉并回调重跑解析；Esc / 点遮罩 / 关闭键都收掉后台登录页
 - `visitor-mode.js` — visitor mode
 
 ### 相册与音乐

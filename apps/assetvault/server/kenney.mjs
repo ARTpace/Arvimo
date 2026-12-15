@@ -28,6 +28,11 @@ export function parseKenneyCards(html){
 export function kenneyZipUrl(html){
  return String(html).match(/https:\/\/kenney\.nl\/media\/[^"' ]+\.zip/i)?.[0]||'';
 }
+// 2026-12：站点不再把 ZIP 直链写进页面，只留一个十六进制 download-id，
+// 真实地址要拿它去 /download-link/<id> 换（返回 {url} 的签名链接，带 expires）。
+export function kenneyDownloadId(html){
+ return String(html).match(/data-download-id=['"]([a-f0-9]+)['"]/i)?.[1]||'';
+}
 function cardOf(pack){
  return {
   uid:kenneyUid(pack.slug),
@@ -114,8 +119,19 @@ export async function runKenneyJob({uid,output,assetId},{signal,progress=()=>{}}
  progress({stage:'starting',message:`正在读取 Kenney 资源包（${slug}）…`});
  const page=await openPublic(`${SITE}/assets/${slug}`,{signal,timeout:45000});
  if(page.status<200||page.status>=300){try{page.stream.destroy();}catch{}throw Error(`Kenney 资源页返回 HTTP ${page.status}`);}
- const zip=kenneyZipUrl(await readText(page));
- if(!zip)throw Error('这个 Kenney 资源包没有公开的 ZIP');
+ const html=await readText(page);
+ let zip=kenneyZipUrl(html);
+ if(!zip){
+  const id=kenneyDownloadId(html);
+  if(!id)throw Error('这个 Kenney 资源包没有公开的 ZIP');
+  progress({stage:'starting',message:'正在获取 Kenney 签名下载链接…'});
+  const link=await openPublic(`${SITE}/download-link/${id}`,{signal,timeout:30000,headers:{Referer:`${SITE}/assets/${slug}`,Accept:'application/json'}});
+  if(link.status<200||link.status>=300){try{link.stream.destroy();}catch{}throw Error(`Kenney 下载链接接口返回 HTTP ${link.status}`);}
+  const payload=JSON.parse(await readText(link));
+  zip=typeof payload?.url==='string'?payload.url:'';
+  if(!zip)throw Error('Kenney 没有返回可用的下载地址');
+ }
+ if(!/^https:\/\/kenney\.nl\//i.test(zip))throw Error('Kenney 下载地址不在站内，已拒绝');
  progress({stage:'transferring',message:'正在下载资源包…'});
  const file=await openPublic(zip,{signal,timeout:120000});
  if(file.status<200||file.status>=300){try{file.stream.destroy();}catch{}throw Error(`资源包下载失败 HTTP ${file.status}`);}

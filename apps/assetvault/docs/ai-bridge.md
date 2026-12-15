@@ -1,4 +1,50 @@
-# AI 桥接：MCP server 与 CLI
+# Arvimo AI 桥接：MCP server 与 CLI
+
+## 2026-12-14 画布运行时接入
+
+`arvimo` 1.2.0 保留已有 25 个工具，新增 15 个实时工具，共 40 个。先打开 Arvimo 画布，通过 `get_capabilities` 的 `canvas.runtime.online` 检查桌面连接，再通过 `get_canvas_context` 获取当前画板 ID。实时操作使用该画板 ID。写操作传 `confirm:true`。
+
+| 功能 | 工具 |
+| --- | --- |
+| 当前画板与选区 | `get_canvas_context`、`select_canvas_nodes`、`focus_canvas_nodes` |
+| 排版整理 | `arrange_canvas_nodes` 支持水平或垂直分布、面积归一、随机排列 |
+| 预览与 PNG | `export_canvas_preview` 返回 MCP image，可指定节点、缩放和最大尺寸；提供绝对 PNG 路径时保存文件且禁止覆盖 |
+| 图片处理 | `process_canvas_images` 支持替换、降分辨率和基于角点颜色的本地抠图 |
+| 视图与外观 | `update_canvas_view` 调整缩放、平移、网格、吸附、背景色、去色、淡化及已安装主题 |
+| AI 工作流 | `list_canvas_ai_providers`、`start_canvas_generation`、`get_canvas_generation`、`cancel_canvas_generation`、`apply_canvas_generation` |
+| 撤销重做 | `canvas_history` 查询状态或执行 undo/redo |
+| 插件命令 | `list_canvas_commands`、`execute_canvas_command` 查询并执行启用插件 manifest 中声明的 `mcp.export` 命令 |
+
+图像生成和 ComfyUI 复用已有提供方配置，`params.op` 选择提供方支持的操作，AI 抠图使用 `image-matting`。生成使用稳定 `requestId`，重复相同参数返回原任务，参数变化被拒绝。取消会传递 AbortSignal，提供方实际取消能力由其实现决定。生成结果自动放回原画板，导入冲突时可查询任务后通过 `apply_canvas_generation` 重试。
+
+失败任务原始产物使用 `get_canvas_generation` 的 `includeArtifacts:true` 显式读取，普通查询仅返回状态摘要。每批产物保留预算为 64 MiB，总预算 128 MiB。提供方返回超过单批上限时会报错且无法保留该批原始产物。关闭或重载画布会清空临时任务。
+
+实时卡片编辑、排版、图片处理及生成结果导入使用同一操作历史，每批对应一个撤销步骤。视图和主题使用既有设置服务。画板创建、删除及合集成员操作沿用持久化接口，其历史范围与卡片编辑分别遵循现有实现。
+
+PNG 合成复用现有导出器，图片、文字、图形和路径支持绘制，其他卡片类型沿用占位块，完整桌面截图不在此工具内。图片载入支持取消，输出在分配前限制尺寸。插件命令当前为无参数命令，目录返回空参数 schema 和 `enabled` 状态，带参数操作通过上述专门工具调用。
+
+传输复用本机 HTTP 鉴权，renderer 通过同源会话注册且持有独立会话令牌，外部 MCP 使用机器令牌调用。队列、速率和会话有上限。超时已投递请求返回 `indeterminate`，客户端应先读取现状或查询原任务，不更换 ID 重放写入。临时任务与去重记录保存在进程内存，重启后失效。
+
+定向验证已通过后端运行时 12 项、旧桥接与画布和配置回归 14 项，以及 renderer 实际处理器/HTTP 传输、媒体、复制入口检查和 typecheck。构建同步与 23 个画布文件哈希一致性通过。最终桌面进程存在但运行时没有在线画布会话，需打开或刷新画布后连接；桌面操作回显、真实云端及 ComfyUI 生成未实测。
+
+## 2026-12-14 第一阶段素材库与画布统一接入
+
+MCP 服务信息与新生成的客户端配置统一使用 `arvimo`。源码继续位于 `apps/assetvault/server/ai-mcp.mjs`，已有客户端的 `assetvault` 配置名仍能启动同一个程序。工具总数为 25，新增以下四项。
+
+| 工具 | 能力 |
+| --- | --- |
+| `list_canvas_boards` | 列出画板 ID、名称、视口及卡片数量 |
+| `get_canvas_board` | 分页读取卡片布局、文字及资产引用 |
+| `manage_canvas_board` | 创建、重命名、删除画板，加入或移出已有素材 |
+| `edit_canvas_nodes` | 批量修改卡片位置、尺寸、旋转和名称，创建与编辑文字卡片，删除卡片及组内子节点 |
+
+`get_capabilities` 新增 `product` 和 `canvas` 状态，画布不可用时返回具体原因。写入沿用 `confirm:true` 契约，必须指定画板 ID。新增文字节点使用稳定 ID 以便重试。请求先验证整批输入，再通过现有 `{base,document}` 三方合并保存；跨画板节点修改会被拒绝。素材成员操作复用普通合集接口，并由现有画布同步管线生成卡片。
+
+第一阶段接入持久化画布文档，实时能力在上方运行时接入章节扩展。离线文档操作仍按现有同步周期回读。
+
+集成版设置页提供“复制给 AI”和“查看配置”。独立 Electron 画布沿用原 HTTP MCP 与凭证管理。
+
+验证已通过画布真实 HTTP 存档与 stdio 读写 3 项、素材库 AI 桥接 9 项、配置接口 2 项，Artflow 复制入口检查与 typecheck 通过，前端构建同步通过。当前运行实例经 stdio 返回 `arvimo` 1.1.0、25 个工具、`canvas.available=true`，成功读取已有画板及卡片。写入验证使用独立测试库，未验收桌面实时回显。Codex 配置改为 `arvimo` 并移除重复 `assetvault` 条目，已有旧名称客户端仍可连接同一脚本。
 
 给外部 AI 客户端（WorkBuddy、Claude Desktop、Cursor 等）驱动 AssetVault 的接入层。
 状态：已实现，2026-11-04。源码：`server/ai-client.mjs`、`server/ai-mcp.mjs`、`scripts/assetvault-cli.mjs`。
@@ -30,12 +76,14 @@ MCP server ┘   （唯一入口，零第三方依赖）     端口读 <dataDir>
 npm run ai:config
 ```
 
+也可以在「设置 → MCP」点「复制给 AI」，复制本机配置和注册说明，先启动 Arvimo，再注册 `arvimo`，调用 `get_capabilities` 与 `list_canvas_boards` 验证。配置只含启动字段，不含令牌、API Key 或账号信息。
+
 把输出的 `mcpServers` 片段贴进客户端配置。路径是绝对路径，按实际仓库位置生成：
 
 ```json
 {
   "mcpServers": {
-    "assetvault": {
+    "arvimo": {
       "command": "node",
       "args": ["H:/AI-Tools/Arvimo/apps/assetvault/server/ai-mcp.mjs"]
     }

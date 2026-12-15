@@ -1,6 +1,39 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {createStatusRotation,compactSearchStatus,bindSearchStatusBubble} from '../src/library/search-status-bubble.js';
+import {discoveryFeedback} from '../src/library/discovery-view.js';
+
+test('结果区状态仅作无障碍源，不再占行或依赖搜索岛布局隐藏',()=>{
+ const css=readFileSync(new URL('../src/library/app.css',import.meta.url),'utf8');
+ const html=readFileSync(new URL('../src/library/index.html',import.meta.url),'utf8');
+ const rule=css.match(/^#scan-status\{([^}]+)\}/m)?.[1];
+ assert.ok(rule);
+ for(const declaration of ['position:absolute','height:1px','min-height:0','clip-path:inset(50%)','overflow:hidden'])assert.ok(rule.includes(declaration),declaration);
+ assert.doesNotMatch(rule,/display:none|visibility:hidden/);
+ assert.doesNotMatch(css,/body:has\([^\n]+#scan-status\{display:none\}/);
+ assert.match(html,/<div id="scan-status"[^>]+role="status"[^>]+aria-live="polite"/);
+});
+
+test('完整搜索和任务面板布局仍将后台更新、错误、限流及登录失败送入状态胶囊',()=>{
+ const previous=globalThis.MutationObserver;let sync;
+ globalThis.MutationObserver=class{constructor(fn){sync=fn;}observe(){}disconnect(){}};
+ const seen=[],body={dataset:{route:'discover'}},node={id:'scan-status',hidden:false,children:[]};
+ // 没有搜索岛或可见搜索面板，状态也必须能够被读取。
+ const doc={body,getElementById:id=>id==='scan-status'?node:null};
+ const picture={url:'https://www.xiaohongshu.com/user/following',mode:'boards',boards:[{}],loadingMore:true,controller:{}};
+ try{
+  const dispose=bindSearchStatusBubble({doc,notify:event=>seen.push(event)});
+  for(const [status,expected] of [[null,'正在后台更新…'],['HTTP 429','平台限流'],['请先登录','需要登录'],['连接失败','加载失败']]){
+   const lines=discoveryFeedback({picture:status?{...picture,error:true,status}:picture});
+   node.children=lines.map(textContent=>({tagName:'SPAN',textContent}));sync();
+   assert.ok(seen.at(-1).message.text.startsWith(expected));
+  }
+  node.hidden=true;sync();assert.equal(seen.at(-1).type,'clear-message');
+  node.hidden=false;body.dataset.route='library';sync();assert.equal(seen.at(-1).type,'clear-message');
+  dispose();
+ }finally{globalThis.MutationObserver=previous;}
+});
 
 test('各页面加载文案进入现有灵动岛，结束后清除且不保留旧提示',()=>{
  const previous=globalThis.MutationObserver;let sync;

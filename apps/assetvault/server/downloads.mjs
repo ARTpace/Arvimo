@@ -629,8 +629,8 @@ export class DownloadManager{
    // 有图取不回来时如实说清楚：卡片上写「已保存」却少了几张，比报错更让人没法判断。
    if(meta.failedCount>0)j.warning=(j.warning?j.warning+'；':'')+`有 ${meta.failedCount} 张图片取不回来，已跳过（可在下载目录里核对）`;
    if(meta.truncatedCount>0)j.warning=(j.warning?j.warning+'；':'')+`已达本机体积上限，还有 ${meta.truncatedCount} 张未下载`;
-   this.log(j,(j.kind==='media'?'媒体已保存并通过校验：':materialJob?'材质已保存并通过校验：':imageBundle?'图片已保存并通过校验：':'导出已保存并通过校验：')+filePath);
-   const savedMessage=j.openInBlender&&(!imageBundle||materialJob)?(blender?.ok?(materialJob?'已保存并已把材质导入 Blender':'已保存并已发送到 Blender'):(materialJob?'已保存到本机，但未能导入 Blender':'已保存到本机，但未能发送到 Blender')):(folderDelivery?(j.kind==='media'?'媒体已保存到本机，内容校验通过':materialJob?'材质已保存到本机，内容校验通过':imageBundle?'图片已保存到本机，内容校验通过':'已保存到本机，内容校验通过'):'已保存到本机，文件完整性校验通过');
+   this.log(j,(j.kind==='media'?'媒体已保存并通过校验：':materialJob?'材质已保存并通过校验：':bundleJob?'资源包已保存并通过校验：':imageBundle?'图片已保存并通过校验：':'导出已保存并通过校验：')+filePath);
+   const savedMessage=j.openInBlender&&(!imageBundle||materialJob)?(blender?.ok?(materialJob?'已保存并已把材质导入 Blender':'已保存并已发送到 Blender'):(materialJob?'已保存到本机，但未能导入 Blender':'已保存到本机，但未能发送到 Blender')):(folderDelivery?(j.kind==='media'?'媒体已保存到本机，内容校验通过':materialJob?'材质已保存到本机，内容校验通过':bundleJob?'资源包已保存到本机，内容校验通过':imageBundle?'图片已保存到本机，内容校验通过':'已保存到本机，内容校验通过'):'已保存到本机，文件完整性校验通过');
    // 平台官方封面（材质球 / 模型场景图）先落进包，再宣布「已保存」：
    // 资产库是在 saved 之后读目录的，晚一步写就会被包内 Color 贴图抢了封面
    // （2026-11-16「库里的图和平台搜索不一样」就是这么来的）。失败静默跳过。

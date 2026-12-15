@@ -146,7 +146,7 @@ export const AudioCanvasPlayer: React.FC<AudioCanvasPlayerProps> = ({ element, i
             style={{
                 background: 'var(--bp-card-bg, #18181b)',
                 color: 'var(--bp-text-primary, #fff)',
-                borderColor: isSelected ? accent : 'var(--bp-border, #444)',
+                borderColor: 'var(--bp-border, #444)',
                 boxShadow: '0 10px 30px rgba(0,0,0,0.38)',
             }}
             draggable={false}>

@@ -38,13 +38,14 @@ const arrangeSelectedCount = (ctx: ScopedPluginContext): number => {
 const arrangeSelectedImageCount = (ctx: ScopedPluginContext): number => {
   try { return readArrange(ctx).nodes.filter(node => node.type === 'image').length; } catch { return 0; }
 };
-function readArrange(ctx: ScopedPluginContext, allIfUnselected = false) {
+function readArrange(ctx: ScopedPluginContext, allIfUnselected = false, ids?: readonly string[]) {
   const service = arrangeDocument(ctx); const token = service.getContext();
-  const selected = token.selectionIds;
+  const selected = ids ?? token.selectionIds;
   const count = selected.length || (allIfUnselected ? token.totalNodes : 0);
   if (count > MAX_OPERATION_NODES) throw new Error('Arrangement supports up to 1000 nodes per transaction; select a smaller batch.');
   const nodes: GeometryNode[] = [];
   for (let offset = 0; offset < count; offset += 500) nodes.push(...service.query(token, { offset, limit: 500, ids: selected.length ? selected : undefined }));
+  if (ids && (new Set(ids).size !== ids.length || nodes.length !== ids.length)) throw new Error('Unknown or duplicate arrangement node IDs');
   return { token, nodes };
 }
 let requestSequence = 0;
@@ -62,8 +63,8 @@ function translateNode(node: GeometryNode, dx: number, dy: number): GeometryPatc
   if (node.geometry.x === undefined || node.geometry.y === undefined) throw new Error(`Node ${node.id} needs a dedicated group/geometry operation`);
   return { x: node.geometry.x + dx, y: node.geometry.y + dy };
 }
-function distribute(ctx: ScopedPluginContext, axis: 'x' | 'y') {
-  const { token, nodes } = readArrange(ctx); if (nodes.length < 3) return;
+function distribute(ctx: ScopedPluginContext, axis: 'x' | 'y', ids?: readonly string[]) {
+  const { token, nodes } = readArrange(ctx, false, ids); if (nodes.length < 3) return;
   const size = axis === 'x' ? 'width' : 'height';
   const sorted = [...nodes].sort((a, b) => (a.bounds[axis] + a.bounds[size] / 2) - (b.bounds[axis] + b.bounds[size] / 2));
   const first = sorted[0].bounds, last = sorted[sorted.length - 1].bounds;
@@ -74,8 +75,8 @@ function distribute(ctx: ScopedPluginContext, axis: 'x' | 'y') {
     return { id: node.id, patch: translateNode(node, axis === 'x' ? delta : 0, axis === 'y' ? delta : 0) };
   }), 'Distribute nodes');
 }
-function arrangeRandomly(ctx: ScopedPluginContext) {
-  const { token, nodes } = readArrange(ctx, true); if (!nodes.length) return;
+function arrangeRandomly(ctx: ScopedPluginContext, ids?: readonly string[]) {
+  const { token, nodes } = readArrange(ctx, true, ids); if (!nodes.length) return;
   const minX = Math.min(...nodes.map(n => n.bounds.x)), minY = Math.min(...nodes.map(n => n.bounds.y));
   const width = Math.max(1, Math.max(...nodes.map(n => n.bounds.x + n.bounds.width)) - minX);
   const height = Math.max(1, Math.max(...nodes.map(n => n.bounds.y + n.bounds.height)) - minY);
@@ -83,8 +84,8 @@ function arrangeRandomly(ctx: ScopedPluginContext) {
     minX + Math.random() * (width - node.bounds.width) - node.bounds.x,
     minY + Math.random() * (height - node.bounds.height) - node.bounds.y) })), 'Arrange nodes randomly');
 }
-function normalizeArea(ctx: ScopedPluginContext) {
-  const { token, nodes } = readArrange(ctx); const images = nodes.filter(node => node.type === 'image'); if (images.length < 2) return;
+function normalizeArea(ctx: ScopedPluginContext, ids?: readonly string[]) {
+  const { token, nodes } = readArrange(ctx, false, ids); const images = nodes.filter(node => node.type === 'image'); if (images.length < 2) return;
   const areas = images.map(node => Math.max(1, node.bounds.width * node.bounds.height)).sort((a, b) => a - b);
   const area = areas[Math.floor(areas.length / 2)];
   submitArrange(ctx, token, images.map(node => {
@@ -93,6 +94,18 @@ function normalizeArea(ctx: ScopedPluginContext) {
     const scale = Math.sqrt(area / (width * height));
     return { id: node.id, patch: { width: width * scale, height: height * scale } };
   }), 'Normalize image areas');
+}
+export function runCanvasArrangement(ctx: ScopedPluginContext, action: string, ids: readonly string[]): void {
+  if (!ids.length || ids.length > MAX_OPERATION_NODES) throw new Error('Select 1–1000 nodes to arrange');
+  if (action === 'distribute-h' || action === 'distribute-v') {
+    if (ids.length < 3) throw new Error('Distribution requires at least three nodes');
+    distribute(ctx, action === 'distribute-h' ? 'x' : 'y', ids);
+  } else if (action === 'normalize-area') {
+    const { nodes } = readArrange(ctx, false, ids);
+    if (nodes.some(node => node.type !== 'image') || nodes.length < 2) throw new Error('Area normalization requires at least two images');
+    normalizeArea(ctx, ids);
+  } else if (action === 'random') arrangeRandomly(ctx, ids);
+  else throw new Error('Unknown arrangement action');
 }
 const arrangeCommands = (ctx: ScopedPluginContext): readonly { id: string; value: CommandDefinition }[] => [
   { id: 'arrange.distribute-h', value: { title: bi('水平等距分布', 'Distribute horizontally'), description: bi('把所选卡片在水平轴等距排开。', 'Space the selected cards evenly on the horizontal axis.'), group: 'Arrange', keywords: ['分布', '水平', 'distribute', 'spacing', '等距'], isEnabled: () => arrangeSelectedCount(ctx) >= 3, run: () => distribute(ctx, 'x') } },

@@ -94,14 +94,17 @@ function versionCard(model,version){
 export async function civitaiSearch({q,query,cursor,limit=24},{signal,apiKey,read=readPublic}={}){
  const term=String(q??query??'').trim().slice(0,200);
  if(!term)return {models:[],next:null,pending:[],warnings:['请输入关键词'],source:'Civitai',query:term};
- let page=1;
- try{page=Math.max(1,Number(JSON.parse(String(cursor||'{}')).page)||1);}catch{}
+ let cursorToken='';
+ try{cursorToken=String(JSON.parse(String(cursor||'{}')).cursor||'');}catch{}
  const count=Math.min(24,Math.max(1,Number(limit)||24));
- const url=`${API}/models?query=${encodeURIComponent(term)}&limit=${count}&page=${page}&sort=Most%20Downloaded`;
+ // 2026-12：Civitai 的 query 搜索不再接受 page 参数（会直接 400），只能走 cursor 分页。
+ const params=new URLSearchParams({query:term,limit:String(count),sort:'Most Downloaded'});
+ if(cursorToken)params.set('cursor',cursorToken);
+ const url=`${API}/models?${params}`;
  const data=await getJson(url,{signal,apiKey,read});
  const models=(Array.isArray(data.items)?data.items:[]).flatMap(model=>(Array.isArray(model.modelVersions)?model.modelVersions:[]).slice(0,3).map(version=>versionCard(model,version)));
- const nextPage=Number(data.metadata?.nextPage)||null;
- return {models,next:nextPage?JSON.stringify({q:term,page:nextPage,limit:count}):null,pending:[],warnings:[],source:'Civitai',query:term};
+ const nextCursor=String(data.metadata?.nextCursor||'');
+ return {models,next:nextCursor?JSON.stringify({q:term,cursor:nextCursor,limit:count}):null,pending:[],warnings:[],source:'Civitai',query:term};
 }
 
 /** Link entry: resolves a model URL into cards + the full file list for the chosen version. */

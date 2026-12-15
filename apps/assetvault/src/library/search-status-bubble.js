@@ -24,10 +24,8 @@ export function bindSearchStatusBubble({notify,doc=document}){
  const nodes=['scan-status','discovery-translation','local-translation'].map(id=>doc.getElementById(id)).filter(Boolean);
  const sync=()=>{
   const route=doc.body.dataset.route;
-  const panel=doc.getElementById('search-panel');
-  const island=panel&&!panel.hidden&&panel.closest('.search-sticky')?.dataset.searchLayout==='island'&&!panel.querySelector('#xhs-task-dock:not([hidden])');
   const active=route==='discover'||route==='library';
-  const search=active?nodes.filter(node=>!node.hidden&&(node.id!=='scan-status'||island)&&(node.id==='local-translation'?route==='library':route==='discover')).flatMap(node=>
+  const search=active?nodes.filter(node=>!node.hidden&&(node.id==='local-translation'?route==='library':route==='discover')).flatMap(node=>
    node.id==='scan-status'?[...node.children].filter(child=>child.tagName!=='BUTTON').map(child=>child.textContent):node.textContent.split(' · ')
   ):[];
   rotation.update([doc.body.dataset.loadingStatus||'',...search]);

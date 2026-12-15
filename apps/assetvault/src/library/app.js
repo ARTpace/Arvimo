@@ -18,6 +18,7 @@ import {bindPreviewCopyMenu} from './preview-copy-menu.js';
 import {createPlatformSettingsCard} from './platform-settings.js';
 import {askText,askConfirm,askNotice,askChoice} from './ask-dialog.js';
 import {visualTagSrc,sizedThumbSrc} from './image-src.js';
+import {refFromDataset} from './canvas-refs.js';
 import {enabledPlatform,platformForFeed} from './platforms.js';
 import {createDownloadUI} from './download-ui.js';
 import {isLanVisitor} from './visitor-mode.js';
@@ -134,6 +135,7 @@ import {createLibraryEvents} from './library-events.js';
 import {applyRemoteDetails} from './remote-sync.js';
 import {createFilterDock} from './filter-dock.js';
 import {initToolbarMore} from './toolbar-more.js';
+import {createToolbarBar} from './toolbar-bar.js';
 import {folderOf} from './filter-dimensions.js';
 import {openLocalHealth} from './local-health.js';
 import {sizeText} from './download-card.js';
@@ -355,7 +357,10 @@ function extraCards(){
  const localCards=[...rest,...seqCards];
  // 「最近入库」按磁盘更新时间倒序，paintGrid 再把这批本地卡片和模型的 addedAt 按同一条时间线混排；
  // 名称排序时跟着名字走；其余排序保持扫描顺序（追加在模型后面）。
- const order=state.sort==='recent'?(a,b)=>b.mtime-a.mtime:state.sort==='name'?(a,b)=>a.name.localeCompare(b.name,'zh'):null;
+ const localDesc=$('#sort')?.dataset.order!=='asc';
+ const byTime=(a,b)=>((a.mtime||0)-(b.mtime||0))*(localDesc?-1:1);
+ const byName=(a,b)=>a.name.localeCompare(b.name,'zh')*(localDesc?-1:1);
+ const order=state.sort==='name'?byName:state.sort==='recent'||state.sort==='oldest'?byTime:null;
  const materials=!visitor&&!folders.length&&!state.localCategory&&(!kind||kind==='textures')&&modeAllowsLocalKind(modeKind,'packages',{category:'textures'})?materialGroups?.cards()||[]:[];
  const modelCards=!visitor&&!folders.length&&!state.localCategory&&(!kind||kind==='models')?modelGroups?.cards(modeKind)||[]:[];
  return [...(order?packages.sort(order):packages),...(order?localCards.sort(order):localCards),...(cardGroups?.extras()||[]),...materials,...modelCards];
@@ -413,7 +418,7 @@ async function scanLibraryFiles(manual=false){
 // 阶段 4：高级检索激活时「加载更多」改走服务端按页取数，回调由 advanced-query.js 挂到 state 上。
 const paging=createLibraryPaging({$,state,onMore:()=>renderGrid(),onRemoteMore:()=>state.onRemoteMore?.(),icon});
 const libraryScope=()=>boardHub?.store.activeId?'board:'+boardHub.store.activeId:cardGroups?.scope()||(localFiles.albumFolderActive()?'folder:'+localFiles.albumFolderScope():'library');
-const view=createLibraryView({libraryScope,activeBoardId:()=>boardHub?.store.activeId,$,icon,esc,fmt,pageRows:rows=>paging.slice(rows,{scope:libraryScope(),local:localFiles.albumFolderActive()&&!state.search&&!boardHub?.store.activeId}),localTags:model=>tagsFor(state,model),localPackages:()=>localFiles.packages(),localModelGroupTypes:()=> (state.options.localModelGroups||[]).map(row=>({rel:row.main.rel,assetType:'models'})),localEntries:()=>localFiles.entries(),openImageGallery:options=>localFiles.openImageGallery(options),state,onAddCustomCategory:createCustomCategory,onDeleteCustomCategory:deleteCustomCategory,onPickCustomCategory:pickCustomCategory,queuePulse,cardView,composite,filtered,activeModes,galleryActive,categories:CATEGORIES,describeArt:request=>artstation.describe(request),artstationUI:()=>artstation,downloadsUI:()=>downloads,filterTreesUI:()=>filterTrees,mergedFiltersUI:()=>mergedFilters,findModel,sendControl,isVisitor:visitor,imageDownload,gltfPreview,extraCards,toast,notify:event=>assistant?.notify(event),openPictureBoard:board=>feed.openPictureBoard(board),openPictureAuthor:(url,platform)=>feed.openPictureAuthor(url,platform),onFabSeller:name=>searchFabSeller(name),backToPictureBoards:()=>feed.backToPictureBoards(),reloadPictureSite:()=>feed.reloadPictureSite(),openPictureUrl:(url,platform,options)=>feed.openPictureUrl(url,platform,options),refreshAssets:()=>scanLibraryFiles(true),applyLocalType,notifyCategory:label=>assistant.notify({type:'category',label})});
+const view=createLibraryView({libraryScope,activeBoardId:()=>boardHub?.store.activeId,$,icon,esc,fmt,pageRows:rows=>paging.slice(rows,{scope:libraryScope(),local:localFiles.albumFolderActive()&&!state.search&&!boardHub?.store.activeId}),localTags:model=>tagsFor(state,model),localPackages:()=>localFiles.packages(),localModelGroupTypes:()=> (state.options.localModelGroups||[]).map(row=>({rel:row.main.rel,assetType:'models'})),localEntries:()=>localFiles.entries(),openImageGallery:options=>localFiles.openImageGallery(options),state,onAddCustomCategory:createCustomCategory,onDeleteCustomCategory:deleteCustomCategory,onPickCustomCategory:pickCustomCategory,queuePulse,cardView,composite,filtered,onlineSort:rows=>(DISCOVERY_SORT_SOURCES[state.platform]?rows:applyDiscoveryLocalSort(rows)),activeModes,galleryActive,categories:CATEGORIES,describeArt:request=>artstation.describe(request),artstationUI:()=>artstation,downloadsUI:()=>downloads,filterTreesUI:()=>filterTrees,mergedFiltersUI:()=>mergedFilters,findModel,sendControl,isVisitor:visitor,imageDownload,gltfPreview,extraCards,toast,notify:event=>assistant?.notify(event),openPictureBoard:board=>feed.openPictureBoard(board),openPictureAuthor:(url,platform)=>feed.openPictureAuthor(url,platform),onFabSeller:name=>searchFabSeller(name),backToPictureBoards:()=>feed.backToPictureBoards(),reloadPictureSite:()=>feed.reloadPictureSite(),openPictureUrl:(url,platform,options)=>feed.openPictureUrl(url,platform,options),refreshAssets:()=>scanLibraryFiles(true),applyLocalType,notifyCategory:label=>assistant.notify({type:'category',label})});
 // 画板视图：Artflow 完整应用以 iframe 装载（见 artflow-embed.js）。
 // 这里只负责「资产 → 画布」的解析与工具条动作；画布上的选择、框选、吸附、编队、
 // 撤销、便签/文字/形状/绘制等全部由 Artflow 自己提供，交互行为与它独立运行时一致。
@@ -636,6 +641,9 @@ const feed=createDiscoveryFeed({refreshStatus:()=>renderStatus(),resultStorage:s
 const {requestFeed,startSearch:runSearch,submitLink}=feed;
 let searchMotionToken=0;
 let localSearch,imageSearch,semanticSearch;
+// 滚动续页的入口：真正的实现在下面绑定分页行的地方（那里才有 IntersectionObserver 与防重入状态），
+// 但 feed 的 scheduleOnlineMore 回调在模块作用域就要能拿到它，先给空壳占位。
+let requestOnlineMore=()=>{};
 let expandSearchQuery=async searchToken=>{};
 const failedIslandDownloads=new Set();
 const assistantDownloads=createAssistantDownloads((event,failedIds=[])=>{
@@ -981,6 +989,24 @@ async function sendToCanvas(items){
   return {ok:false,count:0,skipped:list.length,message:error.message};
  }
 }
+
+/** 发现页当前这屏结果直接铺进画布：发现页没有框选（选择只对资产库路由生效），
+ *  所以这里按「看得见的卡」取前 N 张——搜一个词、铺一屏、再去画布上整理，正是这条路的主用法。
+ *  只认卡面真有媒体地址的（图 / 视频 / 音频），3D 模型与材质跳过：它们没有可直接显示的地址。 */
+async function sendVisibleResultsToCanvas({limit=30}={}){
+ const nodes=[...($('#grid')?.querySelectorAll('[data-url]')||[])].slice(0,limit);
+ if(!nodes.length){toast('当前结果里没有可铺进画布的图片或视频');return {ok:false,count:0,skipped:0};}
+ const refs=[];const seen=new Set();
+ for(const node of nodes){
+  const ref=refFromDataset(node.dataset);
+  if(!ref)continue;
+  const key=`${ref.kind}|${ref.src}`;
+  if(seen.has(key))continue;
+  seen.add(key);refs.push(ref);
+ }
+ if(!refs.length){toast('这些结果没有可用的图片地址，3D 模型与材质请先入库');return {ok:false,count:0,skipped:nodes.length};}
+ return sendToCanvas(refs);
+}
 function pictureCanvasReference(img){
  const data=img?.dataset||{};
  const kind=data.type==='audio'?'audio':data.type==='video'?'video':'image';
@@ -1139,13 +1165,47 @@ async function addAlbumToBoard(pkg,items,targetBoard){
  else await boardHub.pickBoards(assets.map(asset=>asset.uid),{mode:'add'});
  renderGrid();
 }
+// 发现页的本地排序（2026-12-10）：pixiv / wallhaven / 站酷 / Pexels 这些站点的请求里没有排序参数，
+// 原来干脆连排序键都不给。现在横条自己排一次已经取回的结果，菜单在所有这些平台上都有东西可选。
+// 只影响「这一屏已取回的行」，不改变请求 —— 平台自己带排序能力时仍优先用它的那套。
+const DISCOVERY_SORT_SOURCES={[ALL]:'unified-sort',sketchfab:'online-sort',artstation:'art-sort',fab:'fab-sort',freestylized:'online-sort'};
+const DISCOVERY_LOCAL_SORTS=Object.freeze([
+ {value:'recent',label:'最近',desc:true,pick:model=>Number(model.mtime||model.addedAt||0)},
+ // 在线结果的标题不一定在 name 上：图站多把标题放 title / description / alt，name 常是空的，
+ // 只读 name 会让「标题」排序看起来没反应（所有值都是空串，稳定排序=顺序不变）。
+ {value:'title',label:'标题',desc:false,pick:model=>String(model.title||model.description||model.alt||model.name||model.label||'').toLowerCase()},
+ {value:'size',label:'尺寸',desc:true,pick:model=>{
+  const w=Number(model.width||model.pixelWidth||model.thumbWidth||0);
+  const h=Number(model.height||model.pixelHeight||model.thumbHeight||0);
+  return w&&h?w*h:Number(model.bytes||model.size||model.fileSize||0);
+ }},
+]);
+const discoveryLocalSort=()=>{
+ // 以 <select> 的当前值为准：它才是横条上显示给用户看的那一项，state 只是它的备份。
+ const value=($('#discovery-sort')?.value)||state.discoverySort||'recent';
+ return DISCOVERY_LOCAL_SORTS.find(item=>item.value===value)||DISCOVERY_LOCAL_SORTS[0];
+};
+function applyDiscoveryLocalSort(rows){
+ const sort=discoveryLocalSort();
+ const dir=sort.desc?-1:1;
+ const out=[...rows].sort((a,b)=>{
+  const x=sort.pick(a),y=sort.pick(b);
+  if(typeof x==='string')return dir*String(x).localeCompare(String(y),'zh');
+  return dir*((x||0)-(y||0));
+ });
+ return out;
+}
 function filtered(){
- if(cardGroups?.active())return cardGroups.models().filter(model=>!state.search||String(model.name||'').toLowerCase().includes(state.search.toLowerCase()));
+ // 发现页不进「卡片分组」那套本地逻辑：先判路由，否则分组一旦处于激活态，
+ // 下面的排序分支永远走不到，横条上的排序点了也没反应（2026-12-10 实测）。
  if(state.route==='discover'){
   const rows=composite().rows;
+  // 平台没有原生排序源 → 走本地排序（最近 / 标题 / 尺寸），菜单才有意义。
+  if(!DISCOVERY_SORT_SOURCES[state.platform]||state.pictureSite)return applyDiscoveryLocalSort(rows);
   if(state.platform===ALL&&$('#unified-sort').value==='name')return [...rows].sort((a,b)=>String(a.name||'').localeCompare(String(b.name||''),'zh'));
   return rows;
  }
+ if(cardGroups?.active())return cardGroups.models().filter(model=>!state.search||String(model.name||'').toLowerCase().includes(state.search.toLowerCase()));
   // 高级检索（阶段 2）：面板把命中 uid 集合写进 state.queryUids，这里只做一次集合过滤，
   // 排序 / 卡片渲染 / 右键菜单仍全部沿用原来的路径，不需要第二套渲染逻辑。
   const restrict=rows=>{
@@ -1177,7 +1237,31 @@ function filtered(){
  const byRating=(a,b)=>userMetaFor(state,b.uid).rating-userMetaFor(state,a.uid).rating||(b.addedAt||0)-(a.addedAt||0);
  // 图搜结果按关键词命中权重排，用户选的排序方式让位给相似度。
  if(state.imageTerms&&state.imageTerms.length)return restrict([...models].sort((a,b)=>(b._imgHits||0)-(a._imgHits||0)||(b.addedAt||0)-(a.addedAt||0)));
- return restrict([...models].sort(state.sort==='popular'?(a,b)=>b.likes-a.likes:state.sort==='name'?(a,b)=>a.name.localeCompare(b.name):state.sort==='rating'?byRating:(a,b)=>(b.addedAt||0)-(a.addedAt||0)));
+ // 命令条排序：11 个值都要真的排，方向读 #sort 上的 data-order（filter-dock 写）。
+ // 每个比较器都写成「升序版」，desc 时统一取反——recent / oldest 只是默认方向不同，
+ // 这样「最近 + 升序」天然等于「最早」，不用维护两套语义。
+ const sortEl=$('#sort');
+ const sortDesc=sortEl?.dataset.order!=='asc';
+ const numOf=v=>Number(v)||0;
+ const hashOf=text=>{let h=2166136261;const s=String(text);for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619);}return h>>>0;};
+ const pixelsOf=m=>numOf(m.pixelWidth)*numOf(m.pixelHeight)||numOf(m.width)*numOf(m.height);
+ const sizeOf=m=>numOf(m.bytes)||numOf(m.size)||numOf(m.file?.bytes);
+ const hueOf=m=>{const raw=m.hue??m.color?.h??m.color;const n=Number(raw);return Number.isFinite(n)?n:-1;};
+ const ascSorts={
+  recent:(a,b)=>numOf(a.addedAt||a.mtime)-numOf(b.addedAt||b.mtime),
+  oldest:(a,b)=>numOf(a.addedAt||a.mtime)-numOf(b.addedAt||b.mtime),
+  name:(a,b)=>String(a.name||'').localeCompare(String(b.name||''),'zh'),
+  rating:(a,b)=>-byRating(a,b),
+  popular:(a,b)=>numOf(a.likes)-numOf(b.likes),
+  position:(a,b)=>numOf(a.order??a.index)-numOf(b.order??b.index)||numOf(a.addedAt)-numOf(b.addedAt),
+  collection:(a,b)=>String(a.collection||a.boardName||'').localeCompare(String(b.collection||b.boardName||''),'zh')||numOf(a.addedAt)-numOf(b.addedAt),
+  random:(a,b)=>hashOf(`${a.uid||a.name}${sortEl?.dataset.seed||''}`)-hashOf(`${b.uid||b.name}${sortEl?.dataset.seed||''}`),
+  color:(a,b)=>hueOf(a)-hueOf(b),
+  resolution:(a,b)=>pixelsOf(a)-pixelsOf(b),
+  size:(a,b)=>sizeOf(a)-sizeOf(b),
+ };
+ const asc=ascSorts[state.sort]||ascSorts.recent;
+ return restrict([...models].sort((a,b)=>sortDesc?-asc(a,b):asc(a,b)));
 }
 
 /** 点浮层里任一推荐词（今日主题 / 相近词 / AI 拆出来的词）：等同用户手输后回车，记进最近检索。 */
@@ -1379,7 +1463,7 @@ function refreshSearchRefinements(){
  host.hidden=!discover&&!local;
  trigger.hidden=!host.hidden;
  // 分类抽屉入口两页都要：发现页的侧栏那颗在窄屏/折叠态才出现，横条左段没有它左段就只剩条数。
- if(category)category.hidden=!host.hidden;
+ if(category)category.hidden=host.hidden;
  // 左段的圆环只有资产库有：发现页的环由它自己的图站进度负责，两页都塞会变成两个环。
  const ring=$('#local-rescan');
  if(ring){
@@ -1391,12 +1475,25 @@ function refreshSearchRefinements(){
   if(row)row.hidden=discover;
  }
  const sort=$('#discovery-sort');
- const source=discover&&!state.pictureSite?$('#'+({[ALL]:'unified-sort',sketchfab:'online-sort',artstation:'art-sort',fab:'fab-sort',freestylized:'online-sort'}[state.platform]||'no-sort')):null;
- sort.hidden=!source;
+ const sourceId=discover&&!state.pictureSite?(DISCOVERY_SORT_SOURCES[state.platform]||''):'';
+ const source=sourceId?$('#'+sourceId):null;
+ const localSort=discover&&!source;
+ // 没有原生排序源的平台不再把排序键藏起来：换成本地三项（只重排这一屏已取回的行）。
+ sort.hidden=!(source||localSort);
+ // 自绘下拉的按钮不会跟着 <select hidden> 走，显隐必须显式同步，否则会出现「排序键在、点了没用」。
+ const sortTrigger=$('#discovery-sort-trigger');
+ if(sortTrigger)sortTrigger.hidden=sort.hidden;
  if(source){
+  sort.dataset.local='';
   if(sort.dataset.source!==source.id){sort.replaceChildren(...[...source.options].map(option=>option.cloneNode(true)));sort.dataset.source=source.id;}
   sort.value=source.value;
   sort.onchange=()=>{source.value=sort.value;source.dispatchEvent(new Event('change',{bubbles:true}));};
+ }else if(localSort){
+  sort.dataset.source='';
+  const html=DISCOVERY_LOCAL_SORTS.map(({value,label})=>`<option value="${value}">${label}</option>`).join('');
+  if(sort.dataset.local!==html){sort.innerHTML=html;sort.dataset.local=html;}
+  sort.value=state.discoverySort||'recent';
+  sort.onchange=()=>{state.discoverySort=sort.value;renderGrid();};
  }
  const result=$('#discovery-active-filters');
  const groups=discover?[...document.querySelectorAll('.online-filters:not([hidden])')]:[];
@@ -2180,7 +2277,7 @@ async function renderExportTargets({preserve=true,targets,refresh=false}={}){
 let backupPanel=null;
 // 资源库面板（多库登记与切换）同样占位。
 let storePanel=null;
-function openSettings(){
+function openSettings(id){
  if(visitor)return;
  $('#pack-mode').value=state.options.packMode;$('#texture-size').value=state.options.maxTextureEdge;$('#scan-limit').value=state.options.scanLimit;
  $('#backend-concurrency').value=downloads?.settings?.concurrency||1;$('#backend-retries').value=downloads?.settings?.retryLimit??1;
@@ -2190,7 +2287,7 @@ function openSettings(){
  browserRuntime?.refresh();
  // 导出目标：列出可配置路径的引擎 / DCC，让用户指定各自的工程目录。
  renderExportTargets({preserve:false});
- settingsPanel.open();
+ settingsPanel.open(typeof id==='string'?id:undefined);
 }
 async function browseFolderInto(inputId,errorId){
  const input=$(inputId),error=errorId?$(errorId):null;if(!input)return;
@@ -2320,6 +2417,9 @@ syncSelectionUI=()=>{
   if(label&&visible)button.textContent=`${label} (${count})`;
  };
  show('#send-to-canvas-selected',count>0&&!trash,'发送到画布');
+ // 发现页没有框选（选择只对资产库路由生效），所以线上结果走工具条那颗「铺进画布」：
+ // 有结果卡面能给出地址时才出现，没结果就收起来，别留一颗点了没反应的按钮。
+ show('#search-canvas-actions',state.route==='discover'&&!!$('#grid')?.querySelector('[data-url]'));
  // 在画板里选中资产时，最直接的出口是「从画板移出」：以前只有右键菜单里那颗，
  // 批量选中后反而只能看到「移入回收站」，很容易被当成"只能删掉"。
  show('#remove-from-collection',count>0&&!trash&&!!boardHub?.store.activeId,'从画板移出');
@@ -2398,7 +2498,7 @@ syncSelectionUI=()=>{
    await openSiteLogin(id,{toast,onClosed:async()=>{
     platformLogins=await loginStates();
     renderPlatformOptions();
-    toast(`${name} 登录窗口已关闭，登录状态已更新`);
+    toast(`${name} 登录已完成，登录状态已更新`);
    }});
   }catch(error){
   const message=String(error?.message||'');
@@ -2946,7 +3046,7 @@ $('#load-more').onclick=()=>more({more:true});$('#load-all').onclick=()=>more({m
   const f=composite();
   return state.route==='discover'&&!f.busy&&!onlineMoreEnded(f);
  };
- const requestOnlineMore=scrollIdleTask(()=>{
+ requestOnlineMore=scrollIdleTask(()=>{
   if(autoLoadBusy||!onlineMorePossible())return;
   const pagination=$('#pagination');
   if(!pagination||pagination.hidden||pagination.getBoundingClientRect().top>window.innerHeight+320)return;
@@ -2991,6 +3091,10 @@ $('#load-more').onclick=()=>more({more:true});$('#load-all').onclick=()=>more({m
  const handleSelectionAction=action=>()=>Promise.resolve(action([...state.selected])).catch(error=>toast(error.message));
  $('#delete-selected')?.addEventListener('click',handleSelectionAction(removeAssetCard));
  $('#send-to-canvas-selected')?.addEventListener('click',handleSelectionAction(sendToCanvas));
+ // 发现页那颗：没有选择集，直接取当前这屏结果。
+ $('#send-results-to-canvas')?.addEventListener('click',()=>{
+  Promise.resolve(sendVisibleResultsToCanvas()).catch(error=>toast(error.message));
+ });
  // 只解除「属于这个画板」的关系：走 picker 的 remove 分支（当前画板直接移出，资产本体不动）。
  $('#remove-from-collection')?.addEventListener('click',()=>{
   if(!boardHub?.store.activeId||!state.selected.size)return;
@@ -3042,8 +3146,9 @@ $('#preview-dialog').addEventListener('close',()=>{
   const viewer=$('#viewer');viewer?.removeAttribute('src');viewer?.removeAttribute('srcdoc');
 });
  document.querySelectorAll('dialog').forEach(d=>d.addEventListener('click',e=>{if(e.target===d){const r=d.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)d.close();}}));
- $('#settings-button').onclick=openSettings;$('#help').onclick=()=>openHelp();
- hookDiagnostics();
+ $('#settings-button').onclick=()=>openSettings();
+ window.addEventListener('arvimo:open-settings-service',event=>openSettings(event.detail?.id));$('#help').onclick=()=>openHelp();
+  hookDiagnostics();
  initFeedbackPanel();
  const aiSettings=createAISettings({$,toast});
  appUpdates=createAppUpdates({hasActiveTasks:()=>downloads.activeCount()>0,onState:detail=>assistant.notify({type:'update',detail})});
@@ -3071,6 +3176,8 @@ settingsPanel=createSettingsPanel({$,libraryShortcuts:{getBindings:()=>state.opt
   filterDock=createFilterDock({$,state,esc,toast,controls:query.controls,probe,packages:()=>localFiles.packages()});
   // 命令条右侧的「⋯」：低频动作收进一层，右侧只留排序 / 条数 / 视图。
   initToolbarMore(document);
+  // 命令条三段外壳：顺序由 toolbar-bar.js 的声明数组决定，这里只挂一次。
+  createToolbarBar();
   // 画板中枢：右键/批量加入画板 + 智能收集规则面板 + 待合并队列合并。
   // 自建 DOM，不改 index.html；纯文件模式下画板路由 503，中枢只提示不崩。
   boardHub=createBoardHub({$,state,esc,icon,toast,storage,persistNow,renderGrid,controls:query.controls});

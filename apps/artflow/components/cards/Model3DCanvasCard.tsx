@@ -294,11 +294,7 @@ const StandaloneModel3DCanvasCard: React.FC<Model3DCanvasCardProps> = React.memo
     return (
         <div
             id={`model3d-card-${element.id}`}
-            className={`bp-canvas-card bp-card-model w-full h-full flex flex-col rounded-xl overflow-hidden shadow-xl select-none transition-all duration-200 border ${
-                isSelected 
-                    ? 'ring-2 ring-[var(--bp-card-accent-3d,var(--bp-accent))] border-[var(--bp-card-accent-3d,var(--bp-accent))]' 
-                    : 'border-slate-700/50 hover:border-slate-600'
-            } ${bgClass}`}
+            className={`bp-canvas-card bp-card-model w-full h-full flex flex-col rounded-xl overflow-hidden shadow-xl select-none transition-all duration-200 border border-slate-700/50 hover:border-slate-600 ${bgClass}`}
             data-selected={isSelected || undefined}
             style={{ minWidth: 260, minHeight: 200 }}
             onWheel={(e) => {
