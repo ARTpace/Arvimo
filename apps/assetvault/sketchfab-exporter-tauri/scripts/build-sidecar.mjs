@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {assembleSqliteNative} from './copy-sqlite-native.mjs';
+import {assembleSharp} from './copy-sharp.mjs';
 
 const here=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const sidecar=path.join(here,'src-tauri','sidecar-server');
@@ -119,6 +120,19 @@ try{
   });
 }catch(error){
   fail(`SQLite 原生依赖装配失败：${error.message}`);
+}
+
+// 6.55) sharp 原生依赖：card-thumbnail / heic-preview / image-detail 裸导入 sharp，
+//       缺了启动即 ERR_MODULE_NOT_FOUND；同 SQLite 闭包方式放进 node_modules 并渲染冒烟。
+try{
+  assembleSharp({
+    libraryProject,
+    sidecar,
+    nodeExe:fs.existsSync(nodeExe)?nodeExe:null,
+    onLog:message=>console.log(message),
+  });
+}catch(error){
+  fail(`sharp 原生依赖装配失败：${error.message}`);
 }
 
 // 6.6) resources 守卫：Tauri 的 NSIS 脚本是逐文件 `File /a /oname=...` 枚举 resources 目录的，
