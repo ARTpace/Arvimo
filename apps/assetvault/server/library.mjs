@@ -251,7 +251,7 @@ const ARTFLOW_ROOT=process.env.SFX_ARTFLOW_ROOT||'';
 // dist/library/artflow 再读」这一跳 —— 那一跳就是「改了画布看不到」的老根因。
 // 打包环境没有源码树，existsSync 失败时回落到 staticRoot/artflow（随包分发的拷贝）。
 const ARTFLOW_SOURCE_ROOT=path.resolve(root,'..','artflow','dist');
-const artflowRoot=()=>ARTFLOW_ROOT
+const artflowRoot=staticRoot=>ARTFLOW_ROOT
   ||(existsSync(path.join(ARTFLOW_SOURCE_ROOT,'index.html'))?ARTFLOW_SOURCE_ROOT:path.join(staticRoot,'artflow'));
 const ARTFLOW_PREFIX='/artflow/';
 // doc-render.js 是独立 bundle：marked / docx-preview / epubjs 按需加载，不进 app.js 主包。
@@ -2766,7 +2766,7 @@ fetch('/api/threejs/demo-shot?case=${safeCase}')
         let rel=decodeURIComponent(u.pathname.slice(ARTFLOW_PREFIX.length));
         if(rel===''||rel.endsWith('/'))rel+='index.html';
         // 防目录穿越：解析后必须仍在产物根目录之内。
-        const flowRoot=artflowRoot();
+        const flowRoot=artflowRoot(staticRoot);
         const abs=path.resolve(flowRoot,rel);
         const rootAbs=path.resolve(flowRoot);
         if(abs!==rootAbs&&!abs.startsWith(rootAbs+path.sep)){json(res,403,{error:'非法路径'});return;}

@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
+import {syncBuiltinESMExports} from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import {spawn} from 'node:child_process';
@@ -12,7 +14,8 @@ import {createCanvasHandlers} from '../server/canvas-mcp.mjs';
 
 async function fixture(t) {
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'arvimo-canvas-mcp-'));
-  const server=createLibraryServer({cacheDir:dir,downloads:{dataDir:dir,jobs:[],snapshot:()=>({jobs:[]})},collect:false,backup:false,lanSharing:{handle:async()=>false}});
+  const staticRoot=path.join(dir,'dist','library');
+  const server=createLibraryServer({staticRoot,cacheDir:dir,downloads:{dataDir:dir,jobs:[],snapshot:()=>({jobs:[]})},collect:false,backup:false,lanSharing:{handle:async()=>false}});
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   t.after(async()=>{
     await new Promise(resolve=>{server.closeAllConnections();server.close(resolve);});
@@ -21,8 +24,29 @@ async function fixture(t) {
   });
   const baseUrl=`http://127.0.0.1:${server.address().port}`;
   const client=createClient({baseUrl});
-  return {client,tools:createCanvasHandlers(client),baseUrl};
+  return {client,tools:createCanvasHandlers(client),baseUrl,staticRoot};
 }
+
+test('安装版从随包静态目录返回画布入口',async t=>{
+  const {baseUrl,staticRoot}=await fixture(t);
+  const artflow=path.join(staticRoot,'artflow');
+  const html='<div id="root"></div>';
+  await fs.mkdir(artflow,{recursive:true});
+  await fs.writeFile(path.join(artflow,'index.html'),html);
+  // 安装目录的旁边没有 Artflow 源码工程。
+  const sourceIndex=fileURLToPath(new URL('../../artflow/dist/index.html',import.meta.url));
+  const realExists=fsSync.existsSync;
+  const mockedExists=t.mock.method(fsSync,'existsSync',file=>file!==sourceIndex&&realExists(file));
+  syncBuiltinESMExports();
+  try{
+    const response=await fetch(baseUrl+'/artflow/index.html');
+    assert.equal(response.status,200);
+    assert.equal(await response.text(),html);
+  }finally{
+    mockedExists.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
 
 test('画布 MCP 经真实 HTTP 存档创建、读取、编辑、分页和删除，保留其他画板',async t=>{
   const {client,tools}=await fixture(t);
